@@ -4,7 +4,7 @@
 // Apache Wave, licensed under the Apache License, Version 2.0. `DeltaPair`
 // of that package lives in `model/operation` and is re-exported here.
 
-export { ChannelException } from "./channelException";
+export { ChannelException, DeltaRejectedException } from "./channelException";
 export { SystemClock, type Clock } from "./clock";
 export { ConnectionEvent } from "./connectionEvent";
 export { CorruptionDetail } from "./corruptionDetail";
@@ -20,7 +20,7 @@ export {
   isOperationException,
   isTransformException,
 } from "./errors";
-export { NO_LOGGER, consoleLogger, type Logger } from "./logger";
+export { ERRORS_TO_CONSOLE, NO_LOGGER, consoleLogger, type Logger } from "./logger";
 export { Recoverable } from "./recoverable";
 export { ResponseCode } from "./responseCode";
 export type { UnsavedDataInfo, UnsavedDataListener } from "./unsavedDataListener";

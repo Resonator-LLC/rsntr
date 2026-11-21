@@ -42,6 +42,7 @@ import type { HashedVersion } from "../../model/version";
 import { ConcurrencyControl } from "../client";
 import {
   ChannelException,
+  DeltaRejectedException,
   CorruptionDetail,
   IllegalArgumentError,
   IllegalStateError,
@@ -854,7 +855,14 @@ export class OperationChannelMultiplexerImpl implements OperationChannelMultiple
   /** Handles failure of the view channel or an operation channel. */
   private onChannelException(e: ChannelException): void {
     if (e.recoverable !== Recoverable.RECOVERABLE) {
-      this.shutdown(e.responseCode, "Channel Exception", e);
+      const rejected = rejectionOf(e);
+      this.shutdown(
+        e.responseCode,
+        rejected === null
+          ? "Channel Exception"
+          : `Your change was not saved. ${rejected.message}`,
+        e,
+      );
     } else {
       this.reconnect(e);
     }
@@ -1080,4 +1088,14 @@ export class OperationChannelMultiplexerImpl implements OperationChannelMultiple
     }
     return this.waveletFilter;
   }
+}
+
+/** The rejection of a submitted delta behind `e`, if that is what it is. */
+function rejectionOf(e: unknown): DeltaRejectedException | null {
+  for (let cause = e; cause instanceof Error; cause = cause.cause) {
+    if (cause instanceof DeltaRejectedException) {
+      return cause;
+    }
+  }
+  return null;
 }

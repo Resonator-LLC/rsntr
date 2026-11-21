@@ -90,3 +90,15 @@ export class ChannelException extends Error {
     );
   }
 }
+
+/**
+ * The server answered a submitted delta with an error (a nack): the change
+ * was not saved. The message is the server's reason, fit to show to the
+ * user.
+ */
+export class DeltaRejectedException extends ChannelException {
+  constructor(responseCode: ResponseCode, reason: string) {
+    super(responseCode, reason, null, "NOT_RECOVERABLE", null, null);
+    this.name = "DeltaRejectedException";
+  }
+}

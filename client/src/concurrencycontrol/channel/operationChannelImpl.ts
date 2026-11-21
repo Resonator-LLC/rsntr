@@ -34,6 +34,7 @@ import type {
 } from "../client";
 import {
   ChannelException,
+  DeltaRejectedException,
   IllegalStateError,
   type Logger,
   NO_LOGGER,
@@ -201,13 +202,12 @@ export class OperationChannelImpl implements InternalOperationChannel {
     errorString: string | null,
     _version: number,
   ): void {
-    throw new ChannelException(
-      responseCode,
+    this.logger.error(
       `Operation channel failed on nack: code=${responseCode}, ${errorString}, ${this.describe()}`,
-      null,
-      Recoverable.NOT_RECOVERABLE,
-      null,
-      null,
+    );
+    throw new DeltaRejectedException(
+      responseCode,
+      errorString ?? "The server did not accept it.",
     );
   }
 

@@ -735,4 +735,22 @@ describe("LiveWaveView over the wire translation", () => {
     ).toBe(true);
     live.close();
   });
+
+  test("a delta the server applies none of fails the wave with a readable reason", () => {
+    const { transport, live } = openLive();
+    transport.stream.onUpdate(snapshotUpdate(7, 7));
+    transport.stream.onUpdate(MARKER);
+    live.view.wavelet(ROOT)!.editDocument("b+1", (doc) => doc.insertText(7, "!"));
+    expect(transport.submits.length).toBe(1);
+    // As a remote host answered: nothing applied, the version unchanged,
+    // no error message.
+    transport.submits[0]!.respond({
+      operationsApplied: 0,
+      hashedVersionAfterApplication: serializeHashedVersion(version(7)),
+    });
+    expect(live.state).toBe("failed");
+    expect(live.error!.message).toBe(
+      "[INTERNAL_ERROR] Your change was not saved. The server applied none of it (0 of 1 operations).",
+    );
+  });
 });

@@ -29,3 +29,6 @@ export function consoleLogger(prefix: string, traceEnabled = true): Logger {
     error: (...messages) => console.error(prefix, ...messages),
   };
 }
+
+/** Errors to the console, trace discarded: the default of a live wave view. */
+export const ERRORS_TO_CONSOLE: Logger = consoleLogger("[wave]", false);

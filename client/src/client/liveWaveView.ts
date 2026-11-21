@@ -17,6 +17,7 @@
 
 import {
   Accessibility,
+  LoggerContext,
   type OperationChannel,
   OperationChannelMultiplexerImpl,
   type Scheduler,
@@ -25,6 +26,7 @@ import {
 } from "../concurrencycontrol/channel";
 import {
   type CorruptionDetail,
+  ERRORS_TO_CONSOLE,
   type Logger,
   ResponseCode,
   type UnsavedDataInfo,
@@ -156,11 +158,12 @@ export class LiveWaveView {
     if (options.clock !== undefined) {
       muxOptions.clock = options.clock;
     }
+    const logger = options.logger ?? ERRORS_TO_CONSOLE;
     this.mux = new OperationChannelMultiplexerImpl(
       options.waveId,
-      ViewChannelImpl.factory(options.service, options.logger),
+      ViewChannelImpl.factory(options.service, logger),
       null,
-      null,
+      new LoggerContext(logger, logger, logger, logger),
       unsavedFactory,
       options.scheduler,
       HashedVersionFactory,

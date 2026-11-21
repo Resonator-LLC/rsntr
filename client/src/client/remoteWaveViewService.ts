@@ -617,11 +617,20 @@ export class RemoteWaveViewService implements WaveViewService {
           );
           this.versions.update(wavelet, version);
         }
-        if (response.errorMessage !== undefined) {
+        // Nothing of a non-empty delta applied, and no error: the client
+        // has already applied the delta and cannot take it back, so this
+        // can only be a rejection (as from a host that drops it).
+        const dropped =
+          response.errorMessage === undefined &&
+          response.operationsApplied === 0 &&
+          delta.ops.length > 0;
+        if (response.errorMessage !== undefined || dropped) {
           callback.onSuccess(
             version,
             response.operationsApplied,
-            response.errorMessage,
+            response.errorMessage ??
+              "The server applied none of it (0 of " +
+                `${delta.ops.length} operations).`,
             ResponseCode.INTERNAL_ERROR,
           );
         } else {

@@ -218,6 +218,7 @@ export function WaveView(props: WaveViewProps) {
     const store = new ConversationStore(wave, observable, {
       onChanged: notify,
       onRemoteBlipAdded: (blipId) => announcer.add(blipId),
+      onWaveDeleted: () => propsRef.current.onClose(),
     });
     storeRef = store;
     const serialiser = ModernIdSerialiser.INSTANCE;

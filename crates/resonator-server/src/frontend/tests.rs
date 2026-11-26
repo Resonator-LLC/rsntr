@@ -750,6 +750,47 @@ async fn own_submissions_are_not_echoed_to_their_channel() {
 }
 
 #[tokio::test]
+async fn removing_oneself_is_not_echoed_either() {
+    // Leaving a wave (or deleting it: everyone removed, oneself last)
+    // from a channel: the client has the delta from its acknowledgement,
+    // so getting it again before that breaks its channel.
+    let fx = Fixture::new();
+    let (alice, bob, carol) = (user("alice"), user("bob"), user("carol"));
+    let wavelet = name("conv+root");
+    fx.submit(
+        &alice,
+        &wavelet,
+        vec![add(&alice, &alice), add(&alice, &bob), add(&alice, &carol)],
+        None,
+    )
+    .await
+    .unwrap();
+    let (alices, alice_seen) = fx.open(&alice).await;
+    let (_bobs, bob_seen) = fx.open(&bob).await;
+    alice_seen.updates();
+    bob_seen.updates();
+
+    fx.submit(
+        &alice,
+        &wavelet,
+        vec![remove(&alice, &bob), remove(&alice, &alice)],
+        Some(alices.channel_id()),
+    )
+    .await
+    .unwrap();
+    assert!(alice_seen.updates().is_empty());
+    assert_eq!(versions(&bob_seen.updates()[0]), [(3, 5)]);
+
+    // And nothing after.
+    fx.submit(&carol, &wavelet, vec![no_op(&carol)], None)
+        .await
+        .unwrap();
+    fx.committed(&wavelet).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(alice_seen.take().is_empty());
+}
+
+#[tokio::test]
 async fn a_channel_id_only_works_for_its_own_user() {
     let fx = Fixture::new();
     let (alice, bob) = (user("alice"), user("bob"));

@@ -950,7 +950,16 @@ export function Dialogs() {
   };
   switch (dialog.kind) {
     case "delete":
-      return (
+      return ui.store.deletesWave(dialog.blipId) ? (
+        <ConfirmDialog
+          title="Delete wave"
+          message="This is the last message. Deleting it deletes the wave for everyone on it."
+          confirm="Delete"
+          danger
+          onConfirm={() => ui.store.deleteBlip(dialog.blipId)}
+          onClose={close}
+        />
+      ) : (
         <ConfirmDialog
           title="Delete message"
           message="Please confirm the deletion of this message"

@@ -117,6 +117,8 @@ export interface StoreOptions {
   readonly onError?: (error: unknown) => void;
   /** A blip someone else added (another session or device, any author). */
   readonly onRemoteBlipAdded?: (blipId: string) => void;
+  /** This user deleted the last message: the wave is deleted (`deleteBlip`). */
+  readonly onWaveDeleted?: () => void;
 }
 
 type OpListener = (event: DocumentOpEvent) => void;
@@ -892,11 +894,26 @@ export class ConversationStore implements BlipTree {
   }
 
   /** `ActionsImpl.delete`: moves the focus off the blip, then deletes it. */
+  /**
+   * Whether deleting a blip deletes the wave: it is the only blip of the
+   * root thread, so nothing would be left (its replies go with it).
+   */
+  deletesWave(blipId: string): boolean {
+    const root = this.threads.get(ROOT_THREAD)?.blipIds.peek() ?? [];
+    return root.length === 1 && root[0] === blipId;
+  }
+
+  /**
+   * Deletes a blip with its replies. Deleting the last one deletes the
+   * wave: everyone is removed from it (the others, then this user), so it
+   * leaves every list, and `onWaveDeleted` closes it.
+   */
   deleteBlip(blipId: string): void {
     this.flush();
     if (!this.blips.has(blipId)) {
       return;
     }
+    const deletesWave = this.deletesWave(blipId);
     if (this.editingId.peek() === blipId) {
       this.endSession(false);
     }
@@ -909,6 +926,25 @@ export class ConversationStore implements BlipTree {
     this.guard(() => this.wave.deleteBlip(blipId, this.target));
     this.flush();
     this.changed();
+    if (deletesWave && this.blips.size === 0) {
+      this.removeEveryone();
+    }
+  }
+
+  private removeEveryone(): void {
+    const viewer = this.wave.view.viewer().address;
+    const removed = this.guard(() => {
+      for (const address of this.wave.participants(this.target).map((p) => p.address)) {
+        if (address !== viewer) {
+          this.wave.removeParticipant(address, this.target);
+        }
+      }
+      this.wave.removeParticipant(viewer, this.target);
+      return true;
+    });
+    if (removed === true) {
+      this.options.onWaveDeleted?.();
+    }
   }
 
   /** `CollapsePresenter.toggle`, remembered in the supplement. */

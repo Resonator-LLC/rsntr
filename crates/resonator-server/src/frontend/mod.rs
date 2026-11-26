@@ -248,6 +248,9 @@ struct WaveletChannel {
     /// A rewind that happened while a submission was outstanding: the
     /// fork version and the deltas taken out.
     pending_reset: Option<(HashedVersion, Vec<Arc<WaveletDeltaRecord>>)>,
+    /// The participant was removed while a submission was outstanding:
+    /// the wavelet leaves the view once that is answered.
+    lost_access: bool,
 }
 
 enum Pending {
@@ -468,7 +471,12 @@ impl Subscription {
         channel.last_version = new_deltas
             .last()
             .map(|delta| delta.resulting_version().version());
-        if !visible_after {
+        if !visible_after && channel.outstanding_submits > 0 {
+            // Lost access, maybe by its own submission (leaving the wave),
+            // which must not come back before its answer: held back too.
+            channel.held_back.extend(new_deltas.iter().cloned());
+            channel.lost_access = true;
+        } else if !visible_after {
             // Lost access: flush everything now, then forget the wavelet.
             let mut all = std::mem::take(&mut channel.held_back);
             all.extend(new_deltas.iter().cloned());
@@ -529,6 +537,9 @@ impl Subscription {
             }
             let held_back = std::mem::take(&mut channel.held_back);
             self.send_deltas(wavelet_name, channel, held_back);
+            if channel.lost_access {
+                state.channels.remove(&wavelet_name.wavelet_id);
+            }
         }
     }
 

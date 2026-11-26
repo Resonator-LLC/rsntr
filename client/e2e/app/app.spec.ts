@@ -168,6 +168,39 @@ test("create a wave with formatting; add a participant; it appears for them, unr
   await b.context.close();
 });
 
+test("deleting the last message deletes the wave, for everyone on it", async ({ browser }) => {
+  const a = await session(browser, alice);
+  const b = await session(browser, bob);
+  const page = a.page;
+  await page.locator("[data-action=new-wave]").click();
+  await expect(editing(page)).toBeFocused();
+  await page.keyboard.type("Short lived");
+  await page.locator(".edit-done").click();
+  await expect(editing(page)).toHaveCount(0);
+  const waveId = decodeURIComponent(new URL(page.url()).hash.slice(1));
+  await addParticipant(page, bob.address);
+  await saved(page);
+  const bobsDigest = b.page.locator(`.digest[data-wave-id="${waveId}"]`);
+  await expect(bobsDigest).toBeVisible({ timeout: 20_000 });
+
+  await page.locator(".thread-root > .blip").first().locator(".blip-menu-btn").click();
+  await page.locator('.menu [data-action="delete"]').click();
+  await expect(page.locator("dialog[open]")).toContainText("Delete wave");
+  await page.locator("dialog[open] .btn-danger").click();
+  // The wave closes and leaves both lists.
+  await expect(page.locator(".wave-title")).toHaveCount(0);
+  await expect(page.locator(`.digest[data-wave-id="${waveId}"]`)).toHaveCount(0, { timeout: 20_000 });
+  await expect(bobsDigest).toHaveCount(0, { timeout: 20_000 });
+  await page.reload();
+  await page.locator(".topbar").waitFor();
+  await expect(page.locator(".digest, .search-empty").first()).toBeVisible();
+  await expect(page.locator(`.digest[data-wave-id="${waveId}"]`)).toHaveCount(0);
+  expect(a.problems).toEqual([]);
+  expect(b.problems).toEqual([]);
+  await a.context.close();
+  await b.context.close();
+});
+
 test("two browsers edit the same blip concurrently and converge", async ({ browser }) => {
   const a = await session(browser, alice);
   const b = await session(browser, bob);

@@ -7,9 +7,15 @@
 //! [`ResonatorNode::enter_background`] / [`ResonatorNode::enter_foreground`]
 //! from its lifecycle. Every call blocks: call them off the main thread.
 //! The node runs on a tokio runtime of its own.
+//!
+//! In client mode the app starts no node: [`probe_server`] checks a
+//! server (such as rsntr.net) and the app loads its web client instead.
 
 #[cfg(target_os = "android")]
 mod android;
+mod server;
+
+pub use server::{ServerInfo, probe_server, server_url};
 
 use std::path::Path;
 use std::sync::Arc;
@@ -33,6 +39,11 @@ pub enum ResonatorError {
     /// The node has been stopped.
     #[error("the node is stopped")]
     Stopped,
+    /// Client mode: the server address is not valid, the server cannot be
+    /// reached, or it is not a resonator server. `detail` is a lowercase
+    /// sentence fragment to show.
+    #[error("{detail}")]
+    Server { detail: String },
 }
 
 impl From<NodeError> for ResonatorError {

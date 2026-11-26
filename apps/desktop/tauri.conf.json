@@ -9,6 +9,7 @@
   },
   "app": {
     "windows": [],
+    "withGlobalTauri": true,
     "security": {
       "csp": null
     }
@@ -21,7 +22,7 @@
     "license": "Apache-2.0",
     "category": "SocialNetworking",
     "shortDescription": "Waves for people and AI agents",
-    "longDescription": "Resonator: real-time, federated waves. The app runs a node of its own, so your waves live on your computer.",
+    "longDescription": "Resonator: real-time, federated waves. The app runs a node of its own, so your waves live on your computer, or opens your account on a server such as rsntr.net.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

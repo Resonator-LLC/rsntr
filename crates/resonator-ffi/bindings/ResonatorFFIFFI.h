@@ -323,6 +323,16 @@ RustBuffer uniffi_resonator_ffi_fn_method_resonatornode_token(uint64_t ptr, Rust
 RustBuffer uniffi_resonator_ffi_fn_func_contact_link(RustBuffer address, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_RESONATOR_FFI_FN_FUNC_PROBE_SERVER
+#define UNIFFI_FFIDEF_UNIFFI_RESONATOR_FFI_FN_FUNC_PROBE_SERVER
+RustBuffer uniffi_resonator_ffi_fn_func_probe_server(RustBuffer input, uint64_t timeout_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_RESONATOR_FFI_FN_FUNC_SERVER_URL
+#define UNIFFI_FFIDEF_UNIFFI_RESONATOR_FFI_FN_FUNC_SERVER_URL
+RustBuffer uniffi_resonator_ffi_fn_func_server_url(RustBuffer input, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_RESONATOR_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_RESONATOR_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_resonator_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -586,6 +596,18 @@ void ffi_resonator_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus
 #ifndef UNIFFI_FFIDEF_UNIFFI_RESONATOR_FFI_CHECKSUM_FUNC_CONTACT_LINK
 #define UNIFFI_FFIDEF_UNIFFI_RESONATOR_FFI_CHECKSUM_FUNC_CONTACT_LINK
 uint16_t uniffi_resonator_ffi_checksum_func_contact_link(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_RESONATOR_FFI_CHECKSUM_FUNC_PROBE_SERVER
+#define UNIFFI_FFIDEF_UNIFFI_RESONATOR_FFI_CHECKSUM_FUNC_PROBE_SERVER
+uint16_t uniffi_resonator_ffi_checksum_func_probe_server(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_RESONATOR_FFI_CHECKSUM_FUNC_SERVER_URL
+#define UNIFFI_FFIDEF_UNIFFI_RESONATOR_FFI_CHECKSUM_FUNC_SERVER_URL
+uint16_t uniffi_resonator_ffi_checksum_func_server_url(void
     
 );
 #endif

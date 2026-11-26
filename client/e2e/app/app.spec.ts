@@ -6,7 +6,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 import { WaveClient } from "../../src/client";
 import { withCookieJar } from "../../src/net";
 import { type User, createUser, shoot, signIn, signedInPage, uniqueName, watchProblems } from "./support/app";
-import { TestServers } from "./support/servers";
+import { DOMAIN, TestServers } from "./support/servers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -56,6 +56,40 @@ const blipText = (page: Page, index: number) =>
 async function saved(page: Page): Promise<void> {
   await expect(page.locator(".topbar-saved")).toHaveText("Saved", { timeout: 15_000 });
 }
+
+test("in a Resonator app: ?auth=register, and links to the app's choice of server", async ({ browser }) => {
+  // The apps add ResonatorApp/<version> to the user agent (client mode).
+  const base = await browser.newContext();
+  const userAgent = await (await base.newPage()).evaluate(() => navigator.userAgent);
+  await base.close();
+  const context = await browser.newContext({ userAgent: `${userAgent} ResonatorApp/0.4.1` });
+  opened.push(context);
+  const page = await context.newPage();
+  const problems = watchProblems(page);
+  await page.goto(`${servers.baseUrl}/?auth=register`);
+  await expect(page.getByRole("heading", { name: "Register a new account" })).toBeVisible();
+  await expect(page.locator(".auth-change-server a")).toHaveAttribute("href", "resonator:app/servers");
+  const name = uniqueName("dora");
+  await page.getByLabel("Username").fill(name);
+  await page.getByLabel("Password", { exact: true }).fill("a good password");
+  await page.getByLabel("Re-enter password").fill("a good password");
+  await page.locator(".auth-form button[type=submit]").click();
+  await expect(page.locator(".search-empty")).toBeVisible();
+  await page.locator(".topbar-settings").click();
+  await expect(page.locator("[data-testid=app-where]")).toHaveText(DOMAIN);
+  await expect(page.locator("[data-action=change-server]")).toHaveAttribute("href", "resonator:app/servers");
+  expect(problems).toEqual([]);
+});
+
+test("in a browser: ?auth=register too, but no app links", async ({ browser }) => {
+  const context = await browser.newContext();
+  opened.push(context);
+  const page = await context.newPage();
+  await page.goto(`${servers.baseUrl}/?auth=register`);
+  // ?auth=register works in a browser too; the app's links do not show.
+  await expect(page.getByRole("heading", { name: "Register a new account" })).toBeVisible();
+  await expect(page.locator(".auth-change-server")).toHaveCount(0);
+});
 
 test("registration through the UI, sign out, sign in", async ({ browser }) => {
   const context = await browser.newContext();

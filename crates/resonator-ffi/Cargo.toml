@@ -21,7 +21,11 @@ path = "src/bin/uniffi-bindgen.rs"
 uniffi = { version = "=0.32.2", features = ["cli"] }
 resonator-node = { path = "../resonator-node" }
 resonator-server = { path = "../resonator-server" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde_json = "1"
 thiserror = "2"
+tokio = { version = "1", features = ["rt", "time"] }
+url = "2"
 toml = "0.9"
 tracing = "0.1"
 

@@ -1,6 +1,6 @@
-// The client in a WKWebView: the node's pages stay here, other links open
-// in Safari, attachments and downloads open in Quick Look (which has the
-// share button).
+// The client in a WKWebView: the node's pages (or the server's, in client
+// mode) stay here, other links open in Safari, attachments and downloads
+// open in Quick Look (which has the share button).
 
 import QuickLook
 import SwiftUI
@@ -18,6 +18,10 @@ struct WebView: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true
+        // The client shows its "Change server" links to the app. (This
+        // replaces the default "Mobile/15E148" at the end of the user agent.)
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        configuration.applicationNameForUserAgent = "Mobile/15E148 ResonatorApp/\(version)"
         configuration.userContentController.addUserScript(WebView.textScaleScript())
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator

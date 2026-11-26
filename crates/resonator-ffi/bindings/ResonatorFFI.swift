@@ -1478,6 +1478,85 @@ public func FfiConverterTypePairJoinResult_lower(_ value: PairJoinResult) -> Rus
 
 
 /**
+ * A server that answered `GET /session`.
+ */
+public struct ServerInfo: Equatable, Hashable {
+    /**
+     * The origin to load, such as `https://rsntr.net` (no trailing slash).
+     */
+    public var url: String
+    /**
+     * The server's wave domain (`domain` of `/session`).
+     */
+    public var domain: String
+    /**
+     * Whether one may register there.
+     */
+    public var registrationEnabled: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The origin to load, such as `https://rsntr.net` (no trailing slash).
+         */url: String, 
+        /**
+         * The server's wave domain (`domain` of `/session`).
+         */domain: String, 
+        /**
+         * Whether one may register there.
+         */registrationEnabled: Bool) {
+        self.url = url
+        self.domain = domain
+        self.registrationEnabled = registrationEnabled
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ServerInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeServerInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ServerInfo {
+        return
+            try ServerInfo(
+                url: FfiConverterString.read(from: &buf), 
+                domain: FfiConverterString.read(from: &buf), 
+                registrationEnabled: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ServerInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterString.write(value.domain, into: &buf)
+        FfiConverterBool.write(value.registrationEnabled, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeServerInfo_lift(_ buf: RustBuffer) throws -> ServerInfo {
+    return try FfiConverterTypeServerInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeServerInfo_lower(_ value: ServerInfo) -> RustBuffer {
+    return FfiConverterTypeServerInfo.lower(value)
+}
+
+
+/**
  * The push service of a device's push token.
  */
 
@@ -1586,6 +1665,13 @@ enum ResonatorError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError
      * The node has been stopped.
      */
     case Stopped
+    /**
+     * Client mode: the server address is not valid, the server cannot be
+     * reached, or it is not a resonator server. `detail` is a lowercase
+     * sentence fragment to show.
+     */
+    case Server(detail: String
+    )
 
     
 
@@ -1622,6 +1708,9 @@ public struct FfiConverterTypeResonatorError: FfiConverterRustBuffer {
             detail: try FfiConverterString.read(from: &buf)
             )
         case 3: return .Stopped
+        case 4: return .Server(
+            detail: try FfiConverterString.read(from: &buf)
+            )
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -1647,6 +1736,11 @@ public struct FfiConverterTypeResonatorError: FfiConverterRustBuffer {
         case .Stopped:
             writeInt(&buf, Int32(3))
         
+        
+        case let .Server(detail):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(detail, into: &buf)
+            
         }
     }
 }
@@ -1725,6 +1819,34 @@ public func contactLink(address: String) -> String  {
     )
 })
 }
+/**
+ * Checks that a resonator server answers at what the person typed (see
+ * [`server_url`]): `GET <origin>/session` must give JSON with a
+ * `domain`. Follows redirects; the result names the origin it ended at.
+ * Blocks for up to `timeout_ms`.
+ */
+public func probeServer(input: String, timeoutMs: UInt64)throws  -> ServerInfo  {
+    return try  FfiConverterTypeServerInfo_lift(try rustCallWithError(FfiConverterTypeResonatorError_lift) {
+        uniffiCallStatus in
+    uniffi_resonator_ffi_fn_func_probe_server(
+        FfiConverterString.lower(input),
+        FfiConverterUInt64.lower(timeoutMs),uniffiCallStatus
+    )
+})
+}
+/**
+ * The server's origin from what the person typed: `rsntr.net`,
+ * `https://rsntr.net/some/page` and `ada@rsntr.net` all give
+ * `https://rsntr.net`. Plain `http` is refused except on loopback.
+ */
+public func serverUrl(input: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeResonatorError_lift) {
+        uniffiCallStatus in
+    uniffi_resonator_ffi_fn_func_server_url(
+        FfiConverterString.lower(input),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -1742,6 +1864,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.contractVersionMismatch
     }
     if (uniffi_resonator_ffi_checksum_func_contact_link() != 430) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_resonator_ffi_checksum_func_probe_server() != 34356) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_resonator_ffi_checksum_func_server_url() != 44463) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_resonator_ffi_checksum_method_resonatornode_clear_push_token() != 8810) {

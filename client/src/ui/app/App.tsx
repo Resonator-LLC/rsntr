@@ -8,6 +8,7 @@ import { useEffect } from "preact/hooks";
 import { SearchPanel } from "../search/SearchPanel";
 import { SettingsPage } from "../settings/SettingsPage";
 import { WavePanel } from "../wave/WavePanel";
+import { inResonatorApp, serversLink } from "./appShell";
 import { type AppStore, NET_STATUS_TEXT, netStatus } from "./appStore";
 import { AuthScreen } from "./AuthScreen";
 import { WaveMark } from "./icons";
@@ -40,6 +41,11 @@ function Shell({ store }: { store: AppStore }) {
             address={store.session.value?.address ?? ""}
             connection={{ status: net, text: NET_STATUS_TEXT[net], connectNow: store.reconnect }}
             device={store.session.value?.device !== undefined}
+            app={
+              inResonatorApp()
+                ? { where: store.session.value?.device !== undefined ? "this device" : (store.session.value?.domain ?? "") }
+                : undefined
+            }
             prefs={store.prefs ?? undefined}
             onShortcuts={() => (store.shortcutsOpen.value = true)}
             profile={store.client.api}
@@ -93,6 +99,11 @@ function Splash({ store }: { store: AppStore }) {
           <button class="btn btn-primary" type="button" onClick={() => void store.start()}>
             Try again
           </button>
+          {inResonatorApp() ? (
+            <a class="btn" href={serversLink()}>
+              Use another server
+            </a>
+          ) : null}
         </>
       ) : (
         <p role="status">Loading...</p>

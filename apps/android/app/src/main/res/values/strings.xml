@@ -4,4 +4,18 @@
     <string name="starting">Starting Resonator…</string>
     <string name="pairing">Pairing this device…</string>
     <string name="try_again">Try again</string>
+    <string name="change_server">Change server</string>
+    <string name="connecting">Connecting to %1$s…</string>
+    <string name="choose_title">Where should Resonator run?</string>
+    <string name="choose_hint">You can change this later in Settings.</string>
+    <string name="on_this_phone">On this phone</string>
+    <string name="on_this_phone_hint">Resonator runs inside the app. No account to make; your waves stay here and sync with your other devices.</string>
+    <string name="use_this_phone">Use this phone</string>
+    <string name="on_a_server">On a server</string>
+    <string name="on_a_server_hint">Sign in to an account on a server, or make one.</string>
+    <string name="server_address">Server address</string>
+    <string name="sign_in">Sign in</string>
+    <string name="register">Register</string>
+    <string name="checking">Checking the server…</string>
+    <string name="pair_needs_phone">Pairing needs Resonator on this phone. Choose On this phone first, then open the pairing link again.</string>
 </resources>

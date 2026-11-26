@@ -408,6 +408,17 @@ describe("SettingsPage", () => {
     expect(root.querySelector("[data-action=connect-now]")).toBeNull();
   });
 
+  test("in a Resonator app: where it runs, and a link to change that", async () => {
+    root = document.createElement("div");
+    document.body.append(root);
+    await act(async () =>
+      render(<SettingsPage api={new FakeNode()} onClose={() => {}} device={false} app={{ where: "rsntr.net" }} />, root!),
+    );
+    expect(root.querySelector("[data-testid=app-where]")?.textContent).toBe("rsntr.net");
+    expect(root.querySelector("[data-action=change-server]")?.getAttribute("href")).toBe("resonator:app/servers");
+    expect(root.querySelector("[data-testid=connection]")).toBeNull();
+  });
+
   test("You: the name and photo others see, saved and told to the rest of the app", async () => {
     const calls: string[] = [];
     let current = { address: "ann@example.com", name: "Ann", customName: false, imageUrl: "/ini/ann", hasAvatar: false };

@@ -10,6 +10,7 @@ import { CHOICES, type Prefs, type PrefsStore } from "../app/prefs";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import "../styles/settings.css";
+import { serversLink } from "../app/appShell";
 import { copyText } from "../app/clipboard";
 
 import { codeGroups, codeHint, completeCodeWord, suggestCodeWords } from "../../net/pairCode";
@@ -41,6 +42,11 @@ export interface SettingsPageProps {
   };
   /** Display and accessibility preferences; the section shows with them. */
   readonly prefs?: PrefsStore;
+  /**
+   * Shown by a Resonator app: where it runs ("this device", or the
+   * server's domain in client mode), with a link to change that.
+   */
+  readonly app?: { readonly where: string };
   /** Opens the list of keyboard shortcuts. */
   readonly onShortcuts?: () => void;
   /** The user's name and avatar; the editor shows with it. */
@@ -829,6 +835,22 @@ function Accessibility({ prefs, onShortcuts }: { readonly prefs: PrefsStore; rea
   );
 }
 
+function AppServer({ where }: { readonly where: string }) {
+  return (
+    <div class="settings-row">
+      <div class="settings-row-main">
+        <span>Resonator runs on</span>
+        <span class="settings-row-sub" data-testid="app-where">
+          {where}
+        </span>
+      </div>
+      <a class="btn" href={serversLink()} data-action="change-server">
+        Change
+      </a>
+    </div>
+  );
+}
+
 function Connection({ connection }: { readonly connection: NonNullable<SettingsPageProps["connection"]> }) {
   return (
     <div class="settings-row">
@@ -990,9 +1012,10 @@ export function SettingsPage(props: SettingsPageProps) {
               </button>
             </div>
           ) : null}
-          {props.connection !== undefined ? (
+          {props.connection !== undefined || props.app !== undefined ? (
             <Section title="Connection" id="connection">
-              <Connection connection={props.connection} />
+              {props.app !== undefined ? <AppServer where={props.app.where} /> : null}
+              {props.connection !== undefined ? <Connection connection={props.connection} /> : null}
             </Section>
           ) : null}
           {props.prefs !== undefined ? (

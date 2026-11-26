@@ -1,5 +1,9 @@
 // Starts and stops the node and follows the app's life: background,
 // foreground, push wakes, pairing links and the push token.
+//
+// In client mode no node runs: the WebView shows the web client of a
+// server (such as rsntr.net). The choice is kept in UserDefaults; the
+// client's "Change server" links (resonator:app/servers) show it again.
 
 import Foundation
 import UIKit
@@ -13,6 +17,17 @@ final class NodeHost: ObservableObject {
         case ready(URL)
         case busy(String)
         case failed(String)
+        /// Where Resonator runs: on this phone or on a server.
+        case choosing(Choice)
+    }
+
+    /// The choice as shown: `server` filled in, `checking` while a server
+    /// is asked, `error` why the last one was refused.
+    struct Choice: Equatable {
+        var server: String
+        var recent: [String]
+        var checking = false
+        var error: String?
     }
 
     @Published private(set) var state: State = .starting
@@ -21,6 +36,15 @@ final class NodeHost: ObservableObject {
 
     private var node: ResonatorNode?
     private var starting = false
+    /// The server's origin while its client is shown (client mode).
+    private var home: URL?
+
+    private static let modeKey = "mode"
+    private static let serverKey = "server"
+    private static let recentKey = "recent"
+    private static let defaultServer = "rsntr.net"
+    private static let probeMs: UInt64 = 10_000
+    private static let serversLink = "resonator:app/servers"
     /// Calls run one after another, off the main thread.
     private let queue = DispatchQueue(label: "am.resonator.client.node", qos: .userInitiated)
 
@@ -62,7 +86,145 @@ final class NodeHost: ObservableObject {
         return dir
     }
 
+    // MARK: Where Resonator runs
+
+    private var defaults: UserDefaults { .standard }
+
+    private var inServerMode: Bool { defaults.string(forKey: Self.modeKey) == "server" }
+
+    /// The kept mode ("device", "server", or "" if not chosen). An app that
+    /// ran a node before client mode existed keeps doing so.
+    private func startMode() -> String {
+        let mode = defaults.string(forKey: Self.modeKey)
+        if mode == "server" && defaults.string(forKey: Self.serverKey) == nil { return "" }
+        if mode == nil, let dir = try? NodeHost.dataDirectory(),
+            let files = try? FileManager.default.contentsOfDirectory(atPath: dir.path), !files.isEmpty
+        {
+            return "device"
+        }
+        return mode ?? ""
+    }
+
+    /// `https://rsntr.net` as people type it: `rsntr.net`.
+    static func displayServer(_ url: String) -> String {
+        url.hasPrefix("https://") ? String(url.dropFirst("https://".count)) : url
+    }
+
+    /// Opens what was chosen before, or asks.
     func start() {
+        switch startMode() {
+        case "device":
+            if node != nil { showStartPage() } else { startNode() }
+        case "server":
+            connect(defaults.string(forKey: Self.serverKey) ?? "")
+        default:
+            choose(nil)
+        }
+    }
+
+    /// The choice, with `server` (or the last one used) filled in.
+    func choose(_ server: String?, error: String? = nil) {
+        home = nil
+        let recent = (defaults.stringArray(forKey: Self.recentKey) ?? []).map(Self.displayServer)
+        let fill = server ?? defaults.string(forKey: Self.serverKey).map(Self.displayServer) ?? Self.defaultServer
+        state = .choosing(Choice(server: fill, recent: recent, error: error))
+    }
+
+    /// "Back" from the choice: what was chosen before, if anything.
+    func leaveChoice() {
+        guard case .choosing = state, !startMode().isEmpty else { return }
+        start()
+    }
+
+    var canLeaveChoice: Bool { !startMode().isEmpty }
+
+    /// "On this phone".
+    func useDevice() {
+        defaults.set("device", forKey: Self.modeKey)
+        home = nil
+        if node != nil { showStartPage() } else { startNode() }
+    }
+
+    /// "Sign in" or "Register" on a server: checks it, keeps it, opens it.
+    func useServer(_ input: String, register: Bool) {
+        guard case .choosing(var choice) = state else { return }
+        choice.server = input
+        choice.checking = true
+        choice.error = nil
+        state = .choosing(choice)
+        let asked = choice
+        queue.async {
+            let result = Result { try probeServer(input: input, timeoutMs: NodeHost.probeMs) }
+            Task { @MainActor in
+                switch result {
+                case .success(let info):
+                    var recent = (self.defaults.stringArray(forKey: Self.recentKey) ?? []).filter { $0 != info.url }
+                    recent.insert(info.url, at: 0)
+                    self.defaults.set("server", forKey: Self.modeKey)
+                    self.defaults.set(info.url, forKey: Self.serverKey)
+                    self.defaults.set(Array(recent.prefix(5)), forKey: Self.recentKey)
+                    self.openServer(info.url, register: register)
+                case .failure(let error):
+                    var refused = asked
+                    refused.checking = false
+                    refused.error = NodeHost.sentence(NodeHost.describe(error))
+                    self.state = .choosing(refused)
+                }
+            }
+        }
+    }
+
+    /// The kept server: checks that it answers, then opens its client.
+    private func connect(_ server: String) {
+        state = .busy("Connecting to \(Self.displayServer(server))…")
+        queue.async {
+            let result = Result { try probeServer(input: server, timeoutMs: NodeHost.probeMs) }
+            Task { @MainActor in
+                guard self.inServerMode else { return }
+                switch result {
+                case .success(let info):
+                    self.openServer(info.url, register: false)
+                case .failure(let error):
+                    self.state = .failed(
+                        "Cannot open \(Self.displayServer(server)): \(NodeHost.describe(error)).")
+                }
+            }
+        }
+    }
+
+    /// Opens a server's client; the node, if one runs, stops: one at a time.
+    private func openServer(_ origin: String, register: Bool) {
+        if let node {
+            self.node = nil
+            queue.async { node.stop() }
+        }
+        guard let url = URL(string: register ? "\(origin)/?auth=register" : "\(origin)/") else {
+            state = .failed("The server gave no address to open.")
+            return
+        }
+        home = URL(string: origin)
+        state = .ready(url)
+        generation += 1
+    }
+
+    /// What went wrong, in words (the bindings' own text is `Server(detail: ...)`).
+    private static func describe(_ error: Error) -> String {
+        switch error as? ResonatorError {
+        case .Config(let detail): return "invalid configuration: \(detail)"
+        case .Node(let detail), .Server(let detail): return detail
+        case .Stopped: return "the node is stopped"
+        case nil: return error.localizedDescription
+        }
+    }
+
+    private static func sentence(_ text: String) -> String {
+        let capital = text.prefix(1).uppercased() + text.dropFirst()
+        return capital.hasSuffix(".") ? capital : capital + "."
+    }
+
+    // MARK: The node
+
+    private func startNode() {
         guard node == nil, !starting else { return }
         starting = true
         state = .starting
@@ -83,15 +245,17 @@ final class NodeHost: ObservableObject {
                     self.sendStoredPushToken()
                     self.showStartPage()
                 case .failure(let error):
-                    self.state = .failed("The node did not start: \(error.localizedDescription)")
+                    self.state = .failed("The node did not start: \(NodeHost.describe(error))")
                 }
             }
         }
     }
 
     func retry() {
-        if node == nil {
+        if inServerMode {
             start()
+        } else if node == nil {
+            startNode()
         } else {
             showStartPage()
         }
@@ -108,10 +272,18 @@ final class NodeHost: ObservableObject {
         }
     }
 
-    /// Whether `url` is the node's own (stays in the WebView).
+    /// Whether `url` is the node's own, or the server's in client mode
+    /// (stays in the WebView).
     func isNodeURL(_ url: URL) -> Bool {
+        if let home {
+            return url.scheme == home.scheme && url.host == home.host && Self.port(url) == Self.port(home)
+        }
         guard case .ready(let start) = state else { return false }
         return url.host == start.host && url.port == start.port
+    }
+
+    private static func port(_ url: URL) -> Int? {
+        url.port ?? (url.scheme == "https" ? 443 : url.scheme == "http" ? 80 : nil)
     }
 
     // MARK: Life cycle
@@ -133,13 +305,16 @@ final class NodeHost: ObservableObject {
     }
 
     func foreground() {
+        // A server's client looks after itself.
+        if inServerMode { return }
+        if case .choosing = state { return }
         guard let node else {
-            start()
+            startNode()
             return
         }
         if !node.isRunning() {
             self.node = nil
-            start()
+            startNode()
             return
         }
         queue.async { _ = try? node.enterForeground(budgetMs: 10_000) }
@@ -157,7 +332,7 @@ final class NodeHost: ObservableObject {
             guard self.node === node else { return }
             self.node = nil
             self.queue.async { node.stop() }
-            self.start()
+            self.startNode()
         }
     }
 
@@ -216,15 +391,27 @@ final class NodeHost: ObservableObject {
 
     // MARK: Links
 
-    /// `resonator:pair/…` pairs this device; other links go to the client.
+    /// `resonator:app/servers` shows the choice; `resonator:pair/…` pairs
+    /// this device; other links go to the client.
     func open(_ url: URL) {
         let text = url.absoluteString
-        if text.hasPrefix("resonator:pair/") {
+        if text == Self.serversLink || text.hasPrefix(Self.serversLink + "?") {
+            let server = URLComponents(string: text)?.queryItems?
+                .first(where: { $0.name == "server" })?.value
+            choose(server?.isEmpty == false ? server : nil)
+        } else if text.hasPrefix("resonator:pair/") {
             pair(text)
         }
     }
 
     private func pair(_ link: String) {
+        if inServerMode {
+            choose(
+                nil,
+                error: "Pairing needs Resonator on this phone. Choose On this phone first, then open the pairing link again."
+            )
+            return
+        }
         guard let node else { return }
         state = .busy("Pairing this device…")
         let name = UIDevice.current.name

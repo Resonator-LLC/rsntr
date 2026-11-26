@@ -13,6 +13,7 @@ import type { RpcFatalError } from "../../net/errors";
 import type { Unsubscribe } from "../../util/events";
 import type { Route } from "../contracts";
 import type { ProfileStore } from "../profiles/profileStore";
+import { wantsRegister } from "./appShell";
 import { MESSAGES, authErrorMessage, normaliseAddress } from "./authMessages";
 import type { UpdateCheck } from "./updateCheck";
 import { EMPTY_ROUTE, formatFragment, parseFragment, sameRoute, urlForRoute, waveRoute } from "./router";
@@ -220,6 +221,9 @@ export class AppStore {
         return;
       }
       this.enter(session);
+      if (session.address === null && session.registrationEnabled && wantsRegister(this.location.href())) {
+        this.authScreen.value = "register";
+      }
     } catch {
       if (!this.disposed) {
         this.phase.value = "unreachable";

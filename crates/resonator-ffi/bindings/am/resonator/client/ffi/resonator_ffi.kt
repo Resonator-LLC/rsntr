@@ -677,6 +677,10 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_resonator_ffi_checksum_func_contact_link(
     ): Int
+    external fun uniffi_resonator_ffi_checksum_func_probe_server(
+    ): Int
+    external fun uniffi_resonator_ffi_checksum_func_server_url(
+    ): Int
     external fun uniffi_resonator_ffi_checksum_method_resonatornode_clear_push_token(
     ): Int
     external fun uniffi_resonator_ffi_checksum_method_resonatornode_enter_background(
@@ -754,6 +758,10 @@ internal object UniffiLib {
     external fun uniffi_resonator_ffi_fn_method_resonatornode_token(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_resonator_ffi_fn_func_contact_link(`address`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_resonator_ffi_fn_func_probe_server(`input`: RustBuffer.ByValue,`timeoutMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_resonator_ffi_fn_func_server_url(`input`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_resonator_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -875,6 +883,12 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_resonator_ffi_checksum_func_contact_link() and 0xFFFF) != 430) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_resonator_ffi_checksum_func_probe_server() and 0xFFFF) != 34356) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_resonator_ffi_checksum_func_server_url() and 0xFFFF) != 44463) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_resonator_ffi_checksum_method_resonatornode_clear_push_token() and 0xFFFF) != 8810) {
@@ -2158,6 +2172,61 @@ public object FfiConverterTypePairJoinResult: FfiConverterRustBuffer<PairJoinRes
 
 
 /**
+ * A server that answered `GET /session`.
+ */
+data class ServerInfo (
+    /**
+     * The origin to load, such as `https://rsntr.net` (no trailing slash).
+     */
+    var `url`: kotlin.String
+    , 
+    /**
+     * The server's wave domain (`domain` of `/session`).
+     */
+    var `domain`: kotlin.String
+    , 
+    /**
+     * Whether one may register there.
+     */
+    var `registrationEnabled`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
+    override fun read(buf: ByteBuffer): ServerInfo {
+        return ServerInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ServerInfo) = (
+            FfiConverterString.allocationSize(value.`url`) +
+            FfiConverterString.allocationSize(value.`domain`) +
+            FfiConverterBoolean.allocationSize(value.`registrationEnabled`)
+    )
+
+    override fun write(value: ServerInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`url`, buf)
+            FfiConverterString.write(value.`domain`, buf)
+            FfiConverterBoolean.write(value.`registrationEnabled`, buf)
+    }
+}
+
+
+
+/**
  * The push service of a device's push token.
  */
 
@@ -2244,6 +2313,19 @@ sealed class ResonatorException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * Client mode: the server address is not valid, the server cannot be
+     * reached, or it is not a resonator server. `detail` is a lowercase
+     * sentence fragment to show.
+     */
+    class Server(
+        
+        val `detail`: kotlin.String
+        ) : ResonatorException() {
+        override val message
+            get() = "detail=${ `detail` }"
+    }
+    
 
     
 
@@ -2270,6 +2352,9 @@ public object FfiConverterTypeResonatorError : FfiConverterRustBuffer<ResonatorE
                 FfiConverterString.read(buf),
                 )
             3 -> ResonatorException.Stopped()
+            4 -> ResonatorException.Server(
+                FfiConverterString.read(buf),
+                )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -2290,6 +2375,11 @@ public object FfiConverterTypeResonatorError : FfiConverterRustBuffer<ResonatorE
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is ResonatorException.Server -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`detail`)
+            )
         }
     }
 
@@ -2307,6 +2397,11 @@ public object FfiConverterTypeResonatorError : FfiConverterRustBuffer<ResonatorE
             }
             is ResonatorException.Stopped -> {
                 buf.putInt(3)
+                Unit
+            }
+            is ResonatorException.Server -> {
+                buf.putInt(4)
+                FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -2387,6 +2482,42 @@ public object FfiConverterOptionalTypeLeaseInfo: FfiConverterRustBuffer<LeaseInf
     
         
         FfiConverterString.lower(`address`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Checks that a resonator server answers at what the person typed (see
+         * [`server_url`]): `GET <origin>/session` must give JSON with a
+         * `domain`. Follows redirects; the result names the origin it ended at.
+         * Blocks for up to `timeout_ms`.
+         */
+    @Throws(ResonatorException::class) fun `probeServer`(`input`: kotlin.String, `timeoutMs`: kotlin.ULong): ServerInfo {
+            return FfiConverterTypeServerInfo.lift(
+    uniffiRustCallWithError(ResonatorException) { _status ->
+    UniffiLib.uniffi_resonator_ffi_fn_func_probe_server(
+    
+        
+        FfiConverterString.lower(`input`),
+        FfiConverterULong.lower(`timeoutMs`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The server's origin from what the person typed: `rsntr.net`,
+         * `https://rsntr.net/some/page` and `ada@rsntr.net` all give
+         * `https://rsntr.net`. Plain `http` is refused except on loopback.
+         */
+    @Throws(ResonatorException::class) fun `serverUrl`(`input`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(ResonatorException) { _status ->
+    UniffiLib.uniffi_resonator_ffi_fn_func_server_url(
+    
+        
+        FfiConverterString.lower(`input`),_status)
 }
     )
     }

@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 
+import { inResonatorApp, serversLink } from "./appShell";
 import type { AppStore } from "./appStore";
 import { validateRegistration, validateSignIn } from "./authMessages";
 import { copyText } from "./clipboard";
@@ -203,13 +204,15 @@ function SignInForm({ store, domain }: FormProps) {
 
 /** Links to the other servers where one may register instead. */
 function OtherServers({ domains }: { domains: readonly string[] }) {
+  // In an app, another server is the app's to open (it asks first).
+  const app = inResonatorApp();
   return (
     <p class="auth-switch auth-other-servers">
       Prefer another address?{" "}
       {domains.map((other, index) => (
         <span key={other}>
           {index > 0 ? ", " : null}
-          <a class="auth-link" href={`https://${other}/`}>
+          <a class="auth-link" href={app ? serversLink(other) : `https://${other}/`}>
             Register @{other}
           </a>
         </span>
@@ -338,6 +341,13 @@ export function AuthScreen({ store }: { store: AppStore }) {
           <SignInForm key="signIn" store={store} domain={domain} />
         )}
       </div>
+      {inResonatorApp() ? (
+        <p class="auth-switch auth-change-server">
+          <a class="auth-link" href={serversLink()}>
+            Use another server
+          </a>
+        </p>
+      ) : null}
       <p class="auth-tagline">Communicate and collaborate in real time.</p>
     </main>
   );

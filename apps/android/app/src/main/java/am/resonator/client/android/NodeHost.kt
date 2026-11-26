@@ -1,12 +1,17 @@
 // Starts and stops the node and follows the app's life: background,
 // foreground and pairing links. The Android counterpart of
 // apps/ios/Resonator/NodeHost.swift.
+//
+// In client mode no node runs: the WebView shows the web client of a
+// server (such as rsntr.net). The choice is kept in the "app" preferences;
+// the client's "Change server" links (resonator:app/servers) show it again.
 
 package am.resonator.client.android
 
 import am.resonator.client.ffi.NodeConfig
 import am.resonator.client.ffi.ResonatorException
 import am.resonator.client.ffi.ResonatorNode
+import am.resonator.client.ffi.probeServer
 import android.content.Context
 import android.os.Build
 import android.os.Handler
@@ -31,6 +36,18 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
         data class Ready(val url: String) : State()
         data class Busy(val text: String) : State()
         data class Failed(val text: String) : State()
+
+        /**
+         * Where Resonator runs: on this phone or on a server. `server` is
+         * filled in; `checking` while a server is asked; `error` is why the
+         * last one was refused.
+         */
+        data class Choosing(
+            val server: String,
+            val recent: List<String>,
+            val checking: Boolean = false,
+            val error: String? = null,
+        ) : State()
     }
 
     var state: State = State.Starting
@@ -38,6 +55,12 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
 
     private var node: ResonatorNode? = null
     private var starting = false
+
+    /** The server's origin while its client is shown (client mode). */
+    private var home: String? = null
+
+    private val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+    private val nodeDir = File(context.filesDir, "resonator")
 
     /** Calls run one after another, off the main thread. */
     private val queue = Executors.newSingleThreadExecutor()
@@ -54,7 +77,106 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
             context.contentResolver, android.provider.Settings.Global.DEVICE_NAME
         ) ?: Build.MODEL
 
+    /** Opens what was chosen before, or asks. */
     fun start() {
+        when (startMode()) {
+            MODE_DEVICE -> if (node != null) showStartPage() else startNode()
+            MODE_SERVER -> connect(prefs.getString(KEY_SERVER, null) ?: "")
+            else -> choose(null)
+        }
+    }
+
+    /**
+     * The kept mode. An app that ran a node before client mode existed
+     * keeps doing so.
+     */
+    private fun startMode(): String {
+        val mode = prefs.getString(KEY_MODE, null)
+        return when {
+            mode == MODE_SERVER && prefs.getString(KEY_SERVER, null) == null -> ""
+            mode == null && (nodeDir.list()?.isNotEmpty() ?: false) -> MODE_DEVICE
+            else -> mode ?: ""
+        }
+    }
+
+    private val inServerMode: Boolean
+        get() = prefs.getString(KEY_MODE, null) == MODE_SERVER
+
+    private fun recent(): List<String> =
+        prefs.getString(KEY_RECENT, "")!!.split('\n').filter { it.isNotEmpty() }
+
+    /** The choice, with `server` (or the last one used) filled in. */
+    fun choose(server: String?, error: String? = null) {
+        home = null
+        val recent = recent().map(::displayServer)
+        val fill = server ?: prefs.getString(KEY_SERVER, null)?.let(::displayServer) ?: DEFAULT_SERVER
+        publish(State.Choosing(fill, recent, error = error))
+    }
+
+    /** Back from the choice: what was chosen before, if anything. */
+    fun leaveChoice(): Boolean {
+        if (state !is State.Choosing || startMode().isEmpty()) return false
+        start()
+        return true
+    }
+
+    /** "On this phone". */
+    fun useDevice() {
+        prefs.edit().putString(KEY_MODE, MODE_DEVICE).apply()
+        home = null
+        if (node != null) showStartPage() else startNode()
+    }
+
+    /** "Sign in" or "Register" on a server: checks it, keeps it, opens it. */
+    fun useServer(input: String, register: Boolean) {
+        val choosing = state as? State.Choosing ?: return
+        publish(choosing.copy(server = input, checking = true, error = null))
+        queue.execute {
+            val result = runCatching { probeServer(input, PROBE_MS) }
+            main.post {
+                result.fold(
+                    onSuccess = { info ->
+                        val recent = (listOf(info.url) + recent().filter { it != info.url }).take(RECENT)
+                        prefs.edit()
+                            .putString(KEY_MODE, MODE_SERVER)
+                            .putString(KEY_SERVER, info.url)
+                            .putString(KEY_RECENT, recent.joinToString("\n"))
+                            .apply()
+                        openServer(info.url, register)
+                    },
+                    onFailure = {
+                        publish(choosing.copy(server = input, error = sentence(describe(it))))
+                    },
+                )
+            }
+        }
+    }
+
+    /** The kept server: checks that it answers, then opens its client. */
+    private fun connect(server: String) {
+        publish(State.Busy(context.getString(R.string.connecting, displayServer(server))))
+        queue.execute {
+            val result = runCatching { probeServer(server, PROBE_MS) }
+            main.post {
+                if (!inServerMode) return@post
+                result.fold(
+                    onSuccess = { openServer(it.url, false) },
+                    onFailure = {
+                        publish(State.Failed("Cannot open ${displayServer(server)}: ${describe(it)}."))
+                    },
+                )
+            }
+        }
+    }
+
+    /** Opens a server's client; the node, if one runs, stops: one at a time. */
+    private fun openServer(origin: String, register: Boolean) {
+        stop()
+        home = origin
+        publish(State.Ready(if (register) "$origin/?auth=register" else "$origin/"))
+    }
+
+    private fun startNode() {
         if (node != null || starting) return
         starting = true
         publish(State.Starting)
@@ -86,7 +208,7 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
     }
 
     fun retry() {
-        if (node == null) start() else showStartPage()
+        if (inServerMode) start() else if (node == null) startNode() else showStartPage()
     }
 
     /** The node's sign-in URL (with this start's token) for the WebView. */
@@ -95,15 +217,20 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
         publish(if (url != null) State.Ready(url) else State.Failed("The node gave no address to open."))
     }
 
-    /** Whether `url` is the node's own (stays in the WebView). */
+    /**
+     * Whether `url` is the node's own, or the server's in client mode
+     * (stays in the WebView).
+     */
     fun isNodeUrl(url: String): Boolean {
-        val start = (state as? State.Ready)?.url ?: return false
+        val start = home ?: (state as? State.Ready)?.url ?: return false
         return runCatching {
             val a = URL(url)
             val b = URL(start)
-            a.host == b.host && a.port == b.port
+            a.protocol == b.protocol && a.host == b.host && a.effectivePort() == b.effectivePort()
         }.getOrDefault(false)
     }
+
+    private fun URL.effectivePort(): Int = if (port == -1) defaultPort else port
 
     fun background() {
         val node = node ?: return
@@ -111,6 +238,8 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
     }
 
     fun foreground() {
+        // A server's client looks after itself.
+        if (inServerMode || state is State.Choosing) return
         val current = node
         if (current == null) {
             start()
@@ -118,7 +247,7 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
         }
         if (!current.isRunning()) {
             node = null
-            start()
+            startNode()
             return
         }
         val page = (state as? State.Ready)?.url
@@ -132,7 +261,7 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
                 main.post {
                     if (node === current) {
                         node = null
-                        start()
+                        startNode()
                     }
                 }
             }
@@ -145,12 +274,25 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
         queue.execute { node.stop() }
     }
 
-    /** `resonator:pair/...` pairs this device; other links are left to the client. */
+    /**
+     * `resonator:app/servers` shows the choice; `resonator:pair/...` pairs
+     * this device; other links are left to the client.
+     */
     fun open(link: String) {
-        if (link.startsWith("resonator:pair/")) pair(link)
+        if (link == SERVERS_LINK || link.startsWith("$SERVERS_LINK?")) {
+            val server = runCatching { android.net.Uri.parse(link.replaceFirst("resonator:", "resonator://")) }
+                .getOrNull()?.getQueryParameter("server")?.takeIf { it.isNotEmpty() }
+            choose(server)
+        } else if (link.startsWith("resonator:pair/")) {
+            pair(link)
+        }
     }
 
     private fun pair(link: String) {
+        if (inServerMode) {
+            choose(null, context.getString(R.string.pair_needs_phone))
+            return
+        }
         val node = node ?: return
         publish(State.Busy(context.getString(R.string.pairing)))
         val name = deviceName
@@ -170,11 +312,28 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
     companion object {
         private const val TAG = "resonator"
 
+        private const val KEY_MODE = "mode"
+        private const val KEY_SERVER = "server"
+        private const val KEY_RECENT = "recent"
+        private const val MODE_DEVICE = "device"
+        private const val MODE_SERVER = "server"
+        private const val DEFAULT_SERVER = "rsntr.net"
+        private const val RECENT = 5
+        private const val PROBE_MS: ULong = 10_000u
+        private const val SERVERS_LINK = "resonator:app/servers"
+
+        /** `https://rsntr.net` as people type it: `rsntr.net`. */
+        fun displayServer(url: String): String = url.removePrefix("https://")
+
+        private fun sentence(text: String): String =
+            text.replaceFirstChar { it.uppercase() }.let { if (it.endsWith(".")) it else "$it." }
+
         /** What went wrong, in words (the bindings' own text is `detail=...`). */
         private fun describe(error: Throwable): String = when (error) {
             is ResonatorException.Config -> "invalid configuration: ${error.detail}"
             is ResonatorException.Node -> error.detail
             is ResonatorException.Stopped -> "the node is stopped"
+            is ResonatorException.Server -> error.detail
             else -> error.message ?: error.toString()
         }
 

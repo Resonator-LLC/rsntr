@@ -4,11 +4,141 @@
 <meta charset="utf-8">
 <title>Resonator</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center;
-         font: 16px system-ui, sans-serif; background: Canvas; color: GrayText; }
-  #status { max-width: 32em; padding: 2em; text-align: center; white-space: pre-wrap; }
+  :root { color-scheme: light dark; --accent: #2b6cb0; }
+  @media (prefers-color-scheme: dark) { :root { --accent: #7aa7e0; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         font: 16px system-ui, sans-serif; background: Canvas; color: CanvasText; }
+  main { width: min(26rem, 100%); padding: 2em 1.5em; }
+  h1 { font-size: 1.5em; margin: 0 0 .25em; }
+  h2 { font-size: 1.05em; margin: 0 0 .25em; }
+  p { margin: 0 0 .75em; }
+  .hint, #status { color: GrayText; }
+  #status { text-align: center; white-space: pre-wrap; }
+  section { border: 1px solid color-mix(in srgb, CanvasText 18%, transparent); border-radius: 10px;
+            padding: 1em; margin: 1em 0; }
+  label { display: block; font-weight: 600; margin-bottom: .35em; }
+  input { width: 100%; font: inherit; padding: .5em .6em; border-radius: 6px;
+          border: 1px solid color-mix(in srgb, CanvasText 30%, transparent); background: Field; color: FieldText; }
+  .actions { display: flex; gap: .5em; flex-wrap: wrap; margin-top: .75em; }
+  button { font: inherit; padding: .5em 1em; border-radius: 6px; cursor: pointer;
+           border: 1px solid color-mix(in srgb, CanvasText 30%, transparent); background: ButtonFace; color: ButtonText; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .6; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .error { color: #c53030; }
+  @media (prefers-color-scheme: dark) { .error { color: #fc8181; } }
+  [hidden] { display: none !important; }
 </style>
 </head>
-<body><div id="status">Starting Resonator...</div></body>
+<body>
+<main>
+  <p id="status" role="status">Starting Resonator...</p>
+
+  <div id="choose" hidden>
+    <h1>Where should Resonator run?</h1>
+    <p class="hint">You can change this later in Settings.</p>
+    <section>
+      <h2>On this computer</h2>
+      <p class="hint">Resonator runs inside the app. No account to make; your waves stay here and sync with your other devices.</p>
+      <div class="actions"><button id="device" type="button">Use this computer</button></div>
+    </section>
+    <section>
+      <form id="server" novalidate>
+        <h2><label for="address">On a server</label></h2>
+        <p class="hint">Sign in to an account on a server, or make one.</p>
+        <input id="address" name="address" list="recent" autocomplete="url" autocapitalize="off"
+               spellcheck="false" placeholder="rsntr.net" aria-describedby="server-error">
+        <datalist id="recent"></datalist>
+        <p id="server-error" class="error" role="alert"></p>
+        <div class="actions">
+          <button class="primary" type="submit" value="signin">Sign in</button>
+          <button type="submit" value="register">Register</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <div id="failure" hidden>
+    <p id="failure-text" class="error" role="alert"></p>
+    <div class="actions">
+      <button id="retry" class="primary" type="button">Try again</button>
+      <button id="change" type="button">Change server</button>
+    </div>
+  </div>
+</main>
+<script>
+  const invoke = (command, args) => window.__TAURI__.core.invoke(command, args);
+  const $ = (id) => document.getElementById(id);
+
+  function show(view) {
+    $("failure").hidden = true;
+    if (view.view === "choose") {
+      $("status").hidden = true;
+      $("choose").hidden = false;
+      $("address").value = view.server;
+      $("recent").replaceChildren(...view.recent.map((server) => {
+        const option = document.createElement("option");
+        option.value = server;
+        return option;
+      }));
+      $("server-error").textContent = "";
+      $("address").focus();
+    } else {
+      $("choose").hidden = true;
+      $("status").hidden = false;
+      $("status").textContent = view.text;
+    }
+  }
+
+  // Whether the app reported a failure since the last action: a failure
+  // may come before the action's own answer (a server that refuses at once).
+  let failedSince = false;
+
+  // Calls a command and shows the view it answers, unless that is a status
+  // line and the work already failed.
+  function act(command) {
+    failedSince = false;
+    return invoke(command).then((view) => {
+      if (!(view.view === "status" && failedSince)) show(view);
+    }, failure);
+  }
+
+  // Called by the app when starting or connecting failed.
+  window.failed = (text) => {
+    failedSince = true;
+    $("status").hidden = true;
+    $("choose").hidden = true;
+    $("failure").hidden = false;
+    $("failure-text").textContent = text;
+    $("retry").focus();
+  };
+
+  const failure = (error) => window.failed(String(error));
+  const start = () => act("opened");
+
+  $("device").addEventListener("click", () => act("use_device"));
+  $("retry").addEventListener("click", start);
+  $("change").addEventListener("click", () => act("choose"));
+
+  $("server").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const buttons = [...$("choose").querySelectorAll("button")];
+    const register = event.submitter?.value === "register";
+    buttons.forEach((button) => (button.disabled = true));
+    $("server-error").textContent = "Checking the server...";
+    try {
+      // On success the app opens the server's page.
+      await invoke("use_server", { input: $("address").value, register });
+    } catch (error) {
+      const text = String(error);
+      $("server-error").textContent = text.charAt(0).toUpperCase() + text.slice(1) + ".";
+      buttons.forEach((button) => (button.disabled = false));
+      $("address").focus();
+    }
+  });
+
+  start();
+</script>
+</body>
 </html>

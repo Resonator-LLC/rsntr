@@ -43,3 +43,33 @@ describe("AuthScreen", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Register a new account");
   });
 });
+
+describe("AuthScreen in a Resonator app", () => {
+  const userAgent = navigator.userAgent;
+
+  afterEach(() => {
+    render(null, document.body);
+    Object.defineProperty(navigator, "userAgent", { value: userAgent, configurable: true });
+  });
+
+  function inApp(): void {
+    Object.defineProperty(navigator, "userAgent", { value: `${userAgent} ResonatorApp/0.4.1`, configurable: true });
+  }
+
+  test("links to the app's choice of server", () => {
+    inApp();
+    render(<AuthScreen store={fakeStore({ otherServers: ["resonator.network"] })} />, document.body);
+    expect(document.querySelector<HTMLAnchorElement>(".auth-change-server a")?.getAttribute("href")).toBe(
+      "resonator:app/servers",
+    );
+    // Another server is the app's to open.
+    expect(document.querySelector<HTMLAnchorElement>(".auth-other-servers a")?.getAttribute("href")).toBe(
+      "resonator:app/servers?server=resonator.network",
+    );
+  });
+
+  test("a browser shows no such link", () => {
+    render(<AuthScreen store={fakeStore({})} />, document.body);
+    expect(document.querySelector(".auth-change-server")).toBe(null);
+  });
+});

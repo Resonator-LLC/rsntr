@@ -375,6 +375,10 @@ button.topbar-net[aria-pressed="true"] {
   color: var(--c-text);
 }
 
+.auth-change-server {
+  margin-top: 0;
+}
+
 .auth-tagline {
   color: var(--c-text-3);
   font-size: var(--fs-sm);

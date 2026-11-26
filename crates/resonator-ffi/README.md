@@ -63,6 +63,8 @@ initialized". `apps/android` does this in `NodeHost`.
 | `node.clearPushToken()` | Forgets the push token (notifications turned off). |
 | `node.stop()` | Stops the node and closes the database. It is idempotent. |
 | `contactLink(address:)` | Returns `resonator:contact/<address>`, for sharing as a QR code or a message. |
+| `serverUrl(input:)` | Client mode: the origin of a server from what the person typed (`rsntr.net`, `https://rsntr.net/x` and `ada@rsntr.net` all give `https://rsntr.net`). Plain `http` only on loopback. Throws `Server`. |
+| `probeServer(input:timeoutMs:)` | Client mode: checks that a resonator server answers there (`GET /session` with a `domain`) and returns `ServerInfo` (`url`, `domain`, `registrationEnabled`). Blocks. Throws `Server`, whose `detail` is a text to show. |
 
 `NodeConfig` has these fields:
 
@@ -72,7 +74,13 @@ initialized". `apps/android` does this in `NodeHost`.
 - `allowRemote`: default false.
 - `extraToml`: optional. TOML laid over the device defaults, for example `[federation] relay = "..."`, `[person] anchor = true` or `[ai]`.
 
-Every call blocks. Call them off the main thread (a background `Task`, or `Dispatchers.IO`). The node runs on its own small tokio runtime. Errors come back as `ResonatorError`, which is one of `Config`, `Node` or `Stopped`.
+Every call blocks. Call them off the main thread (a background `Task`, or `Dispatchers.IO`). The node runs on its own small tokio runtime. Errors come back as `ResonatorError`, which is one of `Config`, `Node`, `Stopped` or `Server`.
+
+### Client mode
+
+The apps ask on their first start where Resonator runs: on the device (a node, as below) or on a server such as rsntr.net. For a server, the app checks it with `probeServer`, starts no node, and shows the server's own web client in the WebView (`<url>/`, or `<url>/?auth=register` to open the registration). One at a time: choosing a server stops the node; its data stays for when the person switches back. An app that already has node data keeps device mode.
+
+The apps add `ResonatorApp/<version>` to the WebView's user agent. The web client then shows "Use another server" on the sign-in screen and "Resonator runs on ... Change" in Settings, as `resonator:app/servers` links (`?server=<domain>` fills one in), which the app opens itself to show the choice again. Pages of the chosen server's origin stay in the WebView like the node's.
 
 ### What the node does on the first start
 

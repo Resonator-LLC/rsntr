@@ -1,5 +1,6 @@
-// The client in a WebView: the node's pages stay here, other links open in
-// the browser, file inputs open the system picker.
+// The client in a WebView: the node's pages (or the server's, in client
+// mode) stay here, other links open in the browser, file inputs open the
+// system picker. Before the first start it asks where Resonator runs.
 
 package am.resonator.client.android
 
@@ -11,9 +12,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -21,9 +25,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 
 class MainActivity : Activity() {
@@ -35,7 +41,14 @@ class MainActivity : Activity() {
     private lateinit var message: TextView
     private lateinit var spinner: ProgressBar
     private lateinit var retry: Button
+    private lateinit var change: Button
+    private lateinit var chooser: View
+    private lateinit var serverField: EditText
+    private lateinit var serverError: TextView
+    private lateinit var chooserButtons: List<Button>
     private var loadedUrl: String? = null
+    /** Set when another start page loads: Back must not lead to the old one. */
+    private var clearHistory = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     /** A page's request for the microphone, waiting for the system's answer. */
     private var mediaRequest: PermissionRequest? = null
@@ -69,6 +82,8 @@ class MainActivity : Activity() {
             // The page scales its whole layout with the system font size
             // (--system-text-scale, below), not only the text.
             settings.textZoom = 100
+            // The client shows its "Change server" links to the app.
+            settings.userAgentString = "${settings.userAgentString} ResonatorApp/${BuildConfig.VERSION_NAME}"
             webViewClient = Client()
             webChromeClient = Chrome()
             visibility = View.INVISIBLE
@@ -84,6 +99,10 @@ class MainActivity : Activity() {
             text = getString(R.string.try_again)
             setOnClickListener { host.retry() }
         }
+        change = Button(this).apply {
+            text = getString(R.string.change_server)
+            setOnClickListener { host.choose(null) }
+        }
         overlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -91,20 +110,127 @@ class MainActivity : Activity() {
             addView(spinner)
             addView(message)
             addView(retry)
+            addView(change)
         }
         root.addView(overlay, FrameLayout.LayoutParams(MATCH, MATCH))
+        chooser = buildChooser()
+        root.addView(chooser, FrameLayout.LayoutParams(MATCH, MATCH))
         setContentView(root)
     }
 
+    /** Where Resonator runs: on this phone or on a server. */
+    private fun buildChooser(): View {
+        val density = resources.displayMetrics.density
+        fun px(dp: Int) = (dp * density).toInt()
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(24), px(32), px(24), px(32))
+        }
+        fun text(id: Int, style: Int, top: Int = 0) = TextView(this).apply {
+            text = getString(id)
+            setTextAppearance(style)
+            setPadding(0, px(top), 0, px(8))
+        }
+        val title = android.R.style.TextAppearance_Material_Title
+        val body = android.R.style.TextAppearance_Material_Body1
+        column.addView(text(R.string.choose_title, android.R.style.TextAppearance_Material_Headline).apply {
+            isFocusable = true
+            heading()
+        })
+        column.addView(text(R.string.choose_hint, body))
+
+        column.addView(text(R.string.on_this_phone, title, top = 24).apply { heading() })
+        column.addView(text(R.string.on_this_phone_hint, body))
+        val device = Button(this).apply {
+            text = getString(R.string.use_this_phone)
+            setOnClickListener { host.useDevice() }
+        }
+        column.addView(device, LinearLayout.LayoutParams(WRAP, WRAP))
+
+        column.addView(text(R.string.on_a_server, title, top = 32).apply { heading() })
+        column.addView(text(R.string.on_a_server_hint, body))
+        serverField = EditText(this).apply {
+            id = View.generateViewId()
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = EditorInfo.IME_ACTION_GO
+            hint = "rsntr.net"
+            setOnEditorActionListener { _, action, event ->
+                // Go on the keyboard, or Enter on a hardware one.
+                val enter = event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                    event.action == android.view.KeyEvent.ACTION_DOWN
+                if (action == EditorInfo.IME_ACTION_GO || enter) {
+                    submit(register = false)
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        column.addView(TextView(this).apply {
+            text = getString(R.string.server_address)
+            labelFor = serverField.id
+            setTextAppearance(android.R.style.TextAppearance_Material_Caption)
+        })
+        column.addView(serverField, LinearLayout.LayoutParams(MATCH, WRAP))
+        serverError = TextView(this).apply {
+            setTextAppearance(body)
+            setTextColor(getColor(android.R.color.holo_red_light))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        column.addView(serverError)
+        val signIn = Button(this).apply {
+            text = getString(R.string.sign_in)
+            setOnClickListener { submit(register = false) }
+        }
+        val register = Button(this).apply {
+            text = getString(R.string.register)
+            setOnClickListener { submit(register = true) }
+        }
+        column.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(signIn)
+            addView(register)
+        })
+        chooserButtons = listOf(device, signIn, register)
+        return ScrollView(this).apply {
+            isFillViewport = true
+            visibility = View.GONE
+            addView(column)
+        }
+    }
+
+    /** Marks a title for screen readers (Android 9 and later). */
+    private fun View.heading() {
+        if (android.os.Build.VERSION.SDK_INT >= 28) setAccessibilityHeading(true)
+    }
+
+    private fun submit(register: Boolean) {
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(serverField.windowToken, 0)
+        host.useServer(serverField.text.toString(), register)
+    }
+
     private fun render(state: NodeHost.State) {
+        val wasChoosing = chooser.visibility == View.VISIBLE
+        chooser.visibility = if (state is NodeHost.State.Choosing) View.VISIBLE else View.GONE
         when (state) {
             is NodeHost.State.Ready -> {
                 overlay.visibility = View.GONE
                 webView.visibility = View.VISIBLE
                 if (state.url != loadedUrl) {
                     loadedUrl = state.url
+                    clearHistory = true
                     webView.loadUrl(state.url)
                 }
+            }
+            is NodeHost.State.Choosing -> {
+                overlay.visibility = View.GONE
+                webView.visibility = View.INVISIBLE
+                loadedUrl = null
+                if (!wasChoosing) serverField.setText(state.server)
+                serverError.text = if (state.checking) getString(R.string.checking) else state.error ?: ""
+                chooserButtons.forEach { it.isEnabled = !state.checking }
+                serverField.isEnabled = !state.checking
             }
             is NodeHost.State.Starting -> waiting(getString(R.string.starting))
             is NodeHost.State.Busy -> waiting(state.text)
@@ -114,6 +240,7 @@ class MainActivity : Activity() {
                 spinner.visibility = View.GONE
                 message.text = state.text
                 retry.visibility = View.VISIBLE
+                change.visibility = View.VISIBLE
                 loadedUrl = null
             }
         }
@@ -125,6 +252,7 @@ class MainActivity : Activity() {
         spinner.visibility = View.VISIBLE
         message.text = text
         retry.visibility = View.GONE
+        change.visibility = View.GONE
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -151,6 +279,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Activity's own back handling; fine on every supported version")
     override fun onBackPressed() {
+        if (host.leaveChoice()) return
         if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
             webView.goBack()
         } else {
@@ -191,7 +320,13 @@ class MainActivity : Activity() {
     private inner class Client : WebViewClient() {
         override fun onPageCommitVisible(view: WebView, url: String) = applyTextScale(view)
 
-        override fun onPageFinished(view: WebView, url: String) = applyTextScale(view)
+        override fun onPageFinished(view: WebView, url: String) {
+            applyTextScale(view)
+            if (clearHistory) {
+                clearHistory = false
+                view.clearHistory()
+            }
+        }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
@@ -272,6 +407,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         private const val PICK_FILES = 1
         private const val MEDIA_CAPTURE = 2
 

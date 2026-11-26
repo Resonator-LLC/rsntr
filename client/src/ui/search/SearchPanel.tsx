@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import type { OpenWave, WaveClient } from "../../client";
 import type { Digest } from "../../wire/search";
 import { ArchiveIcon, InboxIcon, MuteIcon, PlusIcon, SearchIcon } from "../app/icons";
+import { type FinishedNotice, parseNotices } from "../app/notifier";
 import { CheckAllIcon, CloseIcon, EditIcon } from "../wave/icons";
 import type { SearchPanelProps } from "../contracts";
 import { Avatar } from "../profiles/Avatar";
@@ -45,8 +46,11 @@ const FOLDERS: readonly (readonly [string, string, Box])[] = [
 /** The type of a wave being dragged from the list onto an ensemble. */
 const WAVE_DRAG_TYPE = "application/x-resonator-wave";
 
-/** Long-polls the search change signal; calls `changed` after each change. */
-function watchChanges(changed: () => void): () => void {
+/**
+ * Long-polls the search change signal; calls `changed` after each change,
+ * and `finished` with the notices of finished messages it lists.
+ */
+function watchChanges(changed: () => void, finished: (notices: FinishedNotice[]) => void): () => void {
   let stopped = false;
   let controller: AbortController | null = null;
   let since: string | null = null;
@@ -63,8 +67,12 @@ function watchChanges(changed: () => void): () => void {
         if (!response.ok) {
           throw new Error(`status ${response.status}`);
         }
-        const body = (await response.json()) as { generation?: unknown; changed?: unknown };
+        const body = (await response.json()) as { generation?: unknown; changed?: unknown; finished?: unknown };
         const generation = typeof body.generation === "string" ? body.generation : since;
+        const notices = parseNotices(body.finished);
+        if (notices.length > 0) {
+          finished(notices);
+        }
         if (since !== null && generation !== since) {
           changed();
         }
@@ -284,7 +292,18 @@ const DONE_TEXT: Record<WaveAction, string> = {
   read: "Marked as read",
 };
 
-export function SearchPanel({ client, profiles, selectedWaveId, onSelect, onNewWave, refreshToken }: SearchPanelProps) {
+export function SearchPanel({
+  client,
+  profiles,
+  selectedWaveId,
+  onSelect,
+  onNewWave,
+  refreshToken,
+  onFinished,
+}: SearchPanelProps) {
+  // The latest handler, without restarting the long poll when it changes.
+  const onFinishedRef = useRef(onFinished);
+  onFinishedRef.current = onFinished;
   const live = useMemo(() => new OpenWaveDigests(client), [client]);
   const store = useMemo(
     () => new SearchStore({ search: (q, i, n) => client.search(q, i, n), live }),
@@ -312,7 +331,10 @@ export function SearchPanel({ client, profiles, selectedWaveId, onSelect, onNewW
     store.start();
     const onVisibility = (): void => store.setVisible(document.visibilityState !== "hidden");
     document.addEventListener("visibilitychange", onVisibility);
-    const stopWatching = watchChanges(() => store.refreshSoon());
+    const stopWatching = watchChanges(
+      () => store.refreshSoon(),
+      (notices) => onFinishedRef.current?.(notices),
+    );
     const offConnection = client.events.on("connection", ({ state }) => {
       if (state === "connected") {
         store.refresh();

@@ -23,6 +23,10 @@ export interface Prefs {
   readonly spacing: "normal" | "reading";
   readonly targets: "normal" | "large";
   readonly underlineLinks: boolean;
+  /** Desktop notifications when someone finishes a new message. */
+  readonly notifyMessages: boolean;
+  /** Desktop notifications when someone adds one to a wave. */
+  readonly notifyAdded: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -33,6 +37,8 @@ export const DEFAULT_PREFS: Prefs = {
   spacing: "normal",
   targets: "normal",
   underlineLinks: false,
+  notifyMessages: false,
+  notifyAdded: false,
 };
 
 /** The choices of every preference but the switch, in display order. */
@@ -69,6 +75,8 @@ export function parsePrefs(text: string | null): Prefs {
     spacing: pick("spacing"),
     targets: pick("targets"),
     underlineLinks: r.underlineLinks === true,
+    notifyMessages: r.notifyMessages === true,
+    notifyAdded: r.notifyAdded === true,
   };
 }
 

@@ -8,14 +8,19 @@
 // No console window next to the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use resonator_ffi::{NodeConfig, ResonatorNode};
 use serde::{Deserialize, Serialize};
+use tauri::ipc::CapabilityBuilder;
 use tauri::{
-    AppHandle, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Manager, RunEvent, State, Url, Webview, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
 };
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 /// The iroh relay the node keeps a home on: the official one, unless the
@@ -33,6 +38,9 @@ const RECENT: usize = 5;
 
 /// How long to wait for a server to answer `/session`.
 const PROBE_MS: u64 = 10_000;
+
+/// Notifications shown at most per minute.
+const NOTIFICATIONS_PER_MINUTE: usize = 10;
 
 /// Where Resonator runs, as kept in `app.json`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,6 +132,10 @@ struct Shell {
     /// Set by a `resonator:app/servers` link: the start page shows the
     /// choice next, with this server filled in.
     choosing: Mutex<Option<String>>,
+    /// When the latest notifications were shown, and the last id.
+    notified: Mutex<(VecDeque<Instant>, i32)>,
+    /// The servers whose clients may show notifications.
+    granted: Mutex<HashSet<String>>,
 }
 
 impl Shell {
@@ -151,8 +163,9 @@ fn display_server(url: &str) -> String {
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
-            opened, choose, use_device, use_server
+            opened, choose, use_device, use_server, notify
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -164,6 +177,7 @@ fn main() {
                     // Ctrl/Cmd + and - zoom the page (WCAG 1.4.4).
                     .zoom_hotkeys_enabled(true)
                     .initialization_script(user_agent_script())
+                    .initialization_script(NOTIFICATION_SCRIPT)
                     .on_navigation(move |url| navigating(&handle, url))
                     .build()?;
             let dir = app.path().app_data_dir()?;
@@ -175,7 +189,15 @@ fn main() {
                 node: Mutex::new(None),
                 home: Mutex::new(None),
                 choosing: Mutex::new(None),
+                notified: Mutex::new((VecDeque::new(), 0)),
+                granted: Mutex::new(HashSet::new()),
             });
+            let handle = app.handle().clone();
+            app.notification().on_action(move |performed| {
+                if performed.action_id() == "tap" {
+                    clicked(&handle, performed.notification().map(|n| n.id()));
+                }
+            })?;
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -197,6 +219,90 @@ fn user_agent_script() -> String {
         "Object.defineProperty(navigator, 'userAgent', {{ value: navigator.userAgent + ' ResonatorApp/{}', configurable: true }});",
         env!("CARGO_PKG_VERSION")
     )
+}
+
+/// The client's notifications (the browser's `Notification`) as the
+/// system's: WKWebView has none, and the others' would ask in their own
+/// way. Only on the client's pages (the node's and the server's); the app
+/// allows the `notify` command only there (see `capabilities/`).
+const NOTIFICATION_SCRIPT: &str = r#"(() => {
+  if (!/^https?:$/.test(location.protocol) || location.hostname === "tauri.localhost") return;
+  const shown = new Map();
+  class AppNotification {
+    static get permission() { return "granted"; }
+    static requestPermission(callback) {
+      if (typeof callback === "function") callback("granted");
+      return Promise.resolve("granted");
+    }
+    constructor(title, options) {
+      this.title = String(title);
+      this.body = options && options.body ? String(options.body) : "";
+      this.tag = options && options.tag ? String(options.tag) : "";
+      this.onclick = null;
+      this.id = null;
+      const internals = window.__TAURI_INTERNALS__;
+      if (!internals) return;
+      internals.invoke("notify", { title: this.title, body: this.body }).then((id) => {
+        this.id = id;
+        shown.set(id, this);
+        if (shown.size > 100) shown.delete(shown.keys().next().value);
+      }, () => {});
+    }
+    close() { if (this.id !== null) shown.delete(this.id); }
+  }
+  Object.defineProperty(window, "Notification", { value: AppNotification, configurable: true, writable: true });
+  window.__resonatorNotificationClicked = (id) => {
+    const notification = shown.get(id);
+    if (notification && typeof notification.onclick === "function") notification.onclick(new Event("click"));
+  };
+})();"#;
+
+/// A click on a notification: the window comes forward, and the page that
+/// showed it hears of it (its `onclick`).
+fn clicked(app: &AppHandle, id: Option<i32>) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    if let Some(id) = id {
+        let _ = window.eval(format!(
+            "window.__resonatorNotificationClicked && window.__resonatorNotificationClicked({id});"
+        ));
+    }
+}
+
+/// Whether the page at `url` may show notifications: the node's client (on
+/// loopback) or the shown server's (`home`), not the start page.
+fn may_notify(url: &Url, home: Option<&Url>) -> bool {
+    matches!(url.scheme(), "http" | "https")
+        && (matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
+            || home.is_some_and(|home| home.origin() == url.origin()))
+}
+
+/// Whether one more notification may be shown at `now`, given when the
+/// latest were; if so, it is counted.
+fn within_limit(shown: &mut VecDeque<Instant>, now: Instant) -> bool {
+    while shown
+        .front()
+        .is_some_and(|at| now.duration_since(*at) >= Duration::from_secs(60))
+    {
+        shown.pop_front();
+    }
+    if shown.len() >= NOTIFICATIONS_PER_MINUTE {
+        return false;
+    }
+    shown.push_back(now);
+    true
+}
+
+/// `text` cut to `max` characters.
+fn cut(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => format!("{}...", &text[..at]),
+        None => text.to_owned(),
+    }
 }
 
 /// Whether the window may go to `url`; links that leave go elsewhere.
@@ -264,7 +370,42 @@ fn open_outside(app: &AppHandle, url: &Url) {
     }
 }
 
-// ---- commands of the start page (Tauri refuses them to other pages) ----
+// ---- the client's command (capabilities/node.json, open_server) ----
+
+/// Shows a notification for the client (`NOTIFICATION_SCRIPT`); returns
+/// its id, which a click reports back.
+#[tauri::command]
+fn notify(
+    app: AppHandle,
+    webview: Webview,
+    shell: State<'_, Shell>,
+    title: String,
+    body: String,
+) -> Result<i32, String> {
+    let url = webview.url().map_err(|error| error.to_string())?;
+    let home = shell.home.lock().ok().and_then(|home| home.clone());
+    if !may_notify(&url, home.as_ref()) {
+        return Err("not from this page".into());
+    }
+    let id = {
+        let mut notified = shell.notified.lock().map_err(|e| e.to_string())?;
+        if !within_limit(&mut notified.0, Instant::now()) {
+            return Err("too many notifications".into());
+        }
+        notified.1 = notified.1.wrapping_add(1).max(1);
+        notified.1
+    };
+    app.notification()
+        .builder()
+        .id(id)
+        .title(cut(title.trim(), 200))
+        .body(cut(body.trim(), 1000))
+        .show()
+        .map_err(|error| error.to_string())?;
+    Ok(id)
+}
+
+// ---- commands of the start page (capabilities/start.json) ----
 
 /// The start page loaded: what it should show. Starts the kept choice.
 #[tauri::command]
@@ -383,6 +524,7 @@ fn connect_saved(app: &AppHandle, server: &str) {
 fn open_server(app: &AppHandle, origin: &str, register: bool) -> Result<(), String> {
     let home = Url::parse(origin).map_err(|error| error.to_string())?;
     let shell = app.state::<Shell>();
+    allow_notifications(app, &shell, &home);
     if let Some(node) = take_node(&shell) {
         std::thread::spawn(move || node.stop());
     }
@@ -393,6 +535,50 @@ fn open_server(app: &AppHandle, origin: &str, register: bool) -> Result<(), Stri
     };
     navigate(app, &page, Some(home));
     Ok(())
+}
+
+/// Lets the server's client call `notify` (as `capabilities/node.json` lets
+/// the node's).
+fn allow_notifications(app: &AppHandle, shell: &Shell, home: &Url) {
+    let origin = home.origin().ascii_serialization();
+    let Ok(mut granted) = shell.granted.lock() else {
+        return;
+    };
+    if !granted.insert(origin.clone()) {
+        return;
+    }
+    let capability = CapabilityBuilder::new(format!("server-{}", granted.len()))
+        .local(false)
+        .remote(remote_pattern(home))
+        .window("main")
+        .permission("allow-notify");
+    // Tauri panics on a pattern it cannot read: the server still opens,
+    // only without notifications.
+    let added = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        app.add_capability(capability)
+    }));
+    if !matches!(added, Ok(Ok(()))) {
+        eprintln!("notifications of {origin} not allowed");
+    }
+}
+
+/// The URL pattern of the pages of `home`'s origin: what the pattern
+/// syntax reads specially (the colons of an IPv6 address) escaped.
+fn remote_pattern(home: &Url) -> String {
+    let host: String = home
+        .host_str()
+        .unwrap_or_default()
+        .chars()
+        .flat_map(|c| {
+            let special = matches!(c, ':' | '*' | '(' | ')' | '{' | '}' | '?' | '+' | '\\');
+            special.then_some('\\').into_iter().chain([c])
+        })
+        .collect();
+    let port = home
+        .port()
+        .map(|port| format!(":{port}"))
+        .unwrap_or_default();
+    format!("{}://{host}{port}/*", home.scheme())
 }
 
 /// Opens `url` in the window; `home` is the server's origin, if any.
@@ -481,6 +667,52 @@ mod tests {
             &url("https://resonator.network/"),
             Some(&home)
         ));
+    }
+
+    #[test]
+    fn only_the_clients_pages_notify() {
+        let home = url("https://rsntr.net");
+        assert!(may_notify(&url("http://127.0.0.1:53211/"), None));
+        assert!(may_notify(&url("https://rsntr.net/#w"), Some(&home)));
+        for page in [
+            "tauri://localhost/index.html",
+            "http://tauri.localhost/index.html",
+            "https://rsntr.net/",
+            "about:blank",
+        ] {
+            assert!(!may_notify(&url(page), None), "{page}");
+        }
+        assert!(!may_notify(&url("https://evil.example/"), Some(&home)));
+        assert!(!may_notify(&url("http://tauri.localhost/"), Some(&home)));
+    }
+
+    #[test]
+    fn remote_patterns() {
+        assert_eq!(
+            remote_pattern(&url("https://rsntr.net")),
+            "https://rsntr.net/*"
+        );
+        assert_eq!(
+            remote_pattern(&url("http://127.0.0.1:8080")),
+            "http://127.0.0.1:8080/*"
+        );
+        assert_eq!(
+            remote_pattern(&url("http://[::1]:18765")),
+            r"http://[\:\:1]:18765/*"
+        );
+    }
+
+    #[test]
+    fn notifications_are_limited_per_minute() {
+        let mut shown = VecDeque::new();
+        let start = Instant::now();
+        for _ in 0..NOTIFICATIONS_PER_MINUTE {
+            assert!(within_limit(&mut shown, start));
+        }
+        assert!(!within_limit(&mut shown, start + Duration::from_secs(30)));
+        assert!(within_limit(&mut shown, start + Duration::from_secs(60)));
+        assert_eq!(cut("abcdef", 3), "abc...");
+        assert_eq!(cut("abc", 3), "abc");
     }
 
     #[test]

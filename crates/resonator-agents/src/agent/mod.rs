@@ -1201,6 +1201,7 @@ impl Agent {
             )
             .await;
         shared.metrics.active.fetch_sub(1, Ordering::Relaxed);
+        let cancelled = matches!(outcome, Outcome::Cancelled);
         match outcome {
             Outcome::Done => {}
             Outcome::Failed(note) => {
@@ -1211,6 +1212,10 @@ impl Agent {
                 shared.metrics.cancelled.fetch_add(1, Ordering::Relaxed);
             }
             Outcome::Shutdown => return, // Picked up after the restart.
+        }
+        if !cancelled {
+            // The answer is finished: notifications may go out.
+            reactor.done_editing(&job.wave, &job.wavelet).await;
         }
         self.finish_trigger(&job, TriggerState::Answering, Some(&blip))
             .await;

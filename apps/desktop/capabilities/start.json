@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "start",
+  "description": "The start page, the app's own: where Resonator runs.",
+  "windows": ["main"],
+  "permissions": ["allow-opened", "allow-choose", "allow-use-device", "allow-use-server"]
+}

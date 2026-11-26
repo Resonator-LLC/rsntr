@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use resonator_model::data::WaveletData;
 use resonator_model::id::{ParticipantId, WaveletName};
-use resonator_model::operation::WaveletOperationKind;
+use resonator_model::operation::{
+    NO_TIMESTAMP, WaveletDelta, WaveletOperation, WaveletOperationContext, WaveletOperationKind,
+};
 use resonator_model::version::HashedVersion;
 use resonator_server::account::{AccountData, RobotCapabilities};
 use resonator_server::storage::{AccountStore, WaveletDeltaRecord};
@@ -376,6 +378,32 @@ impl Reactor {
                 self.hop_count,
             )
             .await
+    }
+}
+
+impl Reactor {
+    /// Says that the robot finished editing the wavelet (API ids, as in
+    /// operations): one no-op, as the web client sends when an edit
+    /// session ends. Notifications of a new message wait for it.
+    pub async fn done_editing(&self, wave_id: &str, wavelet_id: &str) {
+        let (Some(wave), Some(wavelet)) = (
+            crate::convert::deserialise_wave_id(wave_id),
+            crate::convert::deserialise_wavelet_id(wavelet_id),
+        ) else {
+            return;
+        };
+        let name = WaveletName::of(wave, wavelet);
+        let server = self.inner.executor.server();
+        let version = match server.get_snapshot(&name).await {
+            Ok(Some(committed)) => committed.snapshot.hashed_version().clone(),
+            _ => return,
+        };
+        let author = self.account_id.clone();
+        let context = WaveletOperationContext::new(author.clone(), NO_TIMESTAMP, 1);
+        let delta = WaveletDelta::new(author, version, vec![WaveletOperation::no_op(context)]);
+        if let Err(error) = server.submit_delta(&name, &delta).await {
+            tracing::debug!(wavelet = %name, %error, "robot's done-editing no-op rejected");
+        }
     }
 }
 

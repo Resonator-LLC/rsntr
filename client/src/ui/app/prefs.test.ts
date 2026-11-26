@@ -29,6 +29,7 @@ describe("prefs", () => {
       ...DEFAULT_PREFS,
       textSize: "150",
     });
+    expect(parsePrefs('{"notifyMessages":true,"notifyAdded":1}')).toEqual({ ...DEFAULT_PREFS, notifyMessages: true });
   });
 
   it("resolves system values from the media queries", () => {

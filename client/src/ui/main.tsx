@@ -17,6 +17,7 @@ import { ProfileStore } from "./profiles/profileStore";
 import { browserUpdateCheck } from "./app/updateCheck";
 import { followVisualViewport } from "./app/viewport";
 import { browserPrefs } from "./app/prefs";
+import { browserNotifications } from "./app/notifier";
 
 const root = document.querySelector<HTMLDivElement>("#app");
 if (root !== null) {
@@ -31,7 +32,15 @@ if (root !== null) {
   // The store reads unsaved state; the check is made before it, so it asks late.
   let unsaved = (): boolean => false;
   const update = browserUpdateCheck(() => unsaved());
-  const store = new AppStore({ client, profiles, location: windowLocation(), update, prefs });
+  const store = new AppStore({
+    client,
+    profiles,
+    location: windowLocation(),
+    update,
+    prefs,
+    notifications: browserNotifications(),
+    attended: () => document.visibilityState === "visible" && document.hasFocus(),
+  });
   unsaved = () => store.hasUnsavedWork();
   render(<App store={store} />, root);
   void store.start();

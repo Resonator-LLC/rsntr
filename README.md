@@ -214,6 +214,12 @@ It answers as soon as the person it is waiting for finishes editing (the
 web client signals that when an edit session that changed something ends);
 otherwise, after `ai.reply_debounce_ms` (default 10 s) without edits.
 
+## Notifications
+
+Settings, Notifications turns on desktop notifications for when someone
+finishes a new message in your waves or adds you to one (in the browser and
+in the desktop app). See [`docs/notifications.md`](docs/notifications.md).
+
 ## Wave apps
 
 Small programs that live in a wave: a gadget in a blip names a bundle (a

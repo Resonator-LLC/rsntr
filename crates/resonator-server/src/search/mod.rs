@@ -57,10 +57,11 @@
 //! * Digests carry the searcher's own labels (supplement folder ids).
 
 pub mod index;
+pub mod notices;
 pub mod query;
 pub mod sql;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -81,6 +82,7 @@ use thiserror::Error;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use self::index::{Folder, IndexQuery, IndexStore, KIND_CONVERSATIONAL, WaveletEntry};
+use self::notices::{Candidate, FinishTracker, MAX_NOTICES, NOTICE_AGE, Notice, NoticeKind};
 use self::query::{TokenQueryType, build_validated_participant_ids, compare, parse_queries};
 use crate::config::Config;
 use crate::frontend::{DefaultPolicy, WaveletPolicy};
@@ -98,6 +100,9 @@ const INDEX_BATCH: usize = 64;
 
 /// Waves of a result page that are checked and digested at a time.
 const DIGEST_CONCURRENCY: usize = 8;
+
+/// How often quiet writing is looked for ([`notices`]).
+const SWEEP_INTERVAL: Duration = Duration::from_secs(10);
 
 /// The result of a search (`com.google.wave.api.SearchResult`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,6 +184,8 @@ enum Event {
     Update { name: WaveletName, seq: u64 },
     /// Index everything queued so far, text included, then answer.
     Flush(oneshot::Sender<()>),
+    /// Writing ended, or someone was added: notices to make.
+    Finished(Vec<Candidate>),
 }
 
 /// The queue to the indexer. Numbering and sending happen under one lock
@@ -240,6 +247,10 @@ impl DigestCache {
     }
 }
 
+/// A user's latest notices: the generation number each came with, and
+/// when it came.
+type NoticeQueue = VecDeque<(u64, tokio::time::Instant, Notice)>;
+
 /// Counters that change when a user's search results may have.
 struct Generations {
     /// Distinguishes the counters of this process from those of an
@@ -248,6 +259,9 @@ struct Generations {
     /// Changes to waves shared with the whole domain.
     shared: AtomicU64,
     users: Mutex<HashMap<String, u64>>,
+    /// Per user the latest notices, with the generation number each came
+    /// with. Locked after `users`, never before.
+    notices: Mutex<HashMap<String, NoticeQueue>>,
     changed: Notify,
 }
 
@@ -266,6 +280,8 @@ struct Inner {
     fts: AtomicU8,
     cache: Mutex<DigestCache>,
     generations: Generations,
+    /// Locked before `feed`, never after.
+    tracker: Mutex<FinishTracker>,
     sql: sql::SqlSearch,
     bus_subscription: Mutex<Option<SubscriptionId>>,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
@@ -274,16 +290,33 @@ struct Inner {
 struct BusAdapter(Weak<Inner>);
 
 impl WaveBusSubscriber for BusAdapter {
-    fn wavelet_update(&self, wavelet: &WaveletData, _deltas: &[Arc<WaveletDeltaRecord>]) {
-        // Called under the wavelet's lock: just queue the name.
+    fn wavelet_update(&self, wavelet: &WaveletData, deltas: &[Arc<WaveletDeltaRecord>]) {
+        // Called under the wavelet's lock: just queue the name, and follow
+        // the writing in memory.
         if let Some(inner) = self.0.upgrade() {
+            let name = wavelet.wavelet_name();
+            let mut finished = Vec::new();
+            if is_conversational_id(wavelet.wavelet_id()).unwrap_or(false) {
+                let now = tokio::time::Instant::now();
+                let mut tracker = lock(&inner.tracker);
+                for delta in deltas {
+                    finished.extend(tracker.delta(
+                        &name,
+                        delta.author(),
+                        delta.application_timestamp(),
+                        delta.transformed.ops().iter().map(|op| op.kind()),
+                        inner.shared.as_ref(),
+                        now,
+                    ));
+                }
+            }
             let mut feed = lock(&inner.feed);
             feed.seq += 1;
             let seq = feed.seq;
-            let _ = feed.sender.send(Event::Update {
-                name: wavelet.wavelet_name(),
-                seq,
-            });
+            let _ = feed.sender.send(Event::Update { name, seq });
+            if !finished.is_empty() {
+                let _ = feed.sender.send(Event::Finished(finished));
+            }
         }
     }
 
@@ -398,8 +431,10 @@ impl SearchService {
                 boot: u32::from_le_bytes(boot),
                 shared: AtomicU64::new(0),
                 users: Mutex::new(HashMap::new()),
+                notices: Mutex::new(HashMap::new()),
                 changed: Notify::new(),
             },
+            tracker: Mutex::new(FinishTracker::default()),
             sql: sql::SqlSearch::default(),
             bus_subscription: Mutex::new(None),
             tasks: Mutex::new(Vec::new()),
@@ -496,6 +531,38 @@ impl SearchService {
             }
         }
     }
+
+    /// `user`'s generation and the notices that came after generation
+    /// `since` (none if `since` is from an earlier process), oldest first.
+    /// See [`notices`].
+    pub fn notices(&self, user: &ParticipantId, since: &str) -> (String, Vec<Notice>) {
+        let generations = &self.inner.generations;
+        let since = since
+            .split_once('-')
+            .filter(|(boot, _)| *boot == format!("{:08x}", generations.boot))
+            .and_then(|(_, number)| number.parse::<u64>().ok());
+        let users = lock(&generations.users);
+        let own = users.get(user.address()).copied().unwrap_or(0);
+        let current = own + generations.shared.load(Ordering::Relaxed);
+        let mut found = Vec::new();
+        if let Some(since) = since {
+            let now = tokio::time::Instant::now();
+            if let Some(queue) = lock(&generations.notices).get(user.address()) {
+                found.extend(
+                    queue
+                        .iter()
+                        .filter(|(number, at, _)| {
+                            *number > since
+                                && *number <= current
+                                && now.saturating_duration_since(*at) < NOTICE_AGE
+                        })
+                        .map(|(_, _, notice)| notice.clone()),
+                );
+            }
+        }
+        drop(users);
+        (format!("{:08x}-{current}", generations.boot), found)
+    }
 }
 
 impl Inner {
@@ -519,6 +586,76 @@ impl Inner {
             }
         }
         self.generations.changed.notify_waiters();
+    }
+
+    /// Turns ended writing into notices for the participants and wakes
+    /// their waiting requests.
+    async fn deliver(&self, candidates: Vec<Candidate>) {
+        let domain = self.server.domain().to_owned();
+        let mut out: Vec<(ParticipantId, Notice)> = Vec::new();
+        for candidate in candidates {
+            let resolved = self
+                .server
+                .with_wavelet(&candidate.wavelet, |wavelet| {
+                    notices::resolve(wavelet, &candidate, &domain, self.shared.as_ref())
+                })
+                .await;
+            let Ok(Some(resolved)) = resolved else {
+                continue;
+            };
+            for (user, notice) in resolved {
+                if notice.kind == NoticeKind::Message
+                    && self.has_muted(&user, &candidate.wavelet.wave_id).await
+                {
+                    continue;
+                }
+                out.push((user, notice));
+            }
+        }
+        if out.is_empty() {
+            return;
+        }
+        let now = tokio::time::Instant::now();
+        {
+            let mut users = lock(&self.generations.users);
+            let mut queues = lock(&self.generations.notices);
+            for (user, notice) in out {
+                let own = users.entry(user.address().to_owned()).or_insert(0);
+                *own += 1;
+                let number = *own + self.generations.shared.load(Ordering::Relaxed);
+                let queue = queues.entry(user.address().to_owned()).or_default();
+                queue.retain(|(_, at, _)| now.saturating_duration_since(*at) < NOTICE_AGE);
+                if queue.len() >= MAX_NOTICES {
+                    queue.pop_front();
+                }
+                queue.push_back((number, now, notice));
+            }
+        }
+        self.generations.changed.notify_waiters();
+    }
+
+    /// Whether `user` muted the wave.
+    async fn has_muted(&self, user: &ParticipantId, wave: &WaveId) -> bool {
+        use resonator_model::supplement::{ReadablePrimitiveSupplement, UserDataSupplement};
+        let Ok(id) = build_user_data_wavelet_id(user) else {
+            return false;
+        };
+        let name = WaveletName::of(wave.clone(), id);
+        matches!(
+            self.server
+                .with_wavelet(&name, |data| UserDataSupplement::new(data).followed())
+                .await,
+            Ok(Some(Some(false)))
+        )
+    }
+
+    /// Drops notices too old to be handed out.
+    fn prune_notices(&self) {
+        let now = tokio::time::Instant::now();
+        lock(&self.generations.notices).retain(|_, queue| {
+            queue.retain(|(_, at, _)| now.saturating_duration_since(*at) < NOTICE_AGE);
+            !queue.is_empty()
+        });
     }
 
     /// Reads the wavelets named and writes them to the index. Returns the
@@ -580,6 +717,8 @@ async fn run_indexer(inner: Weak<Inner>, mut receiver: mpsc::UnboundedReceiver<E
     };
     let mut ticker = tokio::time::interval(debounce);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut sweeper = tokio::time::interval(SWEEP_INTERVAL);
+    sweeper.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Wavelets whose text is behind.
     let mut dirty: HashSet<WaveletName> = HashSet::new();
     loop {
@@ -587,6 +726,7 @@ async fn run_indexer(inner: Weak<Inner>, mut receiver: mpsc::UnboundedReceiver<E
         let mut seen: HashSet<WaveletName> = HashSet::new();
         let mut max_seq = 0;
         let mut flushes = Vec::new();
+        let mut finished = Vec::new();
         let mut text_due = false;
         tokio::select! {
             event = receiver.recv() => {
@@ -603,6 +743,7 @@ async fn run_indexer(inner: Weak<Inner>, mut receiver: mpsc::UnboundedReceiver<E
                             flushes.push(reply);
                             break;
                         }
+                        Event::Finished(candidates) => finished.extend(candidates),
                     }
                     if names.len() >= INDEX_BATCH {
                         break;
@@ -614,6 +755,11 @@ async fn run_indexer(inner: Weak<Inner>, mut receiver: mpsc::UnboundedReceiver<E
                 }
             }
             _ = ticker.tick() => text_due = true,
+            now = sweeper.tick() => {
+                let Some(inner) = inner.upgrade() else { return };
+                finished.extend(lock(&inner.tracker).sweep(now));
+                inner.prune_notices();
+            }
         }
         let Some(inner) = inner.upgrade() else { return };
         if !names.is_empty() {
@@ -628,6 +774,9 @@ async fn run_indexer(inner: Weak<Inner>, mut receiver: mpsc::UnboundedReceiver<E
                 *applied = (*applied).max(max_seq);
                 advanced
             });
+        }
+        if !finished.is_empty() {
+            inner.deliver(finished).await;
         }
         if (text_due || !flushes.is_empty()) && !dirty.is_empty() && inner.full_text() {
             let mut pending: Vec<WaveletName> = dirty.drain().collect();

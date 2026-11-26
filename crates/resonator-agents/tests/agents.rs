@@ -1661,3 +1661,47 @@ async fn a_mention_is_answered_like_a_reply_and_finishing_answers_at_once() {
     assert_eq!(fake.request_count(), 2);
     server.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_finished_answer_is_told_to_the_participants() {
+    let fake = FakeProvider::start().await;
+    fake.push(Reply::Text {
+        pieces: vec!["Four".into(), " it is.".into()],
+        delay: Duration::from_millis(100),
+    });
+    let server = start(&fake, vec![agent("helper", AgentTools::None)]).await;
+    let cookie = server.user("alice").await;
+    let token = server.token_for(&cookie, &["read", "write"]).await;
+    let changes = |since: String| {
+        let request = server
+            .http
+            .get(server.url(&format!("/search/changes?since={since}&timeout=2")))
+            .header("Cookie", cookie.clone());
+        async move { request.send().await.unwrap().json::<Value>().await.unwrap() }
+    };
+    let (wave, wavelet, _) = server.create_wave(&token, &[ALICE], "What is 2+2?").await;
+    server.no_op(ALICE, &wave, &wavelet).await;
+    let mut since = changes(String::new()).await["generation"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    run(
+        &server,
+        &token,
+        json!([add_participant("a", &wave, &wavelet, HELPER)]),
+    )
+    .await;
+    wait_for_text(&server, &token, &wave, &wavelet, HELPER, "Four it is.").await;
+    let mut told = Vec::new();
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while told.is_empty() && tokio::time::Instant::now() < deadline {
+        let body = changes(since).await;
+        since = body["generation"].as_str().unwrap().to_owned();
+        told.extend(body["finished"].as_array().unwrap().iter().cloned());
+    }
+    // Long before the quiet time of writers who never say they are done.
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["kind"], "message");
+    assert_eq!(told[0]["author"], HELPER);
+    assert_eq!(told[0]["snippet"], "Four it is.");
+}

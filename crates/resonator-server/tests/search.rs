@@ -1576,3 +1576,142 @@ async fn sql_mode_sees_only_what_the_user_may_read() {
     assert_eq!(result.error, None);
     server.shutdown().await;
 }
+
+/// Submits a lone no-op as `author`: "done editing", as the web client
+/// sends when an edit session ends.
+async fn done_editing(waves: &WaveServer, author: &ParticipantId, wave: &WaveId) {
+    let name = root_name(wave);
+    let snapshot = waves.get_snapshot(&name).await.unwrap().unwrap().snapshot;
+    waves
+        .submit_request_as(
+            author,
+            &name,
+            delta(author, snapshot.hashed_version(), vec![no_op(author)]),
+        )
+        .await
+        .expect("no-op");
+}
+
+#[tokio::test]
+async fn changes_tell_of_finished_messages_and_of_being_added() {
+    let server = TestServer::start().await;
+    let alice_cookie = server.user("alice").await;
+    let bob_cookie = server.user("bob").await;
+    let carol_cookie = server.user("carol").await;
+    let dave_cookie = server.user("dave").await;
+    let (alice, bob, carol, dave) = (user("alice"), user("bob"), user("carol"), user("dave"));
+    let waves = server.app().server().clone();
+    let search = server.app().state().search.clone();
+    let wave = create_wave(&waves, &alice, "w+one", &[&bob, &carol], "Plans").await;
+    done_editing(&waves, &alice, &wave).await;
+    mute(&waves, &carol, &wave).await;
+    search.flush().await;
+
+    let changes = |cookie: &str, since: &str| {
+        let request = server
+            .http
+            .get(server.url(&format!("/search/changes?since={since}&timeout=2")))
+            .header("Cookie", cookie.to_owned());
+        async move {
+            let response = request.send().await.expect("changes request");
+            assert_eq!(response.status(), 200);
+            response.json::<Value>().await.expect("changes body")
+        }
+    };
+    let now = |cookie: &str| {
+        let request = server
+            .http
+            .get(server.url("/search/changes"))
+            .header("Cookie", cookie.to_owned());
+        async move {
+            let body = request.send().await.unwrap().json::<Value>().await.unwrap();
+            assert_eq!(body["finished"], serde_json::json!([]));
+            body["generation"].as_str().unwrap().to_owned()
+        }
+    };
+    // As a client does: ask again from each answer's generation until
+    // there are notices, or a few times.
+    let notices = |cookie: &str, since: &str| {
+        let (cookie, mut since) = (cookie.to_owned(), since.to_owned());
+        let changes = &changes;
+        async move {
+            for _ in 0..5 {
+                let body = changes(&cookie, &since).await;
+                if body["finished"] != serde_json::json!([]) {
+                    return body;
+                }
+                since = body["generation"].as_str().unwrap().to_owned();
+            }
+            serde_json::json!({"finished": []})
+        }
+    };
+    let (alice_since, bob_since, carol_since) = (
+        now(&alice_cookie).await,
+        now(&bob_cookie).await,
+        now(&carol_cookie).await,
+    );
+
+    // Writing a reply is not told ...
+    append_blip(&waves, &alice, &wave, "Lunch at noon?").await;
+    search.flush().await;
+    let typing = changes(&bob_cookie, &bob_since).await;
+    assert_eq!(typing["changed"], true);
+    assert_eq!(typing["finished"], serde_json::json!([]));
+    // ... until it is done, and then once.
+    let since = typing["generation"].as_str().unwrap().to_owned();
+    let (done, ()) = tokio::join!(notices(&bob_cookie, &since), async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        done_editing(&waves, &alice, &wave).await;
+    });
+    let finished = done["finished"].as_array().unwrap();
+    assert_eq!(finished.len(), 1, "{done}");
+    let notice = &finished[0];
+    assert_eq!(notice["kind"], "message");
+    assert_eq!(notice["waveId"], "example.com/w+one");
+    assert_eq!(notice["waveletId"], "example.com/conv+root");
+    assert_eq!(notice["author"], "alice@example.com");
+    assert_eq!(notice["title"], "Plans");
+    assert_eq!(notice["snippet"], "Lunch at noon?");
+    assert!(notice["blipId"].as_str().unwrap().starts_with("b+"));
+    // Asked again from the same generation: the same notice; from the
+    // generation after it: nothing.
+    let again = changes(&bob_cookie, &since).await;
+    assert_eq!(again["finished"], done["finished"]);
+    search.flush().await;
+    let later = changes(&bob_cookie, &now(&bob_cookie).await).await;
+    assert_eq!(later["finished"], serde_json::json!([]));
+    // Not to the author, nor to who muted the wave. (After a flush every
+    // notice is delivered.)
+    search.flush().await;
+    let alice_seen = changes(&alice_cookie, &alice_since).await;
+    assert_eq!(alice_seen["finished"], serde_json::json!([]));
+    let carol_seen = changes(&carol_cookie, &carol_since).await;
+    assert_eq!(carol_seen["finished"], serde_json::json!([]));
+    // A generation of an earlier process has none.
+    let stale = changes(&bob_cookie, "00000000-0").await;
+    assert_eq!(stale["finished"], serde_json::json!([]));
+
+    // Being added, outside of writing: told at once.
+    let dave_since = now(&dave_cookie).await;
+    let name = root_name(&wave);
+    let snapshot = waves.get_snapshot(&name).await.unwrap().unwrap().snapshot;
+    waves
+        .submit_request_as(
+            &bob,
+            &name,
+            delta(
+                &bob,
+                snapshot.hashed_version(),
+                vec![add_participant(&bob, &dave)],
+            ),
+        )
+        .await
+        .expect("add dave");
+    let added = notices(&dave_cookie, &dave_since).await;
+    let finished = added["finished"].as_array().unwrap();
+    assert_eq!(finished.len(), 1, "{added}");
+    assert_eq!(finished[0]["kind"], "added");
+    assert_eq!(finished[0]["author"], "bob@example.com");
+    assert_eq!(finished[0]["blipId"], Value::Null);
+    server.shutdown().await;
+}

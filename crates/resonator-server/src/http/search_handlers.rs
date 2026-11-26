@@ -20,6 +20,7 @@ use serde_json::json;
 
 use super::{AppState, Context, failure, internal_error, json};
 use crate::search::SearchResult;
+use crate::search::notices::Notice;
 
 type Params = Query<HashMap<String, String>>;
 
@@ -257,9 +258,12 @@ pub(super) async fn notification(
 /// `GET /search/changes?since=<generation>&timeout=<seconds>`: answers
 /// when the caller's search generation is no longer `since`, or after the
 /// timeout (30 seconds unless given, 60 at most), with
-/// `{"generation": "...", "changed": true|false}`. Without `since` it
-/// answers at once. A client holds this request open instead of polling
-/// `/search/` and searches again when `changed` is true.
+/// `{"generation": "...", "changed": true|false, "finished": [...]}`.
+/// Without `since` it answers at once. A client holds this request open
+/// instead of polling `/search/` and searches again when `changed` is
+/// true. `finished` lists the notices that came after `since`
+/// ([`crate::search::notices`]): someone finished a new message
+/// (`"kind": "message"`) or added the caller (`"added"`).
 pub(super) async fn changes(
     State(state): State<AppState>,
     context: Context,
@@ -273,7 +277,7 @@ pub(super) async fn changes(
         let generation = state.search.generation(participant);
         return json(
             StatusCode::OK,
-            json!({"generation": generation, "changed": false}),
+            json!({"generation": generation, "changed": false, "finished": []}),
         );
     };
     let timeout = match params.get("timeout").map(|text| text.trim().parse::<u64>()) {
@@ -286,15 +290,32 @@ pub(super) async fn changes(
             );
         }
     };
-    let generation = tokio::select! {
-        generation = state.search.changes(participant, since, Duration::from_secs(timeout)) => generation,
-        () = state.shutting_down() => state.search.generation(participant),
+    tokio::select! {
+        _ = state.search.changes(participant, since, Duration::from_secs(timeout)) => {}
+        () = state.shutting_down() => {}
     };
+    let (generation, notices) = state.search.notices(participant, since);
     let changed = generation != *since;
+    let finished: Vec<serde_json::Value> = notices.iter().map(notice_json).collect();
     json(
         StatusCode::OK,
-        json!({"generation": generation, "changed": changed}),
+        json!({"generation": generation, "changed": changed, "finished": finished}),
     )
+}
+
+/// A notice as `/search/changes` lists it.
+fn notice_json(notice: &Notice) -> serde_json::Value {
+    let ids = ModernIdSerialiser;
+    json!({
+        "kind": notice.kind.as_str(),
+        "waveId": ids.serialise_wave_id(&notice.wavelet.wave_id).ok(),
+        "waveletId": ids.serialise_wavelet_id(&notice.wavelet.wavelet_id).ok(),
+        "blipId": notice.blip_id,
+        "author": notice.author,
+        "title": notice.title,
+        "snippet": notice.snippet,
+        "time": notice.time,
+    })
 }
 
 #[cfg(test)]

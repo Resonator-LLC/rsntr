@@ -10,6 +10,7 @@ import type { Contact, JoinStage, NewPairing, Pairing, PersonOverview } from "..
 import { PersonApiError } from "../../net/person";
 import { isSettingsFragment } from "../app/appStore";
 import { PrefsStore } from "../app/prefs";
+import type { NotificationApi } from "../app/notifier";
 import { isRemoteWave } from "../wave/ContinueWave";
 import { SettingsPage } from "./SettingsPage";
 import {
@@ -533,6 +534,50 @@ describe("SettingsPage", () => {
     await click(section.querySelector("[data-action=shortcuts]"));
     expect(shortcuts).toBe(1);
     stop();
+  });
+
+  test("Notifications: turning one on asks for permission and keeps it only if granted", async () => {
+    const prefs = new PrefsStore(null, null);
+    let answer: NotificationPermission = "denied";
+    let asked = 0;
+    const api = {
+      permission: "default" as NotificationPermission,
+      requestPermission: async () => {
+        asked++;
+        api.permission = answer;
+        return answer;
+      },
+    } as unknown as NotificationApi & { permission: NotificationPermission };
+    root = document.createElement("div");
+    document.body.append(root);
+    // Without the API (phone webviews), no section.
+    await act(async () => render(<SettingsPage api={new FakeNode()} onClose={() => {}} device={false} prefs={prefs} notifications={null} />, root!));
+    expect(root.querySelector("[data-section=notifications]")).toBeNull();
+    await act(async () => render(<SettingsPage api={new FakeNode()} onClose={() => {}} device={false} prefs={prefs} notifications={api} />, root!));
+    const section = root.querySelector("[data-section=notifications]")!;
+    const messages = section.querySelector<HTMLInputElement>("input[data-pref=notifyMessages]")!;
+    const added = section.querySelector<HTMLInputElement>("input[data-pref=notifyAdded]")!;
+    expect(messages.checked).toBe(false);
+    // Denied: not kept, and the page says why.
+    await click(messages);
+    await act(flush);
+    expect(asked).toBe(1);
+    expect(prefs.prefs.value.notifyMessages).toBe(false);
+    expect(messages.checked).toBe(false);
+    expect(section.querySelector("[data-testid=notifications-blocked]")).not.toBeNull();
+    // Granted: kept; the other then needs no question.
+    answer = "granted";
+    api.permission = "default";
+    await click(messages);
+    await act(flush);
+    expect(prefs.prefs.value.notifyMessages).toBe(true);
+    expect(messages.checked).toBe(true);
+    expect(section.querySelector("[data-testid=notifications-blocked]")).toBeNull();
+    await click(added);
+    expect(asked).toBe(2);
+    expect(prefs.prefs.value.notifyAdded).toBe(true);
+    await click(messages);
+    expect(prefs.prefs.value.notifyMessages).toBe(false);
   });
 
   test("an admin device: devices, pairing with a QR code and link, the phrase behind a confirmation", async () => {

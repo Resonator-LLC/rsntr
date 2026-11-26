@@ -4,6 +4,7 @@
 
 import type { WaveClient } from "../client";
 import type { ProfileStore } from "./profiles/profileStore";
+import type { FinishedNotice } from "./app/notifier";
 
 /** What the URL fragment names: a wave and optionally one blip of it. */
 export interface Route {
@@ -51,4 +52,6 @@ export interface SearchPanelProps {
    * `WavePanelProps.onWaveChanged`); the panel then searches again.
    */
   readonly refreshToken: number;
+  /** Receives the notices of finished messages the change signal lists. */
+  readonly onFinished?: (notices: FinishedNotice[]) => void;
 }

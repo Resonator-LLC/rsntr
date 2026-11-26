@@ -5,6 +5,12 @@ the waves matching a query, newest first unless the query says otherwise.
 The same query language is used by the web client, `/notification/`, the
 robot API and the agents.
 
+`GET /search/changes?since=<generation>&timeout=<seconds>` is the long
+poll beside it: it answers when the caller's results may have changed
+(`"changed": true`), or after the timeout, with the next `generation`. The
+answers also list the caller's notifications under `finished`; see
+[notifications.md](notifications.md).
+
 ## Token queries
 
 A query is a list of tokens and words. Everything in one group must hold.

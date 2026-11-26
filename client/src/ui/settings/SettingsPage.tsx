@@ -6,6 +6,7 @@
 // recovery phrase (admin devices, behind a confirmation) and recovering
 // from one, co-hosts, and contacts.
 
+import type { NotificationApi } from "../app/notifier";
 import { CHOICES, type Prefs, type PrefsStore } from "../app/prefs";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
@@ -53,6 +54,8 @@ export interface SettingsPageProps {
   readonly profile?: ProfileEditorApi;
   /** Told about a changed own profile (to show it everywhere at once). */
   readonly onProfileChanged?: (profile: MyProfile) => void;
+  /** The Notification API, for the notification preferences; none hides them. */
+  readonly notifications?: NotificationApi | null;
   /** For tests. */
   readonly store?: SettingsStore;
   readonly now?: () => number;
@@ -835,6 +838,58 @@ function Accessibility({ prefs, onShortcuts }: { readonly prefs: PrefsStore; rea
   );
 }
 
+function Notifications({ prefs, api }: { readonly prefs: PrefsStore; readonly api: NotificationApi }) {
+  const current = prefs.prefs.value;
+  const [blocked, setBlocked] = useState(api.permission === "denied");
+  const toggle = (key: "notifyMessages" | "notifyAdded", on: boolean): void => {
+    if (!on || api.permission === "granted") {
+      prefs.set(key, on);
+      setBlocked(false);
+      return;
+    }
+    // Asked on the click: browsers allow the question only then.
+    api.requestPermission().then(
+      (permission) => {
+        if (permission === "granted") {
+          prefs.set(key, true);
+          setBlocked(false);
+        } else {
+          setBlocked(true);
+        }
+      },
+      () => setBlocked(true),
+    );
+  };
+  const check = (key: "notifyMessages" | "notifyAdded", text: string) => (
+    <div class="settings-row" key={key}>
+      <label class="settings-check">
+        <input
+          type="checkbox"
+          data-pref={key}
+          checked={current[key] && !blocked}
+          onChange={(e) => toggle(key, e.currentTarget.checked)}
+        />
+        <span>{text}</span>
+      </label>
+    </div>
+  );
+  return (
+    <>
+      {check("notifyMessages", "When someone finishes a new message")}
+      {check("notifyAdded", "When someone adds me to a wave")}
+      {blocked ? (
+        <p class="settings-help" role="status" data-testid="notifications-blocked">
+          Notifications are blocked for this site. Allow them in the browser's site settings.
+        </p>
+      ) : (
+        <p class="settings-help">
+          Shown while Resonator is open, never for the wave you are looking at.
+        </p>
+      )}
+    </>
+  );
+}
+
 function AppServer({ where }: { readonly where: string }) {
   return (
     <div class="settings-row">
@@ -1021,6 +1076,11 @@ export function SettingsPage(props: SettingsPageProps) {
           {props.prefs !== undefined ? (
             <Section title="Accessibility" id="accessibility">
               <Accessibility prefs={props.prefs} onShortcuts={props.onShortcuts} />
+            </Section>
+          ) : null}
+          {props.prefs !== undefined && props.notifications != null ? (
+            <Section title="Notifications" id="notifications">
+              <Notifications prefs={props.prefs} api={props.notifications} />
             </Section>
           ) : null}
           {body}

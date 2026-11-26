@@ -47,6 +47,7 @@ function Shell({ store }: { store: AppStore }) {
                 : undefined
             }
             prefs={store.prefs ?? undefined}
+            notifications={store.notifications}
             onShortcuts={() => (store.shortcutsOpen.value = true)}
             profile={store.client.api}
             onProfileChanged={(profile) =>
@@ -66,6 +67,7 @@ function Shell({ store }: { store: AppStore }) {
             onSelect={store.selectWave}
             onNewWave={store.newWave}
             refreshToken={store.refreshToken.value}
+            onFinished={store.notifier.add}
           />
         </div>
         <div class="app-main">

@@ -15,6 +15,7 @@ import type { Route } from "../contracts";
 import type { ProfileStore } from "../profiles/profileStore";
 import { wantsRegister } from "./appShell";
 import { MESSAGES, authErrorMessage, normaliseAddress } from "./authMessages";
+import { type NotificationApi, Notifier } from "./notifier";
 import type { UpdateCheck } from "./updateCheck";
 import { EMPTY_ROUTE, formatFragment, parseFragment, sameRoute, urlForRoute, waveRoute } from "./router";
 import { holdTyping } from "./typeAhead";
@@ -108,6 +109,10 @@ export interface AppStoreOptions {
   update?: UpdateCheck;
   /** Display and accessibility preferences of this device. */
   prefs?: PrefsStore;
+  /** The Notification API for desktop notifications; none if absent. */
+  notifications?: NotificationApi | null;
+  /** Whether the page is shown and has the focus (for notifications). */
+  attended?: () => boolean;
 }
 
 export class AppStore {
@@ -115,6 +120,10 @@ export class AppStore {
   readonly profiles: ProfileStore;
   readonly prefs: PrefsStore | null;
   readonly update: UpdateCheck | null;
+  /** Shows the notices of `/search/changes`; see `notifier.ts`. */
+  readonly notifier: Notifier;
+  /** The Notification API, or null where there is none. */
+  readonly notifications: NotificationApi | null;
 
   readonly phase: Signal<Phase> = signal<Phase>("loading");
   readonly session: Signal<SessionInfo | null> = signal<SessionInfo | null>(null);
@@ -160,6 +169,27 @@ export class AppStore {
     this.profiles = options.profiles;
     this.prefs = options.prefs ?? null;
     this.update = options.update ?? null;
+    const attended = options.attended ?? (() => false);
+    this.notifications = options.notifications ?? null;
+    this.notifier = new Notifier({
+      api: this.notifications,
+      viewer: () => this.session.value?.address ?? null,
+      wanted: (kind) => {
+        const prefs = this.prefs?.prefs.value;
+        return kind === "added" ? prefs?.notifyAdded === true : prefs?.notifyMessages === true;
+      },
+      watching: (waveId) => attended() && !this.settingsOpen.value && this.route.value.waveId === waveId,
+      name: (address) => this.profiles.get(address).name,
+      open: (notice) =>
+        this.navigate({ waveId: notice.waveId, waveletId: notice.waveletId, blipId: notice.blipId }),
+      focus: () => {
+        try {
+          window.focus();
+        } catch {
+          // Not in a browser.
+        }
+      },
+    });
     this.location = options.location;
     this.timers = options.timers ?? DEFAULT_TIMERS;
     this.clock = options.clock ?? Date.now;

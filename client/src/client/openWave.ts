@@ -359,6 +359,19 @@ export class OpenWave {
     this.conversationMut(target).updateImplicitTitle();
   }
 
+  /** The text of the root blip's first line. */
+  rootFirstLine(target: ConversationTarget = {}): string {
+    return this.conversationMut(target).rootFirstLine();
+  }
+
+  /**
+   * Makes the title follow the root blip's first line again, even an
+   * explicit one: an editor calls this when the user changed that line.
+   */
+  followFirstLine(target: ConversationTarget = {}): void {
+    this.conversationMut(target).followFirstLine();
+  }
+
   addParticipant(participant: ParticipantId | string, target: ConversationTarget = {}): void {
     this.wavelet(target).addParticipant(toParticipant(participant));
   }

@@ -54,8 +54,8 @@ jobs:
           key: e2e
       # A debug build is enough for the end-to-end tests and much faster.
       # resonator-server has the end-to-end hooks (/e2e/*); resonator is the
-      # node, for person mode.
-      - run: cargo build -p resonator -p resonator-server
+      # node, for person mode and MCP; rsntr drives MCP in title.spec.ts.
+      - run: cargo build -p resonator -p resonator-server -p rsntr
       - run: cd client && npx playwright install --with-deps chromium webkit
       - name: End-to-end tests
         run: cd client && RESONATOR_BINARY="$PWD/../target/debug/resonator-server" RESONATOR_NODE_BINARY="$PWD/../target/debug/resonator" npm run test:e2e

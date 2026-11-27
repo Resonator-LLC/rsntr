@@ -42,7 +42,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cd client && npm ci && npm run typecheck && npm test && npm run build
-cargo build -p resonator -p resonator-server
+cargo build -p resonator -p resonator-server -p rsntr
 cd client && npx playwright install chromium webkit && \
   RESONATOR_BINARY=../target/debug/resonator-server \
   RESONATOR_NODE_BINARY=../target/debug/resonator npm run test:e2e

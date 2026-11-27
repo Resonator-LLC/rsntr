@@ -165,3 +165,38 @@ export function maybeFindAndSetImplicitTitle(doc: MutableDocument): void {
     setImplicitTitle(doc, range[0], range[1]);
   }
 }
+
+/**
+ * The text of the first line of the body: from its first line element to
+ * the next one, or to the end of the body. Empty without a line.
+ */
+export function firstLine(view: DocView): string {
+  const body = blips.body(view);
+  if (body === null) {
+    return "";
+  }
+  let start: number | null = null;
+  for (const node of view.descendants(body)) {
+    if (view.hasTag(node, LINE_TAGNAME)) {
+      if (start !== null) {
+        return view.textBetween(start, view.location(node));
+      }
+      start = view.location(node);
+    }
+  }
+  return start === null ? "" : view.textBetween(start, view.locationAfter(body) - 1);
+}
+
+/**
+ * Makes the title follow the first line or sentence again, dropping an
+ * explicit title. Used when the user edits the first line, so that the
+ * title changes with it.
+ */
+export function followFirstLine(doc: MutableDocument): void {
+  const range = findImplicitTitle(doc.view());
+  if (range !== null) {
+    setImplicitTitle(doc, range[0], range[1]);
+  } else if (doc.size() > 0) {
+    doc.guardedResetAnnotation(0, doc.size(), TITLE_KEY, null);
+  }
+}

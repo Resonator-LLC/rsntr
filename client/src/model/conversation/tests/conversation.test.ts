@@ -780,6 +780,23 @@ describe("title helper", () => {
     expect(d.document().firstAnnotationChange(1, 100, TITLE_KEY, "")).toBe(3);
   });
 
+  test("first line and following it", () => {
+    const line = (xml: string) => title.firstLine(new DocView(doc(xml).document()));
+    expect(line("<body><line/>Some text. More<line/>Second</body>")).toBe("Some text. More");
+    expect(line("<body><line/>Only</body>")).toBe("Only");
+    expect(line("<body><line/><line/>Second</body>")).toBe("");
+    expect(line("<body></body>")).toBe("");
+
+    const d = doc("<body><line/>Some text<line/>Some more text</body>");
+    title.setExplicitTitle(d.mutable(), "Blah");
+    title.followFirstLine(d.mutable());
+    expect(titleOf(d)).toBe("Some text");
+    expect(hasExplicit(d)).toBe(false);
+    const ops = d.ops().length;
+    title.followFirstLine(d.mutable());
+    expect(d.ops().length).toBe(ops);
+  });
+
   test("find implicit title", () => {
     const find = (xml: string) => title.findImplicitTitle(new DocView(doc(xml).document()));
     expect(find("<body><line/>Some text.<line/>Some more text</body>")).toEqual([1, 13]);

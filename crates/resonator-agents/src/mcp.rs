@@ -209,7 +209,7 @@ const TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "set_title",
         writes: true,
-        description: "Set a wave's title (its first line).",
+        description: "Set a wave's title. It holds until someone edits the first line of the wave in the web client, which then renames the wave to that line.",
         schema: || {
             json!({"type": "object", "properties": {
             "wave_id": wave_param(), "title": {"type": "string"}

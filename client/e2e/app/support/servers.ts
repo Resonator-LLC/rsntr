@@ -170,10 +170,12 @@ export class TestServers {
       person?: boolean;
       apps?: boolean;
       webrtc?: boolean | "unreachable";
+      /** MCP for `rsntr` (`/mcp`): only {@link NODE_BINARY} has it. */
+      mcp?: boolean;
     } = {},
   ): Promise<TestServers> {
     const person = options.device === true && options.person === true;
-    const binary = person ? NODE_BINARY : BINARY;
+    const binary = person || options.mcp === true ? NODE_BINARY : BINARY;
     if (!existsSync(binary)) {
       throw new Error(
         `no server binary at ${binary}: cargo build --release -p resonator`,

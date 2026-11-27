@@ -153,6 +153,11 @@ export class ConversationStore implements BlipTree {
   private draftId: string | null = null;
   /** Whether this user changed the blip being edited during the session. */
   private sessionChanged = false;
+  /**
+   * The root blip's first line as it was before this user's latest edit of
+   * it, while they edit the root blip; null otherwise.
+   */
+  private rootLine: string | null = null;
   readonly archived = signal(false);
   readonly followed = signal(true);
   /** Whether the wavelet has a conversation (a manifest). */
@@ -505,6 +510,9 @@ export class ConversationStore implements BlipTree {
     if (local && blipId === this.editingId.peek()) {
       this.sessionChanged = true;
     }
+    if (!local && this.rootLine !== null && this.isRootBlip(blipId)) {
+      this.rootLine = this.firstLine();
+    }
     const listeners = this.opListeners.get(blipId);
     if (listeners !== undefined) {
       for (const listener of [...listeners]) {
@@ -610,7 +618,16 @@ export class ConversationStore implements BlipTree {
   /** The user changed a blip through its view (`WaveTitleHandler`). */
   onLocalEdit(blipId: string): void {
     if (this.isRootBlip(blipId)) {
-      this.guard(() => this.wave.updateImplicitTitle(this.target));
+      // Editing the first line changes the title with it, even an explicit
+      // title (as made by `rsntr new`, MCP or agents); other edits keep it.
+      const line = this.firstLine();
+      const edited = this.rootLine !== null && line !== null && line !== this.rootLine;
+      this.rootLine = line;
+      this.guard(() =>
+        edited
+          ? this.wave.followFirstLine(this.target)
+          : this.wave.updateImplicitTitle(this.target),
+      );
     }
     this.changed();
   }
@@ -779,6 +796,7 @@ export class ConversationStore implements BlipTree {
     this.endSession();
     this.focus(blipId, { scroll: true, dom: false });
     this.sessionChanged = false;
+    this.rootLine = this.isRootBlip(blipId) ? this.firstLine() : null;
     batch(() => {
       blip.needView.value = true;
       blip.editing.value = true;
@@ -811,6 +829,7 @@ export class ConversationStore implements BlipTree {
     }
     const changed = this.sessionChanged;
     this.sessionChanged = false;
+    this.rootLine = null;
     batch(() => {
       const blip = this.blips.get(editing);
       if (blip !== undefined) {
@@ -841,6 +860,15 @@ export class ConversationStore implements BlipTree {
   }
 
   /** No text, no elements other than its lines, and no replies. */
+  /** The root blip's first line, or null if it cannot be read. */
+  private firstLine(): string | null {
+    try {
+      return this.wave.rootFirstLine(this.target);
+    } catch {
+      return null;
+    }
+  }
+
   private isBlank(blipId: string): boolean {
     const blip = this.blips.get(blipId);
     if (blip === undefined || blip.replies.peek().length > 0) {

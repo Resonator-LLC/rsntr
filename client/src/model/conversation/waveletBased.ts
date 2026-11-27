@@ -501,6 +501,16 @@ export class WaveletBasedConversation {
     this.wavelet.editDocument(this.rootBlipId(), title.maybeFindAndSetImplicitTitle);
   }
 
+  /** The text of the root blip's first line. */
+  rootFirstLine(): string {
+    return title.firstLine(this.wavelet.documentView(this.rootBlipId()));
+  }
+
+  /** Makes the title follow the root blip's first line, explicit or not. */
+  followFirstLine(): void {
+    this.wavelet.editDocument(this.rootBlipId(), title.followFirstLine);
+  }
+
   /** Appends a tag to the conversation's tags document. */
   addTag(tag: string): void {
     this.wavelet.editDocument(TAGS_DOC_ID, (doc) => tags.addTag(doc, tag));

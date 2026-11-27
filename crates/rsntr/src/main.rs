@@ -72,6 +72,11 @@ enum Command {
         /// Mark it read afterwards.
         #[arg(long)]
         mark_read: bool,
+        /// Most characters to show; a longer wave loses blips in the
+        /// middle, with markers. The server allows up to 1000000 (older
+        /// servers: their limit for tool results, 20000 by default).
+        #[arg(long, default_value_t = 1_000_000)]
+        max_chars: u64,
     },
     /// Start a wave.
     New {
@@ -210,10 +215,15 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             json!({"query": query.join(" "), "limit": limit}),
             account()?,
         ),
-        Command::Read { wave, mark_read } => {
+        Command::Read {
+            wave,
+            mark_read,
+            max_chars,
+        } => {
             let account = account()?;
             let wave = wave_id(&account, &wave);
-            let code = show(&account, "read_wave", json!({"wave_id": wave}), json).await?;
+            let arguments = json!({"wave_id": wave, "max_chars": max_chars});
+            let code = show(&account, "read_wave", arguments, json).await?;
             if mark_read && code == ExitCode::SUCCESS {
                 let result = client::call(&account, "mark_read", json!({"wave_id": wave})).await?;
                 if result.is_error {

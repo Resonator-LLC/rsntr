@@ -572,6 +572,13 @@ async fn operations_executed_like_the_original() {
             };
             expected_ops.len() == actual_ops.len()
                 && components(&expected_ops) == components(&actual_ops)
+        } else if name == "append-blip-plain-id" {
+            // An extension: the original makes the line break a space,
+            // this a line of the blip; the rest is the same.
+            let described = describe(&actual_ops);
+            expected_ops.len() == actual_ops.len()
+                && expected_ops[..2] == actual_ops[..2]
+                && described.contains(r#"++"no newline    and"; << line {}; >>; ++"control""#)
         } else if name == "insert-image" {
             // An extension: the original refuses, this inserts the image.
             expected_ops.is_empty() && actual_ops.len() == 1

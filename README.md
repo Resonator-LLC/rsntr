@@ -71,7 +71,7 @@ the [Releases](https://github.com/Resonator-LLC/rsntr/releases) page
 ```sh
 rsntr login me@rsntr.net              # asks the password, keeps a token (mode 600)
 rsntr inbox                           # your waves; `rsntr unread`, `rsntr search with:bob@rsntr.net`
-rsntr read abc123                     # a wave by id (short ids are of your own server)
+rsntr read abc123                     # a wave by id (short ids are of your own server), whole up to 1M characters
 rsntr new "Lunch?" -m "Noon?" -w bob@resonator.network
 rsntr reply abc123 -m "Yes"           # at the end; `rsntr reply abc123 <blip> -m ...` replies to a blip
 echo "from a script" | rsntr reply abc123

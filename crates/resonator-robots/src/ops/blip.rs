@@ -94,14 +94,25 @@ fn finish_new_blip(
 }
 
 /// `putContentForNewBlip`: the client's text, without the newline it has
-/// to start with, goes at the end of the new blip's only line.
+/// to start with, goes at the end of the new blip's only line. Unlike the
+/// original (which made each line break a space), every further line of
+/// the text is a line of the blip, as when text is inserted into a blip
+/// that is there already.
 fn put_content_for_new_blip(
     conversation: &mut OpenConversation<'_>,
     blip_id: &str,
     content: &str,
 ) -> Result<(), InvalidRequest> {
-    let content = content.strip_prefix('\n').unwrap_or(content);
-    let text = XmlFragment::text(&coerce_blip_text(content));
+    let content = content.replace("\r\n", "\n").replace('\r', "\n");
+    let content = content.strip_prefix('\n').unwrap_or(&content);
+    let line = XmlFragment::empty().wrap(line_containers::LINE_TAGNAME);
+    let mut text = XmlFragment::empty();
+    for (i, paragraph) in content.split('\n').enumerate() {
+        if i > 0 {
+            text = text.append(&line);
+        }
+        text = text.append_text(&coerce_blip_text(paragraph));
+    }
     conversation
         .conversation()?
         .edit_blip(blip_id, |doc| {

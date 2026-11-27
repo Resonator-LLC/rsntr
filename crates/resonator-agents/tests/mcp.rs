@@ -351,3 +351,70 @@ async fn a_read_only_token_cannot_write() {
     assert_eq!(blips.len(), 1);
     server.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn line_breaks_stay_and_a_long_wave_can_be_read_whole() {
+    let server = Server::start().await;
+    let token = server.token("alice", &["read", "write"]).await;
+    let mcp = Mcp {
+        server: &server,
+        token,
+    };
+    let (is_error, text) = mcp
+        .tool(
+            "create_wave",
+            json!({"title": "Posts", "text": "The first post."}),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+    let created: Value = serde_json::from_str(&text).unwrap();
+    let wave = created["wave_id"].as_str().unwrap().to_owned();
+
+    // A new blip keeps its line breaks.
+    let (is_error, text) = mcp
+        .tool(
+            "append_blip",
+            json!({"wave_id": wave, "text": "Line one\nLine two\r\n\nLine four"}),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+    let appended: Value = serde_json::from_str(&text).unwrap();
+    let blip = appended["blip_id"].as_str().unwrap().to_owned();
+    let (_, text) = mcp
+        .tool("read_wave", json!({"wave_id": wave, "blip_id": blip}))
+        .await;
+    assert!(
+        text.contains("Line one\n") && text.contains("Line two\n") && text.contains("Line four"),
+        "{text}"
+    );
+    assert!(!text.contains("Line one Line two"), "{text}");
+
+    // 30 posts of 1000 characters: more than the server's 20000 for a
+    // tool result.
+    for i in 0..30 {
+        let post = format!("Post {i:02} {}", "x".repeat(1000));
+        let (is_error, text) = mcp
+            .tool("append_blip", json!({"wave_id": wave, "text": post}))
+            .await;
+        assert!(!is_error, "{text}");
+    }
+    let (_, cut) = mcp.tool("read_wave", json!({"wave_id": wave})).await;
+    assert!(cut.chars().count() < 21_000, "{}", cut.len());
+    // The start and the latest posts are shown, older ones in the middle not.
+    assert!(
+        cut.contains("The first post.") && cut.contains("Post 29 ") && !cut.contains("Post 05 "),
+        "{cut}"
+    );
+    assert!(cut.contains("blips not shown"), "{cut}");
+    let (is_error, whole) = mcp
+        .tool(
+            "read_wave",
+            json!({"wave_id": wave, "max_chars": 1_000_000}),
+        )
+        .await;
+    assert!(!is_error, "{whole}");
+    for i in 0..30 {
+        assert!(whole.contains(&format!("Post {i:02} ")), "post {i} missing");
+    }
+    assert!(whole.contains("The first post.") && !whole.contains("not shown"));
+}

@@ -188,7 +188,11 @@ async fn append_reply_inline_reply_and_delete() {
             &wave,
             "TBD_c",
         )
-        .with(ParamsProperty::BlipData, new_blip(&wave, "TBD_n", "\nnext")),
+        // Line breaks are lines (\r\n too), a tab four spaces.
+        .with(
+            ParamsProperty::BlipData,
+            new_blip(&wave, "TBD_n", "\nnext\r\nsecond\n\nfourth\tline"),
+        ),
         blip_op(
             OperationType::DocumentInsertInlineBlip,
             "inline",
@@ -249,7 +253,7 @@ async fn append_reply_inline_reply_and_delete() {
         fixture.doc_xml(&wave.name, &appended).await
     );
     assert_eq!(
-        "<body><line/>next</body>",
+        "<body><line/>next<line/>second<line/><line/>fourth    line</body>",
         fixture.doc_xml(&wave.name, &next).await
     );
     // Deleting the inline reply removes its thread and its anchor;

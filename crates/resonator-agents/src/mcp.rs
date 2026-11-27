@@ -118,13 +118,13 @@ const TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "read_wave",
         writes: false,
-        description: "Read a wave as a threaded outline: [blip id] author, time, then the text; replies indented. Give blip_id for one blip or thread_id for one thread. Long waves are cut, with markers.",
+        description: "Read a wave as a threaded outline: [blip id] author, time, then the text; replies indented. Give blip_id for one blip or thread_id for one thread. Long waves are cut to the server's limit for tool results (the middle blips go first, with markers) unless max_chars asks for more, up to 1000000.",
         schema: || {
             json!({"type": "object", "properties": {
             "wave_id": wave_param(),
             "blip_id": {"type": "string"},
             "thread_id": {"type": "string"},
-            "max_chars": {"type": "integer", "minimum": 500}
+            "max_chars": {"type": "integer", "minimum": 500, "maximum": READ_WAVE_MAX_CHARS}
         }, "required": ["wave_id"]})
         },
     },
@@ -479,6 +479,12 @@ pub async fn handle(
                 call_tool(&runner, &state, name, &arguments).await
             };
             let max = state.config.mcp_max_result_chars.max(1000);
+            // read_wave may be asked for more (`max_chars`).
+            let max = if name == "read_wave" {
+                read_budget(&arguments, max)
+            } else {
+                max
+            };
             tracing::info!(participant = %identity.participant, tool = name, ok = outcome.is_ok(), "mcp tool call");
             let (text, is_error) = match outcome {
                 Ok(text) => (tools::cap(&text, max), false),
@@ -529,6 +535,26 @@ fn limit(arguments: &Value, default: i32) -> i32 {
         .map_or(default, |n| n.clamp(1, 50) as i32)
 }
 
+/// Most characters a caller may ask `read_wave` for (`max_chars`): far
+/// more than an agent's context should take by default
+/// (`mcp_max_result_chars`), for people and scripts that want a whole
+/// wave (`rsntr read`).
+const READ_WAVE_MAX_CHARS: usize = 1_000_000;
+
+/// The size of a `read_wave` answer: `max_chars` if given (at least 500,
+/// at most [`READ_WAVE_MAX_CHARS`]), else `max`, the limit of every tool
+/// result.
+fn read_budget(arguments: &Value, max: usize) -> usize {
+    arguments
+        .get("max_chars")
+        .and_then(Value::as_u64)
+        .map_or(max, |n| {
+            usize::try_from(n)
+                .unwrap_or(usize::MAX)
+                .clamp(500, READ_WAVE_MAX_CHARS.max(max))
+        })
+}
+
 async fn call_tool(
     runner: &dyn Runner,
     state: &AppState,
@@ -549,10 +575,7 @@ async fn call_tool(
         "list_unread" => tools::list_unread(runner, limit(arguments, 20)).await?,
         "read_wave" => {
             let (wave, wavelet) = wavelet()?;
-            let budget = arguments
-                .get("max_chars")
-                .and_then(Value::as_u64)
-                .map_or(max, |n| (n as usize).clamp(500, max));
+            let budget = read_budget(arguments, max);
             return tools::read_wave(
                 runner,
                 &wave,

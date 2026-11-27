@@ -30,6 +30,7 @@ install -m 640 -o root -g resonator-push "$here/config/relay.toml" /etc/resonato
 # Secrets (by hand): apns.p8 and sealing.key owned by resonator-push, mode 600.
 [[ -f /etc/resonator-push/env ]] || install -m 640 -o root -g resonator-push /dev/null /etc/resonator-push/env
 install -m 640 -o root -g iroh-relay "$here/config/iroh-relay.toml" /etc/iroh-relay/relay.toml
+install -d -m 755 /etc/caddy/rsntr.net.d
 install -m 644 "$here/Caddyfile" /etc/caddy/Caddyfile
 
 domains=()

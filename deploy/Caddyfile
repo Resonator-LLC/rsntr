@@ -5,6 +5,8 @@ rsntr.net {
 	encode zstd gzip
 	# Metrics stay on the host.
 	respond /metrics 404
+	# Routes a host adds next to the server on this name, one file each.
+	import /etc/caddy/rsntr.net.d/*.caddy
 	reverse_proxy 127.0.0.1:9898
 }
 

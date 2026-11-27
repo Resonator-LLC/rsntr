@@ -9,8 +9,8 @@
 //
 // Ensembles (not in the original, see `ensembles.ts`): a row of coloured
 // pills under Inbox / Archive / Muted. A pill shows its ensemble's waves in
-// the chosen box; a wave dragged onto a pill (or added from its menu, on a
-// touch screen) gets the ensemble's label.
+// the chosen box; a pill dragged onto a wave (or the wave added from its
+// menu, on a touch screen) gives that wave the ensemble's label.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
@@ -43,8 +43,8 @@ const FOLDERS: readonly (readonly [string, string, Box])[] = [
   ["Muted", "in:mute", "mute"],
 ];
 
-/** The type of a wave being dragged from the list onto an ensemble. */
-const WAVE_DRAG_TYPE = "application/x-resonator-wave";
+/** The type of an ensemble pill being dragged onto a wave in the list. */
+const ENSEMBLE_DRAG_TYPE = "application/x-resonator-ensemble";
 
 /**
  * Long-polls the search change signal; calls `changed` after each change,
@@ -129,6 +129,7 @@ function DigestItem({
   onMenu,
   menuOpen,
   ensembles,
+  onLabel,
   onUnlabel,
 }: {
   digest: Digest;
@@ -140,8 +141,10 @@ function DigestItem({
   onMenu: (waveId: string, anchor: HTMLElement) => void;
   menuOpen: boolean;
   ensembles: ReadonlyMap<number, Ensemble>;
+  onLabel: (waveId: string, ensemble: Ensemble) => void;
   onUnlabel: (waveId: string, ensemble: Ensemble) => void;
 }) {
+  const [dropping, setDropping] = useState(false);
   const labels = (digest.labels ?? []).flatMap((id) => {
     const ensemble = ensembles.get(id);
     return ensemble === undefined ? [] : [ensemble];
@@ -191,8 +194,29 @@ function DigestItem({
   };
   return (
     <li
-      class={`digest ${selected ? "is-selected" : ""} ${unread > 0 ? "is-unread" : ""}`}
+      class={`digest ${selected ? "is-selected" : ""} ${unread > 0 ? "is-unread" : ""} ${dropping ? "is-drop" : ""}`}
       data-wave-id={digest.waveId}
+      onDragOver={(event) => {
+        if (event.dataTransfer?.types.includes(ENSEMBLE_DRAG_TYPE)) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "link";
+          setDropping(true);
+        }
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setDropping(false);
+        }
+      }}
+      onDrop={(event) => {
+        setDropping(false);
+        const id = Number(event.dataTransfer?.getData(ENSEMBLE_DRAG_TYPE) ?? "");
+        const ensemble = ensembles.get(id);
+        if (ensemble !== undefined) {
+          event.preventDefault();
+          onLabel(digest.waveId, ensemble);
+        }
+      }}
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
@@ -203,14 +227,6 @@ function DigestItem({
         class="digest-link"
         href={href}
         aria-current={selected ? "true" : undefined}
-        draggable
-        onDragStart={(event) => {
-          event.dataTransfer?.setData(WAVE_DRAG_TYPE, digest.waveId);
-          event.dataTransfer?.setData("text/plain", digest.waveId);
-          if (event.dataTransfer !== null) {
-            event.dataTransfer.effectAllowed = "link";
-          }
-        }}
         onClick={(event) => {
           if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
             event.preventDefault();
@@ -315,7 +331,6 @@ export function SearchPanel({
   const [box, setBox] = useState<Box>("inbox");
   const [activeId, setActiveId] = useState<number | null>(null);
   const [editing, setEditing] = useState<Ensemble | null>(null);
-  const [dropId, setDropId] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ waveId: string; anchor: HTMLElement } | null>(null);
   const [toast, setToast] = useState<{ text: string; undo: (() => void) | null } | null>(null);
@@ -570,24 +585,16 @@ export function SearchPanel({
           <button
             type="button"
             key={ensemble.id}
-            class={`ens-pill ens-c${ensemble.colour} ${dropId === ensemble.id ? "is-drop" : ""}`}
+            class={`ens-pill ens-c${ensemble.colour}`}
             aria-pressed={activeId === ensemble.id}
             title={ensemble.query === "" ? ensemble.name : `${ensemble.name}: ${ensemble.query}`}
             onClick={() => goEnsemble(ensemble)}
-            onDragOver={(event) => {
-              if (event.dataTransfer?.types.includes(WAVE_DRAG_TYPE)) {
-                event.preventDefault();
-                event.dataTransfer.dropEffect = "link";
-                setDropId(ensemble.id);
-              }
-            }}
-            onDragLeave={() => setDropId((id) => (id === ensemble.id ? null : id))}
-            onDrop={(event) => {
-              setDropId(null);
-              const waveId = event.dataTransfer?.getData(WAVE_DRAG_TYPE) ?? "";
-              if (waveId !== "") {
-                event.preventDefault();
-                void label(waveId, ensemble, true);
+            draggable
+            onDragStart={(event) => {
+              event.dataTransfer?.setData(ENSEMBLE_DRAG_TYPE, String(ensemble.id));
+              event.dataTransfer?.setData("text/plain", ensemble.name);
+              if (event.dataTransfer !== null) {
+                event.dataTransfer.effectAllowed = "link";
               }
             }}
           >
@@ -661,6 +668,11 @@ export function SearchPanel({
             menuOpen={menu?.waveId === digest.waveId}
             onMenu={(waveId, anchor) => setMenu(menu?.waveId === waveId ? null : { waveId, anchor })}
             ensembles={byId}
+            onLabel={(waveId, ensemble) => {
+              if (busy === null) {
+                void label(waveId, ensemble, true);
+              }
+            }}
             onUnlabel={(waveId, ensemble) => {
               if (busy === null) {
                 void label(waveId, ensemble, false);
@@ -896,7 +908,7 @@ function EnsembleEditor({
         />
       </label>
       <p class="ens-hint">
-        Waves you drag onto the ensemble are always in it. Words, <code>title:</code>, <code>with:</code>,{" "}
+        Waves you drag the ensemble onto are always in it. Words, <code>title:</code>, <code>with:</code>,{" "}
         <code>creator:</code>, <code>after:YYYY-MM-DD</code>, <code>-word</code> and <code>OR</code> work; so does SQL
         starting with <code>SELECT wave_id</code>.
       </p>

@@ -348,9 +348,9 @@
   color: var(--c-text);
   font-weight: 600;
 }
-.ens-pill.is-drop {
-  border-color: var(--ens);
-  border-style: dashed;
+.digest.is-drop {
+  outline: 2px dashed var(--c-accent);
+  outline-offset: -2px;
   background: var(--c-accent-soft);
 }
 .ens-new {

@@ -1,5 +1,5 @@
 // Ensembles: a saved query plus a label of its own, shown as pills over the
-// wave list. Waves get the label by drag and drop, or from their menu.
+// wave list. Waves get the label by dragging the pill onto them, or from their menu.
 
 import { type Page, expect, test } from "@playwright/test";
 
@@ -26,7 +26,7 @@ async function newWave(page: Page, title: string, body: string): Promise<string>
   return decodeURIComponent(new URL(page.url()).hash.slice(1));
 }
 
-test("an ensemble lists its query's waves and the waves dragged in, and stays", async ({ browser }) => {
+test("an ensemble lists its query's waves and the waves it was dragged onto, and stays", async ({ browser }) => {
   const user = await createUser(servers, "ens");
   const { context, page, problems } = await signedInPage(browser, servers, user);
   const relay = await newWave(page, "Relay load", "The relay is busy.");
@@ -47,10 +47,10 @@ test("an ensemble lists its query's waves and the waves dragged in, and stays", 
   await expect(page.locator(".digest")).toHaveCount(1, { timeout: 15_000 });
   await expect(digest(relay)).toBeVisible();
 
-  // Back to the whole inbox; drag the lease wave onto the pill.
+  // Back to the whole inbox; drag the pill onto the lease wave.
   await pill.click();
   await expect(digest(lease)).toBeVisible({ timeout: 15_000 });
-  await digest(lease).locator(".digest-link").dragTo(pill);
+  await pill.dragTo(digest(lease));
   await expect(page.locator(".toast")).toContainText("Added to Relay");
   await expect(digest(lease).locator(".ens-chip")).toHaveText(/Relay/, { timeout: 15_000 });
   await pill.click();

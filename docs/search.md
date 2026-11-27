@@ -75,4 +75,4 @@ such as `no such column: x`.
 The web client keeps your ensembles (name, colour, query) in a private
 wavelet `user+<you>` of the wave `settings+<you>`, so they follow you
 between devices. A wave is in an ensemble if you gave it the ensemble's
-label (by dragging it there) or if it matches the ensemble's query.
+label (by dragging the ensemble onto the wave) or if it matches the ensemble's query.

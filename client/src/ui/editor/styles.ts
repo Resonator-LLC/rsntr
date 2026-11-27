@@ -137,6 +137,8 @@ export function linkOf(a: RunAnnotations): LinkInfo | null {
 
 /** Only these may be navigated to from a document. */
 const WEB_LINK = /^(?:https?:\/\/|mailto:)/i;
+/** A path on this site: one leading slash, so never another host ("//x", "/\\x"). */
+const SITE_PATH = /^\/(?![/\\])[^\\]*$/;
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const CONTROL = /[\u0000- \u007f]/;
 
@@ -156,6 +158,10 @@ export function hrefOf(link: LinkInfo, waveLinkHref: (value: string) => string):
     return null;
   }
   if (WEB_LINK.test(value)) {
+    return { href: value, external: true };
+  }
+  if (SITE_PATH.test(value)) {
+    // "/notes/#x": a page of the site this client is served from.
     return { href: value, external: true };
   }
   if (/^wave:\/\//i.test(value)) {

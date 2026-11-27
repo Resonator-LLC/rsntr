@@ -83,6 +83,19 @@ describe("Renderer", () => {
     expect(links[0]!.getAttribute("href")).toBe("https://x.example/");
     expect(links[0]!.getAttribute("rel")).toBe("noopener noreferrer");
   });
+
+  test("a path on this site is a link, another host written as a path is not", () => {
+    // "page host back": page 3-7, host 8-12, back 13-17
+    const { root } = setup("<body><line/>page host back</body>", (d) => {
+      d.setAnnotation(3, 7, "link/manual", "/notes/#wave=a.example/w+1&page=p");
+      d.setAnnotation(8, 12, "link/manual", "//evil.example/");
+      d.setAnnotation(13, 17, "link/manual", "/\\evil.example/");
+    });
+    const links = root.querySelectorAll("a");
+    expect(links).toHaveLength(1);
+    expect(links[0]!.getAttribute("href")).toBe("/notes/#wave=a.example/w+1&page=p");
+    expect(links[0]!.getAttribute("target")).toBe("_blank");
+  });
 });
 
 describe("parseHtml", () => {

@@ -7,6 +7,7 @@ import "./styles/search.css";
 import "./styles/wave.css";
 import "./styles/editor.css";
 import "./styles/mobile.css";
+import "./styles/looks.css";
 
 import { render } from "preact";
 

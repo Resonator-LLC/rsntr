@@ -14,6 +14,7 @@
 // the chosen box; a pill dragged onto a wave (or the wave added from its
 // menu, on a touch screen) gives that wave the ensemble's label.
 
+import { createPortal } from "preact/compat";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { OpenWave, WaveClient } from "../../client";
@@ -318,6 +319,7 @@ export function SearchPanel({
   onNewWave,
   refreshToken,
   onFinished,
+  headSlot,
 }: SearchPanelProps) {
   // The latest handler, without restarting the long poll when it changes.
   const onFinishedRef = useRef(onFinished);
@@ -574,31 +576,36 @@ export function SearchPanel({
     }
   };
 
+  // The search box and New wave: in the top bar when the shell has one.
+  const head = (
+    <div class="search-head">
+      <form class="search-form" role="search" onSubmit={submit}>
+        <label class="search-box">
+          <SearchIcon />
+          <span class="visually-hidden">Search waves</span>
+          <input
+            class="search-input"
+            type="search"
+            value={draft}
+            placeholder="Search waves"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellcheck={false}
+            onInput={(e) => setDraft(e.currentTarget.value)}
+          />
+        </label>
+      </form>
+      <button type="button" class="btn btn-primary search-new" data-action="new-wave" onClick={onNewWave}>
+        <PlusIcon />
+        <span class="search-new-text">New wave</span>
+      </button>
+    </div>
+  );
+
   return (
     <section class="search" aria-labelledby="search-heading">
       <h2 class="visually-hidden" id="search-heading">Waves</h2>
-      <div class="search-head">
-        <form class="search-form" role="search" onSubmit={submit}>
-          <label class="search-box">
-            <SearchIcon />
-            <span class="visually-hidden">Search waves</span>
-            <input
-              class="search-input"
-              type="search"
-              value={draft}
-              placeholder="Search waves"
-              enterKeyHint="search"
-              autoComplete="off"
-              spellcheck={false}
-              onInput={(e) => setDraft(e.currentTarget.value)}
-            />
-          </label>
-        </form>
-        <button type="button" class="btn btn-primary search-new" data-action="new-wave" onClick={onNewWave}>
-          <PlusIcon />
-          <span>New wave</span>
-        </button>
-      </div>
+      {headSlot !== undefined && headSlot !== null ? createPortal(head, headSlot) : head}
       <nav class="search-folders" aria-label="Folders">
         {FOLDERS.map(([name, value, to]) => (
           <button

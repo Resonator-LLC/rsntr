@@ -54,4 +54,9 @@ export interface SearchPanelProps {
   readonly refreshToken: number;
   /** Receives the notices of finished messages the change signal lists. */
   readonly onFinished?: (notices: FinishedNotice[]) => void;
+  /**
+   * Where the search box and New wave go (the top bar); in the panel
+   * while there is none.
+   */
+  readonly headSlot?: HTMLElement | null;
 }

@@ -764,6 +764,14 @@ function Address({ address }: { readonly address: string }) {
 }
 
 const PREF_LABELS = {
+  look: {
+    classic: "Classic",
+    paper: "Paper",
+    graphite: "Graphite",
+    mono: "Mono",
+    soft: "Soft",
+    bold: "Bold",
+  },
   textSize: { system: "As the system", "100": "100%", "125": "125%", "150": "150%", "200": "200%" },
   theme: { system: "As the system", light: "Light", dark: "Dark" },
   contrast: { system: "As the system", normal: "Normal", more: "High" },
@@ -773,6 +781,7 @@ const PREF_LABELS = {
 } as const;
 
 const PREF_NAMES: Record<keyof typeof PREF_LABELS, string> = {
+  look: "Look",
   textSize: "Text size",
   theme: "Theme",
   contrast: "Contrast",
@@ -806,6 +815,7 @@ function Accessibility({ prefs, onShortcuts }: { readonly prefs: PrefsStore; rea
   );
   return (
     <>
+      {select("look")}
       {select("textSize")}
       {select("theme")}
       {select("contrast")}

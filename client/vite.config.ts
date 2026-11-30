@@ -32,9 +32,13 @@ for (const path of API_PATHS) {
   proxy[path] = { target: backend, changeOrigin: false };
 }
 
+// Extra host names the dev server answers to (e.g. a tailnet name),
+// comma-separated; Vite blocks unknown Host headers otherwise.
+const allowedHosts = process.env.RESONATOR_DEV_HOSTS?.split(",").filter((h) => h !== "") ?? [];
+
 export default defineConfig({
   plugins: [preact()],
-  server: { host: "0.0.0.0", proxy },
+  server: { host: "0.0.0.0", proxy, allowedHosts },
   preview: { host: "0.0.0.0", proxy },
   build: {
     target: "es2022",

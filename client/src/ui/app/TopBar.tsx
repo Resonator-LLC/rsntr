@@ -7,7 +7,14 @@ import { type AppStore, NET_STATUS_TEXT, SAVED_TEXT, UNSAVED_TEXT, netStatus } f
 import { HostPendingIndicator } from "./HostPendingIndicator";
 import { SettingsIcon, SignOutIcon, WaveMark } from "./icons";
 
-export function TopBar({ store }: { store: AppStore }) {
+export function TopBar({
+  store,
+  searchSlot,
+}: {
+  store: AppStore;
+  /** Receives the element the search panel puts its search box into. */
+  searchSlot?: (element: HTMLElement | null) => void;
+}) {
   // Device mode: the app wrapping the node signs in, and there is nothing
   // to sign out of.
   const device = store.session.value?.device;
@@ -33,6 +40,7 @@ export function TopBar({ store }: { store: AppStore }) {
         <WaveMark />
         <h1 class="topbar-product">Resonator</h1>
       </a>
+      {searchSlot !== undefined ? <div class="topbar-search" ref={searchSlot} /> : null}
       <div class="topbar-status">
         <span class={`topbar-saved ${unsaved ? "is-unsaved" : "is-saved"}`} title="Whether your changes have reached the server">
           {unsaved ? UNSAVED_TEXT : SAVED_TEXT}

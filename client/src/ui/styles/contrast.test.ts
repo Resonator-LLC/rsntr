@@ -7,15 +7,16 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
+const looksCss = readFileSync(new URL("./looks.css", import.meta.url), "utf8");
 
 /** The `--c-*` hex colours of the first block after `header`. */
-function colours(header: string): Record<string, string> {
-  let start = css.indexOf(header);
+function colours(header: string, source = css): Record<string, string> {
+  let start = source.indexOf(header);
   if (start < 0) {
-    throw new Error(`no ${header} in tokens.css`);
+    throw new Error(`no ${header} in the stylesheet`);
   }
-  start = css.indexOf("{", start) + 1;
-  const body = css.slice(start, css.indexOf("}", start));
+  start = source.indexOf("{", start) + 1;
+  const body = source.slice(start, source.indexOf("}", start));
   return Object.fromEntries([...body.matchAll(/--c-([\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map((m) => [m[1]!, m[2]!]));
 }
 
@@ -40,6 +41,15 @@ const themes: Record<string, Record<string, string>> = {
   "light, high contrast": { ...light, ...colours(':root[data-theme="light"][data-contrast="more"] {') },
   "dark, high contrast": { ...dark, ...colours(':root[data-theme="dark"][data-contrast="more"] {') },
 };
+// Each look of looks.css: its light block applies in dark too, under its
+// dark block (high contrast keeps the classic colours above).
+const LOOK_NAMES = [...looksCss.matchAll(/:root\[data-look="(\w+)"\]\[data-contrast="normal"\] \{/g)].map((m) => m[1]!);
+for (const look of LOOK_NAMES) {
+  const base = `:root[data-look="${look}"][data-contrast="normal"]`;
+  const lookLight = colours(`${base} {`, looksCss);
+  themes[`${look} light`] = { ...light, ...lookLight };
+  themes[`${look} dark`] = { ...dark, ...lookLight, ...colours(`${base}[data-theme="dark"] {`, looksCss) };
+}
 /** The required ratio: higher in high contrast. */
 const required = (theme: string, min: number): number => (theme.includes("high") ? (min >= 4.5 ? 7 : 4.5) : min);
 
@@ -62,6 +72,10 @@ const PAIRS: [string, string, number][] = [
 ];
 
 describe("colour contrast of the tokens", () => {
+  it("finds the five looks", () => {
+    expect(LOOK_NAMES).toEqual(["paper", "graphite", "mono", "soft", "bold"]);
+  });
+
   for (const [name, theme] of Object.entries(themes)) {
     it(`${name}: every pair meets AA`, () => {
       const failing = PAIRS.filter(([fg, bg, min]) => {

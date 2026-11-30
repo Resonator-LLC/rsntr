@@ -3,7 +3,7 @@
 // (`WebClient.ui.xml`). At phone widths one panel shows at a time: the
 // list while no wave is open, the wave otherwise.
 
-import { useEffect } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 
 import { SearchPanel } from "../search/SearchPanel";
 import { SettingsPage } from "../settings/SettingsPage";
@@ -22,10 +22,12 @@ function Shell({ store }: { store: AppStore }) {
   // The settings page instead of the panels.
   const settings = store.settingsOpen.value;
   const net = netStatus(store.connection.value);
+  // The search box lives in the top bar; the panel renders it there.
+  const [searchSlot, setSearchSlot] = useState<HTMLElement | null>(null);
   return (
     <div class="app">
       {store.shortcutsOpen.value ? <ShortcutsDialog onClose={() => (store.shortcutsOpen.value = false)} /> : null}
-      <TopBar store={store} />
+      <TopBar store={store} searchSlot={setSearchSlot} />
       {problem !== null ? (
         <div class="app-problem notice notice-error" role="alert">
           <span>{problem}</span>
@@ -68,6 +70,7 @@ function Shell({ store }: { store: AppStore }) {
             onNewWave={store.newWave}
             refreshToken={store.refreshToken.value}
             onFinished={store.notifier.add}
+            headSlot={searchSlot}
           />
         </div>
         <div class="app-main">

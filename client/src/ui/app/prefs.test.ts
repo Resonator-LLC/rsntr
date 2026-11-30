@@ -29,11 +29,14 @@ describe("prefs", () => {
       ...DEFAULT_PREFS,
       textSize: "150",
     });
+    expect(parsePrefs('{"look":"paper"}')).toEqual({ ...DEFAULT_PREFS, look: "paper" });
+    expect(parsePrefs('{"look":"geocities"}')).toEqual(DEFAULT_PREFS);
     expect(parsePrefs('{"notifyMessages":true,"notifyAdded":1}')).toEqual({ ...DEFAULT_PREFS, notifyMessages: true });
   });
 
   it("resolves system values from the media queries", () => {
     expect(attributes(DEFAULT_PREFS, { dark: true, moreContrast: true, reduceMotion: true })).toEqual({
+      "data-look": "classic",
       "data-theme": "dark",
       "data-contrast": "more",
       "data-motion": "reduce",

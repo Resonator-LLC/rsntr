@@ -117,8 +117,16 @@
   text-align: center;
 }
 
-.search-more {
-  margin: var(--sp-2) var(--sp-3) var(--sp-3);
+/* The end of the list: in view, more waves are asked for. */
+.search-end {
+  min-height: 1px;
+  padding: 0 var(--sp-4);
+  color: var(--c-text-3);
+  text-align: center;
+}
+
+.search-end:not(:empty) {
+  padding: var(--sp-3) var(--sp-4);
 }
 
 /* ---- digest ---- */

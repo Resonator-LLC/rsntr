@@ -1,11 +1,13 @@
 // The search panel (`SearchPanelWidget`, `DigestDomImpl`, `SearchPresenter`
 // of Apache Wave): the query box, folder shortcuts, "New wave", the digest
-// list with avatars, title, snippet, time and unread count, "show more",
-// and per-wave Archive / Inbox / Mute actions.
+// list with avatars, title, snippet, time and unread count, and per-wave Archive / Inbox / Mute actions.
 //
 // Freshness: the store's 15 s poll (the original's), plus a long poll of
 // `/search/changes` that refreshes soon after the server's search index
 // changed; if that endpoint fails, the poll alone remains.
+//
+// Paging: no "show more" button (the original's); the next 20 come when the
+// end of the list scrolls into view, and again while it stays in view.
 //
 // Ensembles (not in the original, see `ensembles.ts`): a row of coloured
 // pills under Inbox / Archive / Muted. A pill shows its ensemble's waves in
@@ -395,6 +397,39 @@ export function SearchPanel({
   const status = store.status.value;
   const digests = store.digests.value;
 
+  // The end of the list in view (or near it) asks for more: checked after
+  // each render and on any scroll or resize, from where the end is now.
+  const endRef = useRef<HTMLLIElement>(null);
+  const more = status === "ready" && digests.length > 0 && hasMore(result);
+  const loadingMore = store.loadingMore.value;
+  const failed = store.failed.value;
+  useEffect(() => {
+    const end = endRef.current;
+    const list = listRef.current;
+    if (!more || loadingMore || failed || end === null || list === null) {
+      return;
+    }
+    let done = false;
+    const check = (): void => {
+      if (done || end.getClientRects().length === 0) {
+        return; // asked already, or the list is hidden
+      }
+      const bottom = Math.min(list.getBoundingClientRect().bottom, window.innerHeight);
+      if (end.getBoundingClientRect().top <= bottom + 300) {
+        done = true;
+        store.showMore();
+      }
+    };
+    check();
+    document.addEventListener("scroll", check, { capture: true, passive: true });
+    window.addEventListener("resize", check);
+    return () => {
+      done = true;
+      document.removeEventListener("scroll", check, { capture: true });
+      window.removeEventListener("resize", check);
+    };
+  }, [more, loadingMore, failed, digests.length, store]);
+
   const submit = (event: Event): void => {
     event.preventDefault();
     const q = draft.trim() === "" ? DEFAULT_SEARCH : draft.trim();
@@ -680,21 +715,14 @@ export function SearchPanel({
             }}
           />
         ))}
+        <li class="search-end" ref={endRef} aria-hidden={!loadingMore}>
+          {loadingMore ? "Loading..." : null}
+        </li>
       </ul>
       {status === "ready" && digests.length === 0 ? (
         <p class="search-empty">
           {folder === "in:inbox" ? "Your inbox is empty. Start a new wave!" : "No waves match this search."}
         </p>
-      ) : null}
-      {hasMore(result) && digests.length > 0 ? (
-        <button
-          type="button"
-          class="btn btn-ghost search-more"
-          disabled={store.loadingMore.value}
-          onClick={() => store.showMore()}
-        >
-          {store.loadingMore.value ? "Loading..." : "Show more"}
-        </button>
       ) : null}
       {menu !== null ? <DigestMenu
         digest={digests.find((d) => d.waveId === menu.waveId) ?? null}

@@ -13,6 +13,7 @@ import { OpBasedWavelet, WaveView } from "../../wavelet";
 import {
   LiveSupplementedWave,
   READSTATE_DOCUMENT,
+  TRASH_FOLDER,
   ThreadState,
   WantedEvaluation,
   type LiveSupplementedWaveOptions,
@@ -374,6 +375,24 @@ describe("live supplemented wave", () => {
       "maybeInboxStateChanged",
     ]);
     expect(live.folders()).toEqual([]);
+  });
+
+  it("the trash as the client uses it keeps labels and the archive state", () => {
+    const device = new Device();
+    device.addRoot();
+    const { live } = device;
+    live.archive();
+    live.write((s) => s.primitive.addFolder(100));
+    device.take();
+    // Trash and Restore add and remove folder 8 only.
+    live.write((s) => s.primitive.addFolder(TRASH_FOLDER));
+    expect(live.isTrashed()).toBe(true);
+    expect([...live.folders()].sort((a, b) => a - b)).toEqual([TRASH_FOLDER, 100]);
+    expect(live.isArchived()).toBe(true);
+    live.write((s) => s.primitive.removeFolder(TRASH_FOLDER));
+    expect(live.isTrashed()).toBe(false);
+    expect(live.folders()).toEqual([100]);
+    expect(live.inboxState()).toBe("archive");
   });
 
   it("the follow policy when participant follows the viewer's participation", () => {

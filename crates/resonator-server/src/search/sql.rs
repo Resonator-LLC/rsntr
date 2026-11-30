@@ -12,8 +12,8 @@
 //!
 //! * `waves(wave_id, title, creator, created, last_modified, box)`: every
 //!   wave with a conversation the user is on. `wave_id` is `domain/id`,
-//!   times are milliseconds since the epoch, `box` is `inbox`, `archive`
-//!   or `mute`.
+//!   times are milliseconds since the epoch, `box` is `inbox`, `archive`,
+//!   `mute` or `trash`.
 //! * `participants(wave_id, address)`: the participants of the
 //!   conversations the user is on.
 //! * `labels(wave_id, label)`: the user's own labels (ensembles).
@@ -258,6 +258,7 @@ pub(crate) async fn read_user_rows(
             let state = match state {
                 1 => "archive",
                 2 => "mute",
+                3 => "trash",
                 _ => "inbox",
             };
             rows.waves

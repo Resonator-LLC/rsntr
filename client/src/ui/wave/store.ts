@@ -22,7 +22,7 @@ import type {
 } from "../../model/conversation";
 import type { DocOp } from "../../model/docop";
 import type { WaveletId } from "../../model/id";
-import { ThreadState } from "../../model/supplement";
+import { TRASH_FOLDER, ThreadState } from "../../model/supplement";
 import type { AppGadget, BlipView, DocumentOpEvent, EditorDocument } from "../editor/api";
 import { Reader, type ReadingSupplement, SimpleReadingSupplement } from "./reader";
 import { type BlipTree, ROOT_THREAD, Traverser } from "./traversal";
@@ -160,6 +160,7 @@ export class ConversationStore implements BlipTree {
   private rootLine: string | null = null;
   readonly archived = signal(false);
   readonly followed = signal(true);
+  readonly trashed = signal(false);
   /** Whether the wavelet has a conversation (a manifest). */
   readonly hasConversation = signal(false);
   /** The last failure of an action, for display; null clears. */
@@ -539,9 +540,15 @@ export class ConversationStore implements BlipTree {
     const supplement = this.wave.supplement;
     const archived = supplement.isArchived();
     const followed = supplement.isFollowed();
-    if (archived !== this.archived.peek() || followed !== this.followed.peek()) {
+    const trashed = supplement.isTrashed();
+    if (
+      archived !== this.archived.peek() ||
+      followed !== this.followed.peek() ||
+      trashed !== this.trashed.peek()
+    ) {
       this.archived.value = archived;
       this.followed.value = followed;
+      this.trashed.value = trashed;
       if (notify) {
         this.changed();
       }
@@ -1053,6 +1060,21 @@ export class ConversationStore implements BlipTree {
           s.archive();
         } else {
           s.inbox();
+        }
+      }),
+    );
+    this.refreshInbox();
+    this.changed();
+  }
+
+  /** "Trash" / "Restore": the trash folder, leaving the other folders alone. */
+  setTrashed(trashed: boolean): void {
+    this.guard(() =>
+      this.wave.writeSupplement((s) => {
+        if (trashed) {
+          s.primitive.addFolder(TRASH_FOLDER);
+        } else {
+          s.primitive.removeFolder(TRASH_FOLDER);
         }
       }),
     );

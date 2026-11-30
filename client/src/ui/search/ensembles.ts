@@ -29,7 +29,7 @@ export const FIRST_LABEL = 100;
 /** Number of colours (`--c-ens-1` .. `--c-ens-6`). */
 export const COLOURS = 6;
 
-export type Box = "inbox" | "archive" | "mute";
+export type Box = "inbox" | "archive" | "mute" | "trash";
 
 export interface Ensemble {
   /** The label id; also the ensemble's identity. */

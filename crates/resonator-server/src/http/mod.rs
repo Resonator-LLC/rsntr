@@ -725,6 +725,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             "/waves/continue",
             axum::routing::post(person_handlers::continue_wave),
         )
+        .route("/waves/delete", axum::routing::post(wave::delete_wave))
         .merge(extra)
         .layer(DefaultBodyLimit::max(state.config.http_max_body_size))
         .layer(axum::middleware::from_fn_with_state(

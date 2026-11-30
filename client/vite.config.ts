@@ -23,6 +23,7 @@ const API_PATHS = [
   "/person",
   "/waves/host-status",
   "/waves/continue",
+  "/waves/delete",
 ];
 
 const proxy: Record<string, object> = {

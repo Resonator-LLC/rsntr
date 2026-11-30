@@ -18,6 +18,7 @@
 
 mod bus;
 mod container;
+pub mod delete;
 mod epoch;
 mod error;
 pub mod fork;

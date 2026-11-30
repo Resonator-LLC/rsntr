@@ -789,6 +789,22 @@ export class WaveHttpApi {
       method: "POST",
     });
   }
+
+  /**
+   * `POST /waves/delete`: deletes a wave for the signed-in user for good.
+   * They leave it and their state of it goes; the wave itself is deleted
+   * once nobody is left on it. A wave they have nothing of (404) counts as
+   * deleted.
+   */
+  async deleteWave(waveId: string): Promise<void> {
+    const response = await this.transport.request("/waves/delete", {
+      method: "POST",
+      json: { wave: waveId },
+    });
+    if (response.status !== 204 && response.status !== 404) {
+      throw failure(response, "data");
+    }
+  }
 }
 
 /**

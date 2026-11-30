@@ -70,6 +70,11 @@ function Shell({ store }: { store: AppStore }) {
             onNewWave={store.newWave}
             refreshToken={store.refreshToken.value}
             onFinished={store.notifier.add}
+            onWaveDeleted={(waveId) => {
+              if (store.route.peek().waveId === waveId) {
+                store.closeWave();
+              }
+            }}
             headSlot={searchSlot}
           />
         </div>

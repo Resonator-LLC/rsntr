@@ -17,7 +17,9 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use resonator_model::id::constants::CONVERSATION_ROOT_WAVELET;
-use resonator_model::id::{IdSerialiser, ModernIdSerialiser, WaveRef, WaveletId, WaveletName};
+use resonator_model::id::{
+    IdSerialiser, ModernIdSerialiser, WaveId, WaveRef, WaveletId, WaveletName,
+};
 use resonator_model::proto::json::{JsonMessage, to_json};
 use resonator_model::proto::profile::ProfileResponse;
 use resonator_model::proto::profile::profile_response::FetchedProfile;
@@ -30,6 +32,7 @@ use super::{AppState, Context, failure, internal_error, json};
 use crate::account::AccountData;
 use crate::rpc::serve_socket;
 use crate::waveserver::WaveletProvider;
+use crate::waveserver::delete::DeleteError;
 
 type Params = Query<HashMap<String, String>>;
 
@@ -238,6 +241,46 @@ pub(super) async fn fetch(
                 })
             }),
         )
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub(super) struct DeleteWaveBody {
+    wave: String,
+}
+
+/// `POST /waves/delete` `{"wave"}`: deletes a wave for the caller for good
+/// ([`crate::waveserver::delete`]): they leave it, their state of it is
+/// deleted, and so is every part of it nobody is left on. 204; 404 if the
+/// caller has nothing of the wave.
+pub(super) async fn delete_wave(
+    State(state): State<AppState>,
+    context: Context,
+    axum::Json(body): axum::Json<DeleteWaveBody>,
+) -> Response {
+    let Some(identity) = context.identity.as_ref().filter(|i| i.can_read()) else {
+        return failure(StatusCode::FORBIDDEN, "Sign in first.");
+    };
+    if !identity.can_write() {
+        return failure(StatusCode::FORBIDDEN, "This sign-in cannot write.");
+    }
+    let Ok(wave_id) = WaveId::deserialise(&body.wave) else {
+        return failure(StatusCode::BAD_REQUEST, "Not a valid wave id.");
+    };
+    match state
+        .server
+        .delete_wave_for(&identity.participant, &wave_id)
+        .await
+    {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(DeleteError::NotFound) => failure(StatusCode::NOT_FOUND, "No such wave."),
+        Err(error) => {
+            tracing::warn!(wave = %wave_id, %error, "cannot delete a wave");
+            failure(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "The wave could not be deleted.",
+            )
+        }
     }
 }
 

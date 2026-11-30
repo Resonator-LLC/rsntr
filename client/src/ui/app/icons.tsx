@@ -89,6 +89,23 @@ export function MuteIcon() {
   );
 }
 
+export function TrashIcon() {
+  return (
+    <Icon>
+      <path d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l1 13h9l1-13M10.5 10v6M13.5 10v6" />
+    </Icon>
+  );
+}
+
+export function RestoreIcon() {
+  return (
+    <Icon>
+      <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" />
+      <path d="M4.5 4.5v4h4" />
+    </Icon>
+  );
+}
+
 /** The mark of the product: three waves. */
 export function SettingsIcon() {
   return (

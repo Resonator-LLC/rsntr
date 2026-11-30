@@ -387,6 +387,75 @@ test("search, archive and back to the inbox", async ({ browser }) => {
   await b.context.close();
 });
 
+test("trash, restore and delete forever", async ({ browser }) => {
+  const b = await session(browser, bob);
+  const page = b.page;
+  // A wave of Bob's own, labelled in an ensemble-free way: just made.
+  await page.locator("[data-action=new-wave]").click();
+  await expect(editing(page)).toBeFocused();
+  await page.keyboard.type("Throwaway notes");
+  await page.locator(".edit-done").click();
+  await expect(editing(page)).toHaveCount(0);
+  await saved(page);
+  const wave = decodeURIComponent(new URL(page.url()).hash.slice(1));
+  const digest = page.locator(`.digest[data-wave-id="${wave}"]`);
+  const box = (name: string) => page.locator(".search-folders").getByRole("button", { name, exact: true });
+  const fromMenu = async (action: string) => {
+    await digest.locator(".digest-more").click();
+    await page.locator(`[role=menu] [data-action="${action}"]`).click();
+  };
+  await box("Inbox").click();
+  await expect(digest).toBeVisible({ timeout: 15_000 });
+
+  // Move to trash; Undo; again.
+  await fromMenu("trash");
+  await expect(digest).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator(".toast")).toContainText("Moved to the trash");
+  await page.locator('.toast [data-action="undo"]').click();
+  await expect(digest).toBeVisible({ timeout: 15_000 });
+  await fromMenu("trash");
+  await expect(digest).toHaveCount(0, { timeout: 15_000 });
+  await box("Archive").click();
+  await expect(digest).toHaveCount(0);
+
+  // In the trash: Restore puts it back where it was.
+  await box("Trash").click();
+  await expect(digest).toBeVisible({ timeout: 15_000 });
+  await fromMenu("restore");
+  await expect(digest).toHaveCount(0, { timeout: 15_000 });
+  await box("Inbox").click();
+  await expect(digest).toBeVisible({ timeout: 15_000 });
+
+  // From the wave's own toolbar to the trash, then delete forever.
+  await digest.locator(".digest-link").click();
+  await expect(page.locator(".wave-title")).toHaveText("Throwaway notes");
+  await page.locator('.wave-tool[data-action="trash"]').click();
+  await expect(digest).toHaveCount(0, { timeout: 15_000 });
+  await box("Trash").click();
+  await expect(digest).toBeVisible({ timeout: 15_000 });
+  await fromMenu("delete");
+  // Cancel keeps it.
+  await page.locator("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(digest).toBeVisible();
+  await fromMenu("delete");
+  await page.locator('dialog [data-action="confirm"]').click();
+  await expect(digest).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator(".toast")).toContainText("Deleted forever");
+  await expect(page.locator(".search-empty")).toHaveText("The trash is empty.");
+  // The open wave closed with it.
+  await expect(page.locator(".wave-title")).toHaveCount(0);
+  for (const name of ["Inbox", "Archive", "Muted"]) {
+    await box(name).click();
+    await expect(page.locator(".search-range")).not.toHaveText(/Searching/, { timeout: 15_000 });
+    await expect(digest).toHaveCount(0);
+  }
+  // Nothing of it can be opened again.
+  await page.goto(`${servers.baseUrl}/#${wave}`);
+  await expect(page.locator(".wave-title")).toHaveCount(0);
+  expect(b.problems).toEqual([]);
+  await b.context.close();
+});
+
 // A 1x1 PNG is too small to be interesting; this is 8x8, red.
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC",

@@ -804,6 +804,32 @@ impl LocalWaveletContainer {
         })
     }
 
+    /// Deletes the wavelet from storage with everything kept of it
+    /// ([`DeltaStore::purge`]) once all it applied is stored, under the
+    /// write lock so that nothing new comes in. The container retires:
+    /// whoever still holds it gets errors, and the wave server drops it.
+    pub(crate) async fn purge(&self, store: &DeltaStore) -> Result<(), SubmitError> {
+        let state = self.state.write().await;
+        self.check_state_ok()?;
+        let current = state.current_version().version();
+        let mut commit = self.shared.commit.subscribe();
+        let failed = commit
+            .wait_for(|state| state.failed || state.version.version() >= current)
+            .await
+            .map_err(|_| WaveletStateError::Corrupted)?
+            .failed;
+        if failed {
+            return Err(WaveletStateError::Corrupted.into());
+        }
+        self.shared.pending.fetch_add(1, Ordering::SeqCst);
+        let purged = store.purge(&self.shared.name).await;
+        self.shared.pending.fetch_sub(1, Ordering::SeqCst);
+        // Either way memory no longer matches storage.
+        self.shared.retired.store(true, Ordering::SeqCst);
+        drop(state);
+        purged.map_err(|error| self.storage_error(error).into())
+    }
+
     /// Applies orphaned deltas resubmitted after a rewind elsewhere: a
     /// chain of applied deltas from `fork`, a version of this history, as
     /// some former host applied them. Each is rebased onto the history

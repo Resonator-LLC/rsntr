@@ -59,6 +59,7 @@ const API_PREFIXES = [
   "/person",
   "/waves/host-status",
   "/waves/continue",
+  "/waves/delete",
 ];
 
 const MIME: Record<string, string> = {

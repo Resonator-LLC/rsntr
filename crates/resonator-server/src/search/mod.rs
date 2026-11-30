@@ -186,6 +186,8 @@ enum Event {
     Flush(oneshot::Sender<()>),
     /// Writing ended, or someone was added: notices to make.
     Finished(Vec<Candidate>),
+    /// A wavelet was purged from storage: its rows go.
+    Purged(WaveletName),
 }
 
 /// The queue to the indexer. Numbering and sending happen under one lock
@@ -338,6 +340,14 @@ impl WaveBusSubscriber for BusAdapter {
                 name: wavelet_name.clone(),
                 seq,
             });
+        }
+    }
+
+    fn wavelet_purged(&self, wavelet_name: &WaveletName) {
+        if let Some(inner) = self.0.upgrade() {
+            let _ = lock(&inner.feed)
+                .sender
+                .send(Event::Purged(wavelet_name.clone()));
         }
     }
 }
@@ -727,6 +737,7 @@ async fn run_indexer(inner: Weak<Inner>, mut receiver: mpsc::UnboundedReceiver<E
         let mut max_seq = 0;
         let mut flushes = Vec::new();
         let mut finished = Vec::new();
+        let mut purged = Vec::new();
         let mut text_due = false;
         tokio::select! {
             event = receiver.recv() => {
@@ -744,6 +755,10 @@ async fn run_indexer(inner: Weak<Inner>, mut receiver: mpsc::UnboundedReceiver<E
                             break;
                         }
                         Event::Finished(candidates) => finished.extend(candidates),
+                        Event::Purged(name) => {
+                            purged.push(name);
+                            break;
+                        }
                     }
                     if names.len() >= INDEX_BATCH {
                         break;
@@ -766,6 +781,17 @@ async fn run_indexer(inner: Weak<Inner>, mut receiver: mpsc::UnboundedReceiver<E
             let conversational = inner.index_wavelets(names, false).await;
             if inner.fts.load(Ordering::Relaxed) != FTS_OFF {
                 dirty.extend(conversational);
+            }
+        }
+        if !purged.is_empty() {
+            for name in &purged {
+                dirty.remove(name);
+            }
+            match inner.store.remove_wavelets(purged, inner.full_text()).await {
+                Ok(affected) => inner.bump_generations(&affected),
+                Err(error) => {
+                    tracing::error!(%error, "removing purged wavelets from the search index failed")
+                }
             }
         }
         if max_seq > 0 {
@@ -1115,6 +1141,7 @@ impl SearchService {
                         "inbox" => Some(Folder::Inbox),
                         "archive" => Some(Folder::Archive),
                         "mute" | "muted" => Some(Folder::Mute),
+                        "trash" => Some(Folder::Trash),
                         _ => None,
                     })
                     .collect()

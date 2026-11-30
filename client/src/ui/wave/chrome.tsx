@@ -14,7 +14,7 @@ import { Avatar } from "../profiles/Avatar";
 import { baseFileName } from "./attachments";
 import { type WaveUi, WaveUiContext } from "./context";
 import { AppLog } from "../waveapps/AppLog";
-import { Dialog } from "./Dialog";
+import { ConfirmDialog, Dialog } from "./Dialog";
 import {
   ArchiveIcon,
   AttachIcon,
@@ -34,7 +34,7 @@ import {
   UnreadIcon,
   UpIcon,
 } from "./icons";
-import { MuteIcon } from "../app/icons";
+import { MuteIcon, RestoreIcon, TrashIcon } from "../app/icons";
 import { parseParticipantInput } from "./participants";
 import { Popup } from "./Popup";
 import { ROOT_THREAD } from "./traversal";
@@ -506,6 +506,7 @@ function ViewToolbar() {
   const store = ui.store;
   const archived = store.archived.value;
   const followed = store.followed.value;
+  const trashed = store.trashed.value;
   const unread = store.threads.get(ROOT_THREAD)?.unread.value ?? 0;
   return (
     <div class="wave-toolbar" role="toolbar" aria-label="Wave">
@@ -557,6 +558,16 @@ function ViewToolbar() {
       >
         <MuteIcon />
         <span class="wave-tool-label wave-tool-label-wide">{followed ? "Mute" : "Unmute"}</span>
+      </button>
+      <button
+        type="button"
+        class="btn btn-ghost wave-tool"
+        data-action={trashed ? "restore" : "trash"}
+        title={trashed ? "Restore: take this wave out of the trash" : "Move this wave to the trash"}
+        onClick={() => store.setTrashed(!trashed)}
+      >
+        {trashed ? <RestoreIcon /> : <TrashIcon />}
+        <span class="wave-tool-label wave-tool-label-wide">{trashed ? "Restore" : "Trash"}</span>
       </button>
     </div>
   );
@@ -713,40 +724,6 @@ export function BlipMenu() {
 }
 
 // ---- dialogs ----
-
-function ConfirmDialog(props: {
-  title: string;
-  message: string;
-  confirm: string;
-  danger?: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <Dialog title={props.title} onClose={props.onClose}>
-      <div class="dialog-body">
-        <p>{props.message}</p>
-      </div>
-      <div class="dialog-actions">
-        <button type="button" class="btn" onClick={props.onClose}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          class={`btn ${props.danger === true ? "btn-danger" : "btn-primary"}`}
-          data-action="confirm"
-          autofocus
-          onClick={() => {
-            props.onClose();
-            props.onConfirm();
-          }}
-        >
-          {props.confirm}
-        </button>
-      </div>
-    </Dialog>
-  );
-}
 
 function LinkDialog({ blipId, onClose }: { blipId: string; onClose: () => void }) {
   const ui = useUi();

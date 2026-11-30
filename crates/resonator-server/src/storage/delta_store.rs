@@ -437,6 +437,51 @@ impl DeltaStore {
             .await
     }
 
+    /// Deletes a wavelet for good: its row with the deltas and snapshots,
+    /// its host epochs and orphaned deltas, what the federation outbox
+    /// still had to send of it, the agent triggers and the attachments
+    /// (rows; their files are swept as files without a row). Nothing is
+    /// left of it. A wavelet that is not stored is not an error.
+    pub async fn purge(&self, wavelet_name: &WaveletName) -> Result<(), StorageError> {
+        let name = wavelet_name.clone();
+        let uri = resonator_model::id::IdUriCodec::wavelet_name_to_uri(&name);
+        let wave_ref = crate::attachment::wavelet_name_to_wave_ref(&name);
+        let agent_ref = {
+            use resonator_model::id::{DualIdSerialiser, IdSerialiser};
+            let serialiser = DualIdSerialiser::MODERN;
+            match (
+                serialiser.serialise_wave_id(&name.wave_id),
+                serialiser.serialise_wavelet_id(&name.wavelet_id),
+            ) {
+                (Ok(wave), Ok(wavelet)) => Some(format!("{wave}/~/{wavelet}")),
+                _ => None,
+            }
+        };
+        self.db
+            .write(move |conn| {
+                if let Some(id) = wavelet_row_id(conn, &name)? {
+                    // Deltas and snapshots go with it (ON DELETE CASCADE).
+                    conn.prepare_cached("DELETE FROM wavelets WHERE id = ?1")?
+                        .execute([id])?;
+                }
+                for sql in [
+                    "DELETE FROM wavelet_epochs WHERE wavelet = ?1",
+                    "DELETE FROM orphan_deltas WHERE wavelet = ?1",
+                    "DELETE FROM federation_outbox WHERE wavelet = ?1",
+                ] {
+                    conn.prepare_cached(sql)?.execute([&uri])?;
+                }
+                conn.prepare_cached("DELETE FROM attachments WHERE wave_ref = ?1")?
+                    .execute([&wave_ref])?;
+                if let Some(agent_ref) = &agent_ref {
+                    conn.prepare_cached("DELETE FROM agent_triggers WHERE wave_ref = ?1")?
+                        .execute([agent_ref])?;
+                }
+                Ok(())
+            })
+            .await
+    }
+
     /// The ids of the non-empty wavelets of a wave.
     pub async fn lookup(&self, wave_id: &WaveId) -> Result<BTreeSet<WaveletId>, StorageError> {
         let wave_id = wave_id.clone();

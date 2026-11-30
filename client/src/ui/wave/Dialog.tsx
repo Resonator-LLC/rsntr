@@ -50,3 +50,38 @@ export function Dialog({ title, onClose, children, class: extra }: DialogProps) 
     </dialog>
   );
 }
+
+/** Asks to confirm an action; `danger` marks one that cannot be undone. */
+export function ConfirmDialog(props: {
+  title: string;
+  message: string;
+  confirm: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog title={props.title} onClose={props.onClose}>
+      <div class="dialog-body">
+        <p>{props.message}</p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" onClick={props.onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          class={`btn ${props.danger === true ? "btn-danger" : "btn-primary"}`}
+          data-action="confirm"
+          autofocus
+          onClick={() => {
+            props.onClose();
+            props.onConfirm();
+          }}
+        >
+          {props.confirm}
+        </button>
+      </div>
+    </Dialog>
+  );
+}

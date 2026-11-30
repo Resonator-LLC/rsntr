@@ -19,7 +19,7 @@ A query is a list of tokens and words. Everything in one group must hold.
 | --- | --- |
 | `word`, `"two words"`, `pre*` | Text in the wave (title or blips) |
 | `title:word` | Text in the title |
-| `in:inbox`, `in:archive`, `in:mute` | The wave's place for you |
+| `in:inbox`, `in:archive`, `in:mute`, `in:trash` | The wave's place for you |
 | `with:alice@example.com` | `alice` is on the wave (`with:alice` for your domain) |
 | `creator:alice@example.com` | `alice` started the wave |
 | `id:example.com/w+abc` | That wave |
@@ -50,7 +50,7 @@ no row from a wavelet you are not on. The tables:
 
 | Table | Columns |
 | --- | --- |
-| `waves` | `wave_id` (`domain/id`), `title`, `creator`, `created`, `last_modified` (ms since the epoch), `box` (`inbox`, `archive`, `mute`) |
+| `waves` | `wave_id` (`domain/id`), `title`, `creator`, `created`, `last_modified` (ms since the epoch), `box` (`inbox`, `archive`, `mute`, `trash`) |
 | `participants` | `wave_id`, `address` |
 | `labels` | `wave_id`, `label` (your labels) |
 | `texts` | `wave_id`, `title`, `content` (FTS5: `texts MATCH 'relay'`) |

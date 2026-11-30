@@ -26,8 +26,8 @@ use serde_json::Value;
 use common::{DOMAIN, add_participant, delta, no_op, participant, remove_participant};
 use net::TestServer;
 use waves::{
-    add_label, append_blip, archive, create_private_wavelet, create_wave, follow, mark_read, mute,
-    root_name, wave_id,
+    add_label, append_blip, archive, create_private_wavelet, create_wave, edit_supplement_state,
+    follow, mark_read, mute, root_name, wave_id,
 };
 
 fn user(name: &str) -> ParticipantId {
@@ -332,6 +332,77 @@ async fn archive_mute_and_inbox_follow_the_supplement() {
     let (inbox, _, muted) = folders(&bob_cookie).await;
     assert_eq!(inbox, ["w+two", "w+one"]);
     assert_eq!(muted, none);
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn trash_takes_a_wave_out_of_every_other_box_and_back() {
+    use resonator_model::supplement::{PrimitiveSupplement, TRASH_FOLDER};
+    let server = TestServer::start().await;
+    let (alice_cookie, bob_cookie) = (server.user("alice").await, server.user("bob").await);
+    let (alice, bob) = (user("alice"), user("bob"));
+    let waves = server.app().server();
+    let one = create_wave(waves, &alice, "w+one", &[&bob], "First wave").await;
+    tick().await;
+    let two = create_wave(waves, &alice, "w+two", &[&bob], "Second wave").await;
+    tick().await;
+    let three = create_wave(waves, &alice, "w+three", &[&bob], "Third wave").await;
+
+    let boxes = |cookie: &str| {
+        let (server, cookie) = (&server, cookie.to_owned());
+        async move {
+            let mut found = Vec::new();
+            for folder in ["inbox", "archive", "mute", "trash"] {
+                found.push(found_for(server, &cookie, &format!("in:{folder}")).await);
+            }
+            found
+        }
+    };
+    let none: Vec<String> = vec![];
+
+    // One archived, two muted, three labelled: then all three in the trash.
+    archive(waves, &bob, &one).await;
+    mute(waves, &bob, &two).await;
+    add_label(waves, &bob, &three, 100).await;
+    for wave in [&one, &two, &three] {
+        add_label(waves, &bob, wave, TRASH_FOLDER).await;
+    }
+    assert_eq!(
+        boxes(&bob_cookie).await,
+        [
+            none.clone(),
+            none.clone(),
+            none.clone(),
+            vec!["w+three".to_owned(), "w+two".into(), "w+one".into()]
+        ]
+    );
+    assert_eq!(found_for(&server, &bob_cookie, "-in:trash").await, none);
+    // The trash is Bob's own; the label stays.
+    assert_eq!(
+        found_for(&server, &alice_cookie, "in:trash").await,
+        none.clone()
+    );
+    assert_eq!(
+        found_for(&server, &bob_cookie, "label:100").await,
+        ["w+three"]
+    );
+
+    // Out of the trash, each wave is back where it was.
+    for wave in [&one, &two, &three] {
+        edit_supplement_state(waves, &bob, wave, |state| {
+            state.remove_folder(TRASH_FOLDER).expect("remove folder");
+        })
+        .await;
+    }
+    assert_eq!(
+        boxes(&bob_cookie).await,
+        [
+            vec!["w+three".to_owned()],
+            vec!["w+one".to_owned()],
+            vec!["w+two".to_owned()],
+            none.clone()
+        ]
+    );
     server.shutdown().await;
 }
 

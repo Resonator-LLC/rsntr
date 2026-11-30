@@ -44,6 +44,11 @@ pub trait WaveBusSubscriber: Send + Sync + 'static {
         _rewound: &[Arc<WaveletDeltaRecord>],
     ) {
     }
+
+    /// The wavelet was deleted from storage with all its history (see
+    /// [`super::WaveServer::delete_wave_for`]). Called without the
+    /// wavelet's lock.
+    fn wavelet_purged(&self, _wavelet_name: &WaveletName) {}
 }
 
 /// A wave bus message for channel subscribers.
@@ -230,6 +235,12 @@ impl WaveBus {
     ) {
         self.each("reset", |subscriber| {
             subscriber.wavelet_reset(wavelet_name, version, rewound)
+        });
+    }
+
+    pub(crate) fn publish_purged(&self, wavelet_name: &WaveletName) {
+        self.each("purge", |subscriber| {
+            subscriber.wavelet_purged(wavelet_name)
         });
     }
 

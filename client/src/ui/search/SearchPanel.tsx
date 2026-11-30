@@ -19,8 +19,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 
 import type { OpenWave, WaveClient } from "../../client";
 import type { Digest } from "../../wire/search";
-import { ArchiveIcon, InboxIcon, MuteIcon, PlusIcon, SearchIcon } from "../app/icons";
+import { TRASH_FOLDER } from "../../model/supplement";
+import { ArchiveIcon, InboxIcon, MuteIcon, PlusIcon, RestoreIcon, SearchIcon, TrashIcon } from "../app/icons";
 import { type FinishedNotice, parseNotices } from "../app/notifier";
+import { ConfirmDialog } from "../wave/Dialog";
 import { CheckAllIcon, CloseIcon, EditIcon } from "../wave/icons";
 import type { SearchPanelProps } from "../contracts";
 import { Avatar } from "../profiles/Avatar";
@@ -44,6 +46,7 @@ const FOLDERS: readonly (readonly [string, string, Box])[] = [
   ["Inbox", "in:inbox", "inbox"],
   ["Archive", "in:archive", "archive"],
   ["Muted", "in:mute", "mute"],
+  ["Trash", "in:trash", "trash"],
 ];
 
 /** The type of an ensemble pill being dragged onto a wave in the list. */
@@ -297,7 +300,7 @@ function DigestItem({
   );
 }
 
-type WaveAction = "archive" | "inbox" | "mute" | "read";
+type WaveAction = "archive" | "inbox" | "mute" | "read" | "trash" | "restore" | "delete";
 
 /** How far a row is swiped left to archive it. */
 const SWIPE_PX = 96;
@@ -309,6 +312,9 @@ const DONE_TEXT: Record<WaveAction, string> = {
   inbox: "Moved to the inbox",
   mute: "Muted",
   read: "Marked as read",
+  trash: "Moved to the trash",
+  restore: "Restored",
+  delete: "Deleted forever",
 };
 
 export function SearchPanel({
@@ -320,6 +326,7 @@ export function SearchPanel({
   refreshToken,
   onFinished,
   headSlot,
+  onWaveDeleted,
 }: SearchPanelProps) {
   // The latest handler, without restarting the long poll when it changes.
   const onFinishedRef = useRef(onFinished);
@@ -337,6 +344,7 @@ export function SearchPanel({
   const [editing, setEditing] = useState<Ensemble | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ waveId: string; anchor: HTMLElement } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo: (() => void) | null } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -467,13 +475,30 @@ export function SearchPanel({
   const act = async (waveId: string, action: WaveAction, undoable = true): Promise<void> => {
     setBusy(waveId);
     try {
+      if (action === "delete") {
+        // Closed first, so that nothing of it is written back.
+        for (const open of client.openWaves()) {
+          if (open.waveId.serialise() === waveId) {
+            open.close();
+          }
+        }
+        onWaveDeleted?.(waveId);
+        await client.api.deleteWave(waveId);
+        showToast(DONE_TEXT[action], null);
+        return;
+      }
       await withWave(client, waveId, (wave) => {
         if (action === "read") {
           wave.markRead();
           return;
         }
         wave.writeSupplement((s) => {
-          if (action === "archive") {
+          if (action === "trash") {
+            // Not moveToFolder: that would take the wave out of its ensembles.
+            s.primitive.addFolder(TRASH_FOLDER);
+          } else if (action === "restore") {
+            s.primitive.removeFolder(TRASH_FOLDER);
+          } else if (action === "archive") {
             s.archive();
           } else if (action === "inbox") {
             s.follow();
@@ -483,12 +508,19 @@ export function SearchPanel({
           }
         });
       });
-      const undo = undoable && (action === "archive" || action === "mute") && folder === "in:inbox"
-        ? () => {
-            setToast(null);
-            void act(waveId, "inbox", false);
-          }
-        : null;
+      const undo = !undoable
+        ? null
+        : action === "trash"
+          ? () => {
+              setToast(null);
+              void act(waveId, "restore", false);
+            }
+          : (action === "archive" || action === "mute") && folder === "in:inbox"
+            ? () => {
+                setToast(null);
+                void act(waveId, "inbox", false);
+              }
+            : null;
       showToast(DONE_TEXT[action], undo);
     } catch (error) {
       console.error("search: the action failed", error);
@@ -728,7 +760,11 @@ export function SearchPanel({
       </ul>
       {status === "ready" && digests.length === 0 ? (
         <p class="search-empty">
-          {folder === "in:inbox" ? "Your inbox is empty. Start a new wave!" : "No waves match this search."}
+          {folder === "in:inbox"
+            ? "Your inbox is empty. Start a new wave!"
+            : folder === "in:trash"
+              ? "The trash is empty."
+              : "No waves match this search."}
         </p>
       ) : null}
       {menu !== null ? <DigestMenu
@@ -749,11 +785,30 @@ export function SearchPanel({
           const waveId = menu.waveId;
           setMenu(null);
           menu.anchor.focus();
-          if (busy === null) {
+          if (action === "delete") {
+            setConfirmDelete(waveId);
+          } else if (busy === null) {
             void act(waveId, action);
           }
         }}
       /> : null}
+      {confirmDelete !== null ? (
+        <ConfirmDialog
+          title="Delete forever"
+          message={
+            "Delete this wave for good? You leave it and nothing of it is kept for you. " +
+            "Others on it keep their wave; once nobody is left, it is deleted from the server."
+          }
+          confirm="Delete forever"
+          danger
+          onConfirm={() => {
+            if (busy === null) {
+              void act(confirmDelete, "delete");
+            }
+          }}
+          onClose={() => setConfirmDelete(null)}
+        />
+      ) : null}
       <div class="search-toast-region" role="status">
         {toast !== null ? (
           <div class="toast">
@@ -791,6 +846,20 @@ function DigestMenu({
   if (digest === null) {
     return null;
   }
+  if (folder === "in:trash") {
+    return (
+      <Popup anchor={anchor} onClose={onClose} role="menu" label="Wave actions">
+        <button type="button" class="menu-item" role="menuitem" data-action="restore" onClick={() => onAction("restore")}>
+          <RestoreIcon />
+          Restore
+        </button>
+        <button type="button" class="menu-item menu-item-danger" role="menuitem" data-action="delete" onClick={() => onAction("delete")}>
+          <TrashIcon />
+          Delete forever
+        </button>
+      </Popup>
+    );
+  }
   return (
     <Popup anchor={anchor} onClose={onClose} role="menu" label="Wave actions">
       {folder === "in:inbox" ? (
@@ -816,6 +885,10 @@ function DigestMenu({
           Mark as read
         </button>
       ) : null}
+      <button type="button" class="menu-item" role="menuitem" data-action="trash" onClick={() => onAction("trash")}>
+        <TrashIcon />
+        Move to trash
+      </button>
       {ensembles.map((ensemble) => {
         const on = (digest.labels ?? []).includes(ensemble.id);
         return (

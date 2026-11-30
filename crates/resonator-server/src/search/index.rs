@@ -30,7 +30,9 @@ use resonator_model::id::util::{
     is_blip_id, is_conversation_root_wavelet_id, is_conversational_id, is_user_data_wavelet,
 };
 use resonator_model::id::{ParticipantId, WaveId, WaveletId, WaveletName};
-use resonator_model::supplement::{NO_VERSION, ReadablePrimitiveSupplement, UserDataSupplement};
+use resonator_model::supplement::{
+    NO_VERSION, ReadablePrimitiveSupplement, TRASH_FOLDER, UserDataSupplement,
+};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
@@ -419,6 +421,7 @@ pub(crate) enum Folder {
     Inbox,
     Archive,
     Mute,
+    Trash,
 }
 
 /// SQL: the wavelet with id `{wavelet}` is visible to the user bound as
@@ -446,10 +449,11 @@ fn own_udw_sql(domain: usize, id: usize) -> String {
     )
 }
 
-/// SQL: where the wave of row `w` is for the user bound as `?1`: muted
-/// (2) if they unfollowed it; else archived (1) if there are conversations
-/// and each was archived at its current version or later; else in the
-/// inbox (0), as is every wave they have no user-data wavelet of.
+/// SQL: where the wave of row `w` is for the user bound as `?1`: in the
+/// trash (3) if they put it in the [`TRASH_FOLDER`]; else muted (2) if
+/// they unfollowed it; else archived (1) if there are conversations and
+/// each was archived at its current version or later; else in the inbox
+/// (0), as is every wave they have no user-data wavelet of.
 pub(crate) fn box_state_sql(udw_domain: usize, udw_id: usize) -> String {
     let udw = own_udw_sql(udw_domain, udw_id);
     // The conversations the user is on.
@@ -458,7 +462,9 @@ pub(crate) fn box_state_sql(udw_domain: usize, udw_id: usize) -> String {
          AND c.has_conversation = 1 AND EXISTS (SELECT 1 FROM search_participants p \
          WHERE p.participant = ?1 AND p.wavelet = c.id)";
     format!(
-        "COALESCE((SELECT CASE WHEN u.followed = 0 THEN 2 \
+        "COALESCE((SELECT CASE WHEN EXISTS (SELECT 1 FROM search_labels l \
+         WHERE l.udw = u.id AND l.label = {TRASH_FOLDER}) THEN 3 \
+         WHEN u.followed = 0 THEN 2 \
          WHEN EXISTS (SELECT 1 {conversations}) AND NOT EXISTS (SELECT 1 \
          {conversations} AND NOT EXISTS (SELECT 1 FROM search_archive a \
          WHERE a.udw = u.id AND a.wavelet_domain = c.wavelet_domain \
@@ -472,6 +478,7 @@ fn folder_code(folder: Folder) -> i64 {
         Folder::Inbox => 0,
         Folder::Archive => 1,
         Folder::Mute => 2,
+        Folder::Trash => 3,
     }
 }
 
@@ -538,6 +545,50 @@ impl IndexStore {
                     write_entry(conn, entry, fts, &mut outcome)?;
                 }
                 Ok(outcome)
+            })
+            .await
+    }
+
+    /// Removes the rows of wavelets that were purged from storage.
+    /// Returns the addresses of their participants, whose results change.
+    pub(crate) async fn remove_wavelets(
+        &self,
+        names: Vec<WaveletName>,
+        fts: bool,
+    ) -> Result<BTreeSet<String>, StorageError> {
+        if names.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        self.db
+            .write(move |conn| {
+                let mut affected = BTreeSet::new();
+                for name in &names {
+                    let id: Option<i64> = conn
+                        .prepare_cached(
+                            "SELECT id FROM search_wavelets WHERE wave_domain = ?1 \
+                             AND wave_id = ?2 AND wavelet_domain = ?3 AND wavelet_id = ?4",
+                        )?
+                        .query_row(name_params(name), |row| row.get(0))
+                        .optional()?;
+                    let Some(id) = id else {
+                        continue;
+                    };
+                    let participants = conn
+                        .prepare_cached(
+                            "SELECT participant FROM search_participants WHERE wavelet = ?1",
+                        )?
+                        .query_map([id], |row| row.get::<_, String>(0))?
+                        .collect::<Result<Vec<_>, _>>()?;
+                    affected.extend(participants);
+                    if fts {
+                        conn.prepare_cached("DELETE FROM search_text WHERE rowid = ?1")?
+                            .execute([id])?;
+                    }
+                    // Participants, archive state and labels go with it.
+                    conn.prepare_cached("DELETE FROM search_wavelets WHERE id = ?1")?
+                        .execute([id])?;
+                }
+                Ok(affected)
             })
             .await
     }

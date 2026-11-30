@@ -1117,6 +1117,7 @@ struct TestSink {
     gate: Option<Arc<Semaphore>>,
     reply: Mutex<Vec<OperationRequest>>,
     fail: bool,
+    purged: Mutex<Vec<WaveletName>>,
 }
 
 impl TestSink {
@@ -1126,6 +1127,7 @@ impl TestSink {
             gate,
             reply: Mutex::new(Vec::new()),
             fail: false,
+            purged: Mutex::new(Vec::new()),
         })
     }
 
@@ -1145,6 +1147,10 @@ impl EventSink for TestSink {
             return Err(SinkError("connection refused".to_owned()));
         }
         Ok(std::mem::take(&mut *self.reply.lock().unwrap()))
+    }
+
+    fn wavelet_purged(&self, wavelet_name: &WaveletName) {
+        self.purged.lock().unwrap().push(wavelet_name.clone());
     }
 }
 
@@ -1215,6 +1221,55 @@ async fn a_slow_robot_gets_merged_bundles_and_does_not_hold_up_the_server() {
 }
 
 #[tokio::test]
+async fn a_deleted_wave_is_forgotten_and_registered_robots_are_told() {
+    let setup = setup(DispatcherOptions::default());
+    let gate = Arc::new(Semaphore::new(0));
+    let sink = TestSink::new(Some(gate.clone()));
+    setup.dispatcher.register(endpoint(
+        sink.clone(),
+        &[
+            EventType::WaveletSelfAdded,
+            EventType::WaveletSelfRemoved,
+            EventType::WaveletBlipCreated,
+        ],
+    ));
+    // The robot is stuck in its delivery of one wave while another's
+    // updates queue up for it: a reply, then being removed.
+    let busy = new_wave(&setup.executor, &alice(), &[ROBOT]).await;
+    wait_for_deliveries(&sink, 1).await;
+    let gone = new_wave(&setup.executor, &alice(), &[ROBOT]).await;
+    run(
+        &setup.executor,
+        &alice(),
+        vec![gone.append(
+            "
+hello",
+        )],
+    )
+    .await;
+    run(&setup.executor, &alice(), vec![gone.remove(ROBOT)]).await;
+    // Alice deletes it, the last one on it: it goes from the server.
+    let outcome = setup
+        .fixture
+        .server
+        .delete_wave_for(&alice(), &gone.name.wave_id)
+        .await
+        .unwrap();
+    assert!(outcome.purged.contains(&gone.name));
+    // The registered robot is told; what was queued of the wave is not
+    // delivered.
+    gate.add_permits(10);
+    setup.dispatcher.idle().await;
+    assert_eq!(vec![gone.name.clone()], *sink.purged.lock().unwrap());
+    let delivered: Vec<_> = sink
+        .deliveries()
+        .iter()
+        .map(|delivery| delivery.wavelet_name.clone())
+        .collect();
+    assert_eq!(vec![busy.name.clone()], delivered);
+}
+
+#[tokio::test]
 async fn a_full_queue_drops_the_oldest_updates() {
     let setup = setup(DispatcherOptions {
         max_pending_deltas: 2,
@@ -1266,6 +1321,7 @@ async fn failed_and_late_deliveries_are_given_up() {
         gate: None,
         reply: Mutex::new(Vec::new()),
         fail: true,
+        purged: Mutex::new(Vec::new()),
     });
     setup
         .dispatcher

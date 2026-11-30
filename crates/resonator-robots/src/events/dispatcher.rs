@@ -61,6 +61,10 @@ pub struct EventDelivery {
 #[async_trait]
 pub trait EventSink: Send + Sync {
     async fn deliver(&self, delivery: EventDelivery) -> Result<Vec<OperationRequest>, SinkError>;
+
+    /// A wavelet was deleted from the server for good: whatever the robot
+    /// keeps of it in memory can go.
+    fn wavelet_purged(&self, _wavelet_name: &WaveletName) {}
 }
 
 /// A robot the dispatcher can deliver to.
@@ -280,6 +284,12 @@ impl HopTracker {
 
     /// The hop count of a delta: what was recorded for it, else that of a
     /// reaction its author is executing right now, else zero.
+    /// Forgets a deleted wavelet's deltas.
+    fn forget(&mut self, wavelet_name: &WaveletName) {
+        self.recorded.retain(|(name, _), _| name != wavelet_name);
+        self.order.retain(|(name, _)| name != wavelet_name);
+    }
+
     fn hop_of(&self, wavelet_name: &WaveletName, delta: &WaveletDeltaRecord) -> u32 {
         let key = (wavelet_name.clone(), delta.resulting_version().version());
         if let Some(&hop) = self.recorded.get(&key) {
@@ -512,6 +522,31 @@ impl Inner {
                 continue;
             }
             self.enqueue(robot_name, &wavelet_name, &deltas);
+        }
+    }
+
+    /// Forgets a wavelet deleted from the server: its deltas still queued
+    /// for robots, the loop guard's notes of it, and what the registered
+    /// robots (the agents in the server) keep of it.
+    fn forget_wavelet(&self, wavelet_name: &WaveletName) {
+        for queue in self.lock_queues().values_mut() {
+            queue
+                .pending
+                .retain(|pending| &pending.wavelet_name != wavelet_name);
+        }
+        self.hops
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .forget(wavelet_name);
+        let sinks: Vec<_> = self
+            .registered
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .map(|endpoint| Arc::clone(&endpoint.sink))
+            .collect();
+        for sink in sinks {
+            sink.wavelet_purged(wavelet_name);
         }
     }
 
@@ -762,27 +797,40 @@ struct BusSubscriber {
     updates: mpsc::UnboundedSender<Update>,
 }
 
-type Update = (
-    WaveletName,
-    Vec<Arc<WaveletDeltaRecord>>,
-    Vec<ParticipantId>,
-);
+/// What the bus hands the dispatcher's task, in the bus's order.
+enum Update {
+    Deltas(
+        WaveletName,
+        Vec<Arc<WaveletDeltaRecord>>,
+        Vec<ParticipantId>,
+    ),
+    Purged(WaveletName),
+}
 
-impl WaveBusSubscriber for BusSubscriber {
-    fn wavelet_update(&self, wavelet: &WaveletData, deltas: &[Arc<WaveletDeltaRecord>]) {
+impl BusSubscriber {
+    fn send(&self, update: Update) {
         self.inner.work_started();
-        let update = (
-            wavelet.wavelet_name(),
-            deltas.to_vec(),
-            wavelet.participants().to_vec(),
-        );
         if self.updates.send(update).is_err() {
             self.inner.work_done();
         }
     }
+}
+
+impl WaveBusSubscriber for BusSubscriber {
+    fn wavelet_update(&self, wavelet: &WaveletData, deltas: &[Arc<WaveletDeltaRecord>]) {
+        self.send(Update::Deltas(
+            wavelet.wavelet_name(),
+            deltas.to_vec(),
+            wavelet.participants().to_vec(),
+        ));
+    }
 
     fn wavelet_committed(&self, _: &WaveletName, _: &HashedVersion) {
         // Robots are told of updates, not of commits.
+    }
+
+    fn wavelet_purged(&self, wavelet_name: &WaveletName) {
+        self.send(Update::Purged(wavelet_name.clone()));
     }
 }
 
@@ -912,10 +960,15 @@ impl RobotDispatcher {
         }));
         let inner = Arc::clone(&self.inner);
         let task = tokio::spawn(async move {
-            while let Some((wavelet_name, deltas, participants)) = receiver.recv().await {
-                inner
-                    .handle_update(wavelet_name, deltas, participants)
-                    .await;
+            while let Some(update) = receiver.recv().await {
+                match update {
+                    Update::Deltas(wavelet_name, deltas, participants) => {
+                        inner
+                            .handle_update(wavelet_name, deltas, participants)
+                            .await;
+                    }
+                    Update::Purged(wavelet_name) => inner.forget_wavelet(&wavelet_name),
+                }
                 inner.work_done();
             }
         });

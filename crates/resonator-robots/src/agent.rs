@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use resonator_model::id::ParticipantId;
+use resonator_model::id::{ParticipantId, WaveletName};
 use resonator_server::account::{
     AccountData, Capability, ProtocolVersion, RobotAccountData, RobotCapabilities,
 };
@@ -48,6 +48,10 @@ pub trait RobotAgent: Send + Sync + 'static {
     /// An agent that needs time should return quickly and act later
     /// through `delivery.reactor`.
     async fn on_events(&self, delivery: EventDelivery) -> Vec<OperationRequest>;
+
+    /// A wavelet was deleted from the server for good: whatever the agent
+    /// keeps of it in memory can go.
+    fn wavelet_purged(&self, _wavelet_name: &WaveletName) {}
 }
 
 /// Failure to register an agent.
@@ -69,6 +73,10 @@ struct AgentSink {
 impl EventSink for AgentSink {
     async fn deliver(&self, delivery: EventDelivery) -> Result<Vec<OperationRequest>, SinkError> {
         Ok(self.agent.on_events(delivery).await)
+    }
+
+    fn wavelet_purged(&self, wavelet_name: &WaveletName) {
+        self.agent.wavelet_purged(wavelet_name);
     }
 }
 

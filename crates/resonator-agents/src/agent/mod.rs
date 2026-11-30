@@ -39,7 +39,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use resonator_model::id::ParticipantId;
+use resonator_model::id::{ParticipantId, WaveletName};
 use resonator_robots::agent::{RobotAgent, register_agent};
 use resonator_robots::api::{Capability, EventProperties, EventType, OperationRequest};
 use resonator_robots::convert::{serialise_wave_id, serialise_wavelet_id};
@@ -330,6 +330,13 @@ impl RobotAgent for Handle {
     async fn on_events(&self, delivery: EventDelivery) -> Vec<OperationRequest> {
         Arc::clone(&self.0).on_events(delivery).await;
         Vec::new()
+    }
+
+    fn wavelet_purged(&self, wavelet_name: &WaveletName) {
+        self.0.forget_wave(&wave_ref(
+            &serialise_wave_id(&wavelet_name.wave_id),
+            &serialise_wavelet_id(&wavelet_name.wavelet_id),
+        ));
     }
 }
 
@@ -857,6 +864,24 @@ impl Agent {
     }
 
     /// Cancels what runs in a wave and forgets what waits.
+    /// Forgets a wavelet deleted from the server: the response being
+    /// written is stopped, and its waiting jobs, quiet timers and answered
+    /// triggers go.
+    fn forget_wave(&self, key: &str) {
+        self.cancel_wave(key, true);
+        {
+            let mut slots = self.lock_waves();
+            // A running job removes its slot when it stops.
+            if slots.get(key).is_some_and(|slot| !slot.running) {
+                slots.remove(key);
+            }
+        }
+        self.answered
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(wave, _)| wave != key);
+    }
+
     fn cancel_wave(&self, key: &str, removed: bool) {
         let mut slots = self.lock_waves();
         if let Some(slot) = slots.get_mut(key) {

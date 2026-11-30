@@ -808,7 +808,8 @@ impl LocalWaveletContainer {
     /// ([`DeltaStore::purge`]) once all it applied is stored, under the
     /// write lock so that nothing new comes in. The container retires:
     /// whoever still holds it gets errors, and the wave server drops it.
-    pub(crate) async fn purge(&self, store: &DeltaStore) -> Result<(), SubmitError> {
+    /// Returns the ids of the attachments whose rows went with it.
+    pub(crate) async fn purge(&self, store: &DeltaStore) -> Result<Vec<String>, SubmitError> {
         let state = self.state.write().await;
         self.check_state_ok()?;
         let current = state.current_version().version();

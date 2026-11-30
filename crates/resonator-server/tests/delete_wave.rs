@@ -119,6 +119,22 @@ fn rows(server: &TestServer, wave: &str) -> Vec<(&'static str, i64)> {
     ]
 }
 
+/// The attachment files on disk (thumbnails included).
+fn attachment_files(server: &TestServer) -> usize {
+    fn count(dir: &std::path::Path) -> usize {
+        std::fs::read_dir(dir).map_or(0, |entries| {
+            entries
+                .flatten()
+                .map(|entry| {
+                    let path = entry.path();
+                    if path.is_dir() { count(&path) } else { 1 }
+                })
+                .sum()
+        })
+    }
+    count(&server.dir.path().join("attachments").join("files"))
+}
+
 async fn upload(server: &TestServer, cookie: &str, wave: &str) {
     let form = Form::new()
         .text("attachmentId", format!("{DOMAIN}/att1"))
@@ -167,6 +183,7 @@ async fn delete_forever_leaves_the_wave_and_purges_it_with_the_last_one() {
     archive(waves, &alice, &one).await;
     add_label(waves, &bob, &one, 100).await;
     upload(&server, &alice_cookie, "w+one").await;
+    assert_eq!(attachment_files(&server), 1, "the uploaded file is stored");
     put_kv(&server, &alice, &one).await;
     put_kv(&server, &bob, &one).await;
     let root = root_name(&one);
@@ -225,6 +242,7 @@ async fn delete_forever_leaves_the_wave_and_purges_it_with_the_last_one() {
         ],
         "Alice's root and user data, her attachment and her kv"
     );
+    assert_eq!(attachment_files(&server), 1, "Alice's file stays");
     // Gone for Bob: a second delete finds nothing of it.
     assert_eq!(
         delete(&server, Some(&bob_cookie), "example.com/w+one")
@@ -241,6 +259,8 @@ async fn delete_forever_leaves_the_wave_and_purges_it_with_the_last_one() {
         204
     );
     assert!(waves.get_snapshot(&root).await.unwrap().is_none());
+    // Its attachment files go at once, not at the next sweep.
+    assert_eq!(attachment_files(&server), 0);
     found_eventually(&server, &alice_cookie, "", &["example.com/w+two"]).await;
     // The search index removes its rows on its own time.
     let deadline = tokio::time::Instant::now() + TIMEOUT;

@@ -6,8 +6,9 @@
 //! storage. A conversation that has nobody left on it is deleted from
 //! storage too, as is the replica of a conversation hosted elsewhere once
 //! nobody of this server is on it any more. What [`DeltaStore::purge`]
-//! deletes of a wavelet goes with it, and the search index follows
-//! through [`WaveBusSubscriber::wavelet_purged`].
+//! deletes of a wavelet goes with it, the search index follows through
+//! [`WaveBusSubscriber::wavelet_purged`], and the HTTP handler removes the
+//! files of the attachments whose rows went.
 //!
 //! [`DeltaStore::purge`]: crate::storage::DeltaStore::purge
 //! [`WaveBusSubscriber::wavelet_purged`]: super::WaveBusSubscriber::wavelet_purged
@@ -62,6 +63,9 @@ pub struct DeleteOutcome {
     pub left: Vec<WaveletName>,
     /// The wavelets deleted from storage (the user-data wavelet included).
     pub purged: Vec<WaveletName>,
+    /// The attachments (serialised ids) whose rows went with them; their
+    /// files are the caller's to remove.
+    pub attachments: Vec<String>,
 }
 
 impl WaveServer {
@@ -109,8 +113,9 @@ impl WaveServer {
 
         // The user's own state of the wave.
         let user_data = WaveletName::of(wave_id.clone(), user_data);
-        if self.purge_wavelet(&user_data).await? {
+        if let Some(attachments) = self.purge_wavelet(&user_data).await? {
             outcome.purged.push(user_data);
+            outcome.attachments.extend(attachments);
         }
         if outcome.left.is_empty() && outcome.purged.is_empty() {
             return Err(DeleteError::NotFound);
@@ -118,8 +123,12 @@ impl WaveServer {
 
         // Conversations nobody (of this server, for a replica) is on.
         for name in &conversations {
-            if self.is_abandoned(name).await? && self.purge_wavelet(name).await? {
+            if !self.is_abandoned(name).await? {
+                continue;
+            }
+            if let Some(attachments) = self.purge_wavelet(name).await? {
                 outcome.purged.push(name.clone());
+                outcome.attachments.extend(attachments);
             }
         }
 
@@ -180,18 +189,21 @@ impl WaveServer {
         }
     }
 
-    /// Deletes a wavelet from memory and storage; false if there was
-    /// nothing to delete.
-    pub(crate) async fn purge_wavelet(&self, name: &WaveletName) -> Result<bool, DeleteError> {
+    /// Deletes a wavelet from memory and storage, returning the ids of
+    /// its attachments; None if there was nothing to delete.
+    pub(crate) async fn purge_wavelet(
+        &self,
+        name: &WaveletName,
+    ) -> Result<Option<Vec<String>>, DeleteError> {
         let Some(wavelet) = self.inner.wave_map.get(name).await? else {
-            return Ok(false);
+            return Ok(None);
         };
         let purged = wavelet.purge(&self.inner.store).await;
         drop(wavelet);
         self.inner.wave_map.invalidate(name);
-        purged?;
+        let attachments = purged?;
         self.inner.bus.publish_purged(name);
-        Ok(true)
+        Ok(Some(attachments))
     }
 }
 

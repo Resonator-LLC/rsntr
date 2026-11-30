@@ -30,6 +30,7 @@ use subtle::ConstantTimeEq;
 
 use super::{AppState, Context, failure, internal_error, json};
 use crate::account::AccountData;
+use crate::attachment::AttachmentId;
 use crate::rpc::serve_socket;
 use crate::waveserver::WaveletProvider;
 use crate::waveserver::delete::DeleteError;
@@ -272,7 +273,23 @@ pub(super) async fn delete_wave(
         .delete_wave_for(&identity.participant, &wave_id)
         .await
     {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Ok(outcome) => {
+            // The files now, rather than at the next sweep.
+            for id in &outcome.attachments {
+                let removed = match AttachmentId::deserialise(id) {
+                    Ok(id) => state
+                        .attachments
+                        .remove_files(&id)
+                        .await
+                        .map_err(|e| e.to_string()),
+                    Err(e) => Err(e.to_string()),
+                };
+                if let Err(error) = removed {
+                    tracing::warn!(attachment = %id, %error, "cannot remove a deleted wave's attachment");
+                }
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(DeleteError::NotFound) => failure(StatusCode::NOT_FOUND, "No such wave."),
         Err(error) => {
             tracing::warn!(wave = %wave_id, %error, "cannot delete a wave");

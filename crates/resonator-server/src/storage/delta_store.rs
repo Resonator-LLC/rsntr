@@ -440,9 +440,9 @@ impl DeltaStore {
     /// Deletes a wavelet for good: its row with the deltas and snapshots,
     /// its host epochs and orphaned deltas, what the federation outbox
     /// still had to send of it, the agent triggers and the attachments
-    /// (rows; their files are swept as files without a row). Nothing is
-    /// left of it. A wavelet that is not stored is not an error.
-    pub async fn purge(&self, wavelet_name: &WaveletName) -> Result<(), StorageError> {
+    /// (rows; the ids of those are returned, for their files to go too).
+    /// Nothing is left of it. A wavelet that is not stored is not an error.
+    pub async fn purge(&self, wavelet_name: &WaveletName) -> Result<Vec<String>, StorageError> {
         let name = wavelet_name.clone();
         let uri = resonator_model::id::IdUriCodec::wavelet_name_to_uri(&name);
         let wave_ref = crate::attachment::wavelet_name_to_wave_ref(&name);
@@ -471,13 +471,15 @@ impl DeltaStore {
                 ] {
                     conn.prepare_cached(sql)?.execute([&uri])?;
                 }
-                conn.prepare_cached("DELETE FROM attachments WHERE wave_ref = ?1")?
-                    .execute([&wave_ref])?;
+                let attachments = conn
+                    .prepare_cached("DELETE FROM attachments WHERE wave_ref = ?1 RETURNING id")?
+                    .query_map([&wave_ref], |row| row.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
                 if let Some(agent_ref) = &agent_ref {
                     conn.prepare_cached("DELETE FROM agent_triggers WHERE wave_ref = ?1")?
                         .execute([agent_ref])?;
                 }
-                Ok(())
+                Ok(attachments)
             })
             .await
     }

@@ -1351,6 +1351,13 @@ impl AttachmentService {
                     > 0)
             })
             .await?;
+        self.remove_files(id).await?;
+        Ok(existed)
+    }
+
+    /// Removes an attachment's file and thumbnail, once its row is gone
+    /// (as [`crate::storage::DeltaStore::purge`] leaves them).
+    pub async fn remove_files(&self, id: &AttachmentId) -> Result<(), AttachmentError> {
         for path in [self.file_path(id), self.thumbnail_path(id)] {
             match tokio::fs::remove_file(&path).await {
                 Ok(()) => {}
@@ -1358,7 +1365,7 @@ impl AttachmentService {
                 Err(error) => return Err(error.into()),
             }
         }
-        Ok(existed)
+        Ok(())
     }
 
     /// Removes what no attachment owns and is older than `min_age`:

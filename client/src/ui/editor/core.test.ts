@@ -396,6 +396,22 @@ describe("commands", () => {
     expect(f.body()).toBe("<line/>see here now");
   });
 
+  it("links to a wave: over the selection, or its title at the caret", () => {
+    const f = coreFixture("<line/>see here now");
+    f.select(7, 11);
+    f.core.exec({ type: "setLink", href: "example.com/a" });
+    f.core.exec({ type: "linkWave", waveRef: "example.com/w+abc", text: "Plans" });
+    expect(f.body()).toBe('<line/>see <?a "link/wave"="example.com/w+abc"?>here<?a "link/wave"?> now');
+    // Nothing selected: the text given, linked, and a space; typing goes on unlinked.
+    const g = coreFixture("<line/>see");
+    g.select(6);
+    g.core.exec({ type: "linkWave", waveRef: "example.com/w+abc", text: " Plans\nfor May " });
+    g.core.insertText("x");
+    expect(g.body()).toBe('<line/>see<?a "link/wave"="example.com/w+abc"?>Plans for May<?a "link/wave"?> x');
+    g.core.exec({ type: "linkWave", waveRef: "bad ref", text: "Plans" });
+    expect(g.body()).toContain("May<?a \"link/wave\"?> x");
+  });
+
   it("inserts an attachment at the caret", () => {
     const f = coreFixture("<line/>ab");
     f.select(4);
@@ -437,6 +453,16 @@ describe("URL detection", () => {
     expect(f.body()).toBe(
       '<line/>(see <?a "link/auto"="https://a.example/x\\qy=1"?>https://a.example/x?y=1<?a "link/auto"?>). Or ' +
         '<?a "link/auto"="http://b.example/(z)"?>http://b.example/(z)<?a "link/auto"?>, ok',
+    );
+  });
+
+  it("links the short link to a wave written without a scheme", () => {
+    const f = coreFixture();
+    f.select(3);
+    f.core.insertText("see rsntr.net/w+SKdZ-u_2C. Not a@b.example/w+x or x/a.example/w+y");
+    expect(f.body()).toBe(
+      '<line/>see <?a "link/auto"="https://rsntr.net/w+SKdZ-u_2C"?>rsntr.net/w+SKdZ-u_2C<?a "link/auto"?>' +
+        ". Not a@b.example/w+x or x/a.example/w+y",
     );
   });
 

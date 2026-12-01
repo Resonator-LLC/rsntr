@@ -83,6 +83,7 @@ export class EditorView implements BlipView {
   private plainPaste = false;
   private statePending = false;
   private destroyed = false;
+  private waveLinksKey = "";
 
   constructor(options: BlipViewOptions) {
     this.options = options;
@@ -98,8 +99,10 @@ export class EditorView implements BlipView {
       apps: options.apps,
       attachments: options.attachments,
       waveLinkHref: options.waveLinkHref ?? ((value) => `#${value}`),
+      waveRefOf: options.waveRefOf,
     });
     this.renderer.render(this.core.model());
+    this.reportWaveLinks();
     this.cleanups.push(this.core.onChange((change) => this.onCoreChange(change)));
 
     const on = <K extends keyof HTMLElementEventMap>(
@@ -278,6 +281,27 @@ export class EditorView implements BlipView {
       this.renderer.render(model);
     }
     this.dirty = false;
+    this.reportWaveLinks();
+  }
+
+  /** Tells the embedder the wave links of the document, if they changed. */
+  private reportWaveLinks(): void {
+    const report = this.options.onWaveLinks;
+    if (report === undefined) {
+      return;
+    }
+    const refs: string[] = [];
+    for (const a of this.element.querySelectorAll("a[data-wave-ref]")) {
+      const ref = a.getAttribute("data-wave-ref")!;
+      if (!refs.includes(ref)) {
+        refs.push(ref);
+      }
+    }
+    const key = refs.join("\n");
+    if (key !== this.waveLinksKey) {
+      this.waveLinksKey = key;
+      report(refs);
+    }
   }
 
   private hasFocus(): boolean {

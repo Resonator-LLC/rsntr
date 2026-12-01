@@ -96,6 +96,8 @@ export class BlipVM {
   readonly needView = signal(false);
   /** The blip's document is rendered. */
   readonly viewReady = signal(false);
+  /** The waves the blip's document links to (wave ids or waverefs), as the editor found them. */
+  readonly waveLinks: Signal<readonly string[]> = signal([]);
   readonly focusRequest: Signal<FocusRequest | null> = signal(null);
 
   constructor(

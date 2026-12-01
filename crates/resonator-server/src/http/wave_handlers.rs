@@ -305,6 +305,27 @@ pub(super) async fn delete_wave(
 /// of the sign-in page if nobody is signed in.
 pub(super) async fn waveref(context: Context, uri: Uri) -> Response {
     let path = uri.path().replacen("/waveref/", "", 1);
+    redirect_to_wave(&context, &path)
+}
+
+/// `GET /w+<id>`: the short link to a wave of this server. Ours: Apache
+/// Wave has only `/waveref/`. Any other single path segment is not found.
+pub(super) async fn short_wave(
+    State(state): State<AppState>,
+    context: Context,
+    Path(short): Path<String>,
+) -> Response {
+    if !short.starts_with("w+")
+        || short.len() == 2
+        || WaveId::of(&state.config.domain, &short).is_err()
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    redirect_to_wave(&context, &format!("{}/{short}", state.config.domain))
+}
+
+/// A redirect to the client at a waveref, or to the sign-in page first.
+fn redirect_to_wave(context: &Context, path: &str) -> Response {
     let target = if context.identity.is_some() {
         format!("/#{path}")
     } else {

@@ -25,6 +25,7 @@ export interface RenderEnv {
   readonly apps?: AppHost | undefined;
   readonly attachments?: AttachmentSource | undefined;
   readonly waveLinkHref: (value: string) => string;
+  readonly waveRefOf?: ((href: string) => string | null) | undefined;
 }
 
 interface Seg {
@@ -417,7 +418,7 @@ export class Renderer {
 
   private createRun(item: Item & { kind: "text" }): Seg {
     const link = linkOf(item.annotations);
-    const href = link === null ? null : hrefOf(link, this.env.waveLinkHref);
+    const href = link === null ? null : hrefOf(link, this.env.waveLinkHref, this.env.waveRefOf);
     let node: HTMLElement;
     if (href !== null) {
       const a = this.doc.createElement("a");
@@ -426,6 +427,9 @@ export class Renderer {
       a.setAttribute("rel", "noopener noreferrer");
       if (href.external) {
         a.setAttribute("target", "_blank");
+      }
+      if (href.waveRef !== undefined) {
+        a.setAttribute("data-wave-ref", href.waveRef);
       }
       node = a;
     } else {

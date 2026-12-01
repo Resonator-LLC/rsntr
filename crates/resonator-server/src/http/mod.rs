@@ -642,6 +642,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .route("/auth/tokens/{id}", delete(auth::revoke_token))
         .route("/fetch/{*path}", get(wave::fetch))
         .route("/waveref/{*path}", get(wave::waveref))
+        .route("/{short}", get(wave::short_wave))
         .route("/directory", get(wave::directory))
         .route(
             "/contacts",

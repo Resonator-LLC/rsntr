@@ -18,6 +18,7 @@ const API_PATHS = [
   "/thumbnail",
   "/attachmentsInfo",
   "/waveref",
+  "/w+",
   "/healthz",
   "/contacts",
   "/person",

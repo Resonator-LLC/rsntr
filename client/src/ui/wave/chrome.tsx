@@ -15,6 +15,7 @@ import { baseFileName } from "./attachments";
 import { type WaveUi, WaveUiContext } from "./context";
 import { AppLog } from "../waveapps/AppLog";
 import { ConfirmDialog, Dialog } from "./Dialog";
+import { WaveLinkDialog } from "./WaveLinkDialog";
 import {
   ArchiveIcon,
   AttachIcon,
@@ -532,6 +533,18 @@ function ViewToolbar() {
         <span class="wave-tool-label wave-tool-label-wide">Next</span>
       </button>
       <span class="wave-toolbar-gap" />
+      <button
+        type="button"
+        class="btn btn-ghost wave-tool"
+        data-action="wave-link"
+        title="Copy the link to this wave"
+        onClick={() => {
+          ui.dialog.value = { kind: "link", blipId: null };
+        }}
+      >
+        <LinkIcon />
+        <span class="wave-tool-label wave-tool-label-wide">Link</span>
+      </button>
       {unread > 0 ? (
         <button type="button" class="btn btn-ghost wave-tool" title="Mark the whole wave as read" onClick={() => store.markAllRead()}>
           <CheckAllIcon />
@@ -609,6 +622,12 @@ function EditingToolbar() {
   const onInsertAttachment = (): void => chooseFile("attachment");
   const onInsertApp = ui.apps !== null && ui.attachments !== null ? (): void => chooseFile("app") : undefined;
   const onInsertInlineReply = (): void => store.inlineReplyAtCaret();
+  const onLinkWave =
+    ui.searchWaves !== null
+      ? (): void => {
+          ui.dialog.value = { kind: "waveLink" };
+        }
+      : undefined;
   const onDone = (): void => store.stopEditing();
   const EditorToolbar = editorToolbar();
   if (EditorToolbar !== null) {
@@ -619,6 +638,7 @@ function EditingToolbar() {
           onInsertAttachment={onInsertAttachment}
           {...(onInsertApp !== undefined ? { onInsertApp } : {})}
           onInsertInlineReply={onInsertInlineReply}
+          {...(onLinkWave !== undefined ? { onLinkWave } : {})}
           onDone={onDone}
         />
       </div>
@@ -725,9 +745,9 @@ export function BlipMenu() {
 
 // ---- dialogs ----
 
-function LinkDialog({ blipId, onClose }: { blipId: string; onClose: () => void }) {
+function LinkDialog({ blipId, onClose }: { blipId: string | null; onClose: () => void }) {
   const ui = useUi();
-  const url = ui.linkForBlip(blipId);
+  const url = blipId === null ? ui.linkForWave() : ui.linkForBlip(blipId);
   const inputRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
   const copy = (): void => {
@@ -748,11 +768,24 @@ function LinkDialog({ blipId, onClose }: { blipId: string; onClose: () => void }
       fallback();
     }
   };
+  // The link to a wave is asked for to be pasted: it is copied at once.
+  useEffect(() => {
+    if (blipId === null && navigator.clipboard?.writeText !== undefined) {
+      navigator.clipboard.writeText(url).then(
+        () => setCopied("yes"),
+        () => {},
+      );
+    }
+  }, []);
   return (
-    <Dialog title="Link to this blip" onClose={onClose}>
+    <Dialog title={blipId === null ? "Link to this wave" : "Link to this blip"} onClose={onClose}>
       <div class="dialog-body">
         <div class="field">
-          <label for="wave-link-input">Use this reference to link to this blip from the web</label>
+          <label for="wave-link-input">
+            {blipId === null
+              ? "Paste this link into a message, or anywhere on the web"
+              : "Use this reference to link to this blip from the web"}
+          </label>
           <div class="wave-link-row">
             <input
               id="wave-link-input"
@@ -959,6 +992,8 @@ export function Dialogs() {
       );
     case "link":
       return <LinkDialog blipId={dialog.blipId} onClose={close} />;
+    case "waveLink":
+      return <WaveLinkDialog onClose={close} />;
     case "addParticipant":
       return <AddParticipantDialog onClose={close} />;
     case "attachment":

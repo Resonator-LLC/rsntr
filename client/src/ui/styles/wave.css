@@ -335,6 +335,65 @@
   min-height: 1.45em;
 }
 
+/* ---- previews of linked waves ---- */
+
+.blip-previews {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: var(--sp-1) 0 var(--sp-2);
+  max-width: 34rem;
+}
+.wave-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--sp-3);
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-2);
+  background: var(--c-surface);
+  color: var(--c-text);
+  text-decoration: none;
+}
+.wave-card:hover {
+  background: var(--c-surface-2);
+}
+.wave-card:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 1px;
+}
+.wave-card-avatars {
+  display: flex;
+}
+.wave-card-avatars .avatar + .avatar {
+  margin-inline-start: calc(-1 * var(--sp-1));
+}
+.wave-card-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wave-card-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.wave-card-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+}
+.wave-card-time {
+  align-self: start;
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  white-space: nowrap;
+}
+
 /* ---- reply threads ---- */
 
 /*
@@ -642,6 +701,12 @@
   .reply-box {
     margin-inline-start: 0;
   }
+}
+
+/* ---- link to a wave: the waves to choose from ---- */
+
+.suggestion.wave-choice-active {
+  background: var(--c-accent-soft);
 }
 
 /* ---- add participant: suggestions from the server's directory ---- */

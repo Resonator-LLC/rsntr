@@ -113,6 +113,16 @@ export interface BlipViewOptions {
    */
   readonly waveLinkHref?: (value: string) => string;
   /**
+   * The waveref a web link points to, if it is a link to a wave: such a
+   * link opens like a `link/wave` one. Default: no web link is.
+   */
+  readonly waveRefOf?: (href: string) => string | null;
+  /**
+   * Told the wave links of the document (wave ids or waverefs, in order,
+   * each once) after the first rendering and whenever they change.
+   */
+  readonly onWaveLinks?: (refs: readonly string[]) => void;
+  /**
    * Sees every keydown in the editable view before the editor does. Return
    * true if the embedder handled it: the editor then ignores the event (the
    * embedder calls `preventDefault` itself if it wants to).
@@ -150,6 +160,12 @@ export type EditorCommand =
   | { readonly type: "setAlignment"; readonly value: Alignment }
   /** `link/manual` over the selection. */
   | { readonly type: "setLink"; readonly href: string }
+  /**
+   * A link to a wave (`link/wave` = a wave id or waveref): over the
+   * selection, or with nothing selected inserts `text` so linked at the
+   * caret, followed by a space.
+   */
+  | { readonly type: "linkWave"; readonly waveRef: string; readonly text: string }
   /** Removes manual, auto and wave links touching the selection. */
   | { readonly type: "removeLink" }
   | { readonly type: "clearFormatting" }

@@ -96,6 +96,41 @@ describe("Renderer", () => {
     expect(links[0]!.getAttribute("href")).toBe("/notes/#wave=a.example/w+1&page=p");
     expect(links[0]!.getAttribute("target")).toBe("_blank");
   });
+
+  test("a web link to a wave opens in place and is marked", () => {
+    // "wave site": wave 3-6, site 8-11
+    const doc = createFakeDocument("<body><line/>wave site</body>");
+    doc.edit((d) => {
+      d.setAnnotation(3, 7, "link/auto", "https://a.example/w+1");
+      d.setAnnotation(8, 12, "link/auto", "https://b.example/w+1");
+    });
+    const root = document.createElement("div");
+    const renderer = new Renderer(root, {
+      waveLinkHref: (v) => `#${v}`,
+      waveRefOf: (href) => (href === "https://a.example/w+1" ? "a.example/w+1" : null),
+    });
+    renderer.render(parseDocument(doc.document()));
+    const [wave, site] = Array.from(root.querySelectorAll("a"));
+    expect(wave!.getAttribute("href")).toBe("#a.example/w+1");
+    expect(wave!.getAttribute("data-wave-ref")).toBe("a.example/w+1");
+    expect(wave!.hasAttribute("target")).toBe(false);
+    expect(site!.getAttribute("href")).toBe("https://b.example/w+1");
+    expect(site!.getAttribute("target")).toBe("_blank");
+    expect(site!.hasAttribute("data-wave-ref")).toBe(false);
+  });
+
+  test("the view tells the wave links of the document, and their changes", () => {
+    const doc = createFakeDocument("<body><line/>wave</body>");
+    doc.edit((d) => d.setAnnotation(3, 7, "link/wave", "a.example/w+1"));
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const told: string[][] = [];
+    const view = createBlipView({ host, doc, onWaveLinks: (refs) => told.push([...refs]) });
+    expect(told).toEqual([["a.example/w+1"]]);
+    doc.edit((d) => d.setAnnotation(3, 7, "link/wave", null));
+    expect(told).toEqual([["a.example/w+1"], []]);
+    view.destroy();
+  });
 });
 
 describe("parseHtml", () => {

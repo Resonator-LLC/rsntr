@@ -216,7 +216,12 @@ export function diffText(before: string, after: string, caret?: number): TextDif
 
 // The original has no client-side auto-linker (`link/auto` was written by
 // an external agent); this detection is ours.
-const URL = /(?:https?:\/\/|www\.)[^\s<>"\uFFFC]+/gi;
+//
+// The second form is the short link to a wave written without a scheme,
+// as people write it: `example.com/w+abc`.
+const URL =
+  /(?:https?:\/\/|www\.)[^\s<>"\uFFFC]+|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\/w\+[a-z0-9._~+*@-]+/gi;
+const SCHEME_OR_WWW = /^(?:https?:\/\/|www\.)/i;
 
 export interface UrlMatch {
   readonly start: number;
@@ -247,8 +252,15 @@ export function findUrls(text: string): UrlMatch[] {
         break;
       }
     }
+    if (!SCHEME_OR_WWW.test(url)) {
+      // What is left of the id after the sentence's punctuation.
+      if (/\/w\+[^/]+$/.test(url)) {
+        result.push({ start, end: start + url.length, href: `https://${url}` });
+      }
+      continue;
+    }
     const isWww = /^www\./i.test(url);
-    const rest = url.replace(/^(?:https?:\/\/|www\.)/i, "");
+    const rest = url.replace(SCHEME_OR_WWW, "");
     if (rest === "" || (isWww && !/^[^/?#]*\.[^/?#]/.test(rest))) {
       continue;
     }

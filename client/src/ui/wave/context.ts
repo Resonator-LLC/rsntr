@@ -5,16 +5,21 @@ import type { Signal } from "@preact/signals";
 import { createContext } from "preact";
 
 import type { DirectoryEntry, ProbeResult } from "../../net/http";
+import type { Digest } from "../../wire/search";
 import type { ProfileStore } from "../profiles/profileStore";
 import type { WaveAppsUi } from "../waveapps/AppView";
 import type { WaveAttachments } from "./attachments";
 import type { LazyActivator } from "./lazyViews";
 import type { ConversationStore } from "./store";
 import type { BlipViewFactory } from "./viewFactory";
+import type { WavePreviews } from "./wavePreviews";
 
 export type DialogState =
   | { readonly kind: "delete"; readonly blipId: string }
-  | { readonly kind: "link"; readonly blipId: string }
+  /** The link to a blip, or to the wave. */
+  | { readonly kind: "link"; readonly blipId: string | null }
+  /** Choosing a wave to link to from the blip being edited. */
+  | { readonly kind: "waveLink" }
   | { readonly kind: "addParticipant" }
   | { readonly kind: "removeSelf"; readonly address: string }
   | { readonly kind: "attachment"; readonly file: File }
@@ -51,6 +56,16 @@ export interface WaveUi {
   readonly dialog: Signal<DialogState | null>;
   /** The `href` of a `link/wave` annotation value. */
   readonly waveLinkHref: (value: string) => string;
+  /** The waveref a web link points to, if it is a link to a wave. */
+  readonly waveRefOf: (href: string) => string | null;
+  /** The serialised id of the wave shown. */
+  readonly waveId: string;
+  /** The previews of linked waves; null if the session cannot search (tests). */
+  readonly previews: WavePreviews | null;
+  /** Waves of the user matching a search (the inbox for an empty one); null if the session cannot search. */
+  readonly searchWaves: ((query: string) => Promise<readonly Digest[]>) | null;
+  /** The absolute URL of this wave: the short link where the server has one. */
+  readonly linkForWave: () => string;
   /** The absolute URL of a blip of this wave. */
   readonly linkForBlip: (blipId: string) => string;
   /** The keys that end an edit session; true if handled. */

@@ -101,6 +101,10 @@ function isApi(path: string, url: string): boolean {
   if (path === "/" && /[?&]token=/.test(url)) {
     return true;
   }
+  // The short link to a wave: `/w+<id>`.
+  if (path.startsWith("/w+")) {
+    return true;
+  }
   return API_PREFIXES.some(
     (p) => path === p || path.startsWith(`${p}/`) || path.startsWith(`${p}?`),
   );

@@ -16,6 +16,8 @@ export interface EditToolbarProps {
   /** Inserts a wave app (a bundle chosen by the user). */
   onInsertApp?: () => void;
   onInsertInlineReply?: () => void;
+  /** Lets the user choose a wave to link to. */
+  onLinkWave?: () => void;
   onDone?: () => void;
 }
 
@@ -104,6 +106,11 @@ const ICONS: Record<string, () => JSX.Element> = {
   link: () => (
     <Icon>
       <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+    </Icon>
+  ),
+  linkWave: () => (
+    <Icon>
+      <path d="M3 8c3-3 6 3 9 0s6 3 9 0M3 14c3-3 6 3 9 0s6 3 9 0M12 17v4M10 19h4" />
     </Icon>
   ),
   unlink: () => (
@@ -212,7 +219,14 @@ const ALIGNMENTS: readonly (readonly [Alignment, string])[] = [
 
 type Popover = "link" | "color" | "highlight" | null;
 
-export function EditToolbar({ view, onInsertAttachment, onInsertApp, onInsertInlineReply, onDone }: EditToolbarProps) {
+export function EditToolbar({
+  view,
+  onInsertAttachment,
+  onInsertApp,
+  onInsertInlineReply,
+  onLinkWave,
+  onDone,
+}: EditToolbarProps) {
   const [state, setState] = useState<EditorState>(() => view.state());
   const [popover, setPopover] = useState<Popover>(null);
   const [linkValue, setLinkValue] = useState("");
@@ -399,6 +413,17 @@ export function EditToolbar({ view, onInsertAttachment, onInsertApp, onInsertInl
           { pressed: state.link !== null, disabled: !state.hasRange && state.link === null },
         )}
         {state.link !== null ? button("unlink", "Remove link", () => exec({ type: "removeLink" })) : null}
+        {onLinkWave === undefined
+          ? null
+          : button(
+              "linkWave",
+              "Link to a wave",
+              () => {
+                setPopover(null);
+                onLinkWave();
+              },
+              { keys: "Ctrl+Shift+K" },
+            )}
         {button("color", "Text colour", () => setPopover(popover === "color" ? null : "color"), {
           pressed: popover === "color",
         })}

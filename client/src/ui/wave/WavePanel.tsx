@@ -9,6 +9,7 @@ import type { WavePanelProps } from "../contracts";
 import { WaveId } from "../../model/id";
 import { ContinueWaveNotice, isRemoteWave } from "./ContinueWave";
 import { BackIcon } from "./icons";
+import { WavePreviews } from "./wavePreviews";
 import { WaveView } from "./WaveView";
 
 // The panel closes the waves it showed, but a wave may be shown again
@@ -40,6 +41,25 @@ function release(wave: OpenWave): void {
     close();
   }
 }
+
+// The previews of linked waves, kept while the session lasts.
+const previews = new WeakMap<WaveClient, WavePreviews>();
+
+function previewsOf(client: WaveClient): WavePreviews {
+  let found = previews.get(client);
+  if (found === undefined) {
+    found = new WavePreviews(async (waveId) => {
+      // Answered only for a wave the user may read.
+      const answer = await client.search(`id:${waveId}`, 0, 1);
+      return answer.digests.find((digest) => digest.waveId === waveId) ?? null;
+    });
+    previews.set(client, found);
+  }
+  return found;
+}
+
+/** How many waves the wave chooser lists. */
+const MAX_WAVES_OFFERED = 8;
 
 type Status =
   | { readonly kind: "none" }
@@ -154,6 +174,12 @@ export function WavePanel(props: WavePanelProps) {
         onWaveChanged={props.onWaveChanged}
         onNavigate={props.onNavigate}
         linkFor={props.linkFor}
+        previews={previewsOf(client)}
+        searchWaves={async (query) =>
+          (await client.search(query.trim() === "" ? "in:inbox" : query, 0, MAX_WAVES_OFFERED)).digests
+        }
+        // A device's own address means nothing to others.
+        shortLinks={session?.device === undefined}
         notice={notice}
       />
     );

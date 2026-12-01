@@ -39,6 +39,9 @@ import { MentionPopup } from "./MentionPopup";
 import { ConversationStore } from "./store";
 import { ROOT_THREAD } from "./traversal";
 import { type BlipViewFactory, defaultBlipViewFactory } from "./viewFactory";
+import { waveRefOfUrl } from "./waveLinks";
+import type { WavePreviews } from "./wavePreviews";
+import type { Digest } from "../../wire/search";
 
 /** How long changes are gathered before the shell is told (`onWaveChanged`). */
 export const CHANGE_DEBOUNCE_MS = 500;
@@ -75,6 +78,12 @@ export interface WaveViewProps {
   readonly onWaveChanged: () => void;
   readonly onNavigate: (route: Route) => void;
   readonly linkFor: (route: Route) => string;
+  /** Finds waves to link to; without it the editor has no wave chooser. */
+  readonly searchWaves?: (query: string) => Promise<readonly Digest[]>;
+  /** The server answers at `/w+<id>` for its waves: links to them are given in that form. */
+  readonly shortLinks?: boolean;
+  /** The previews of the waves messages link to; without it links have none. */
+  readonly previews?: WavePreviews | null;
   /** Default: the editor. */
   readonly createView?: BlipViewFactory;
   /** Render every blip document at once (tests). */
@@ -266,11 +275,43 @@ export function WaveView(props: WaveViewProps) {
         hrefRoutes.current.set(href, route);
         return href;
       },
+      waveRefOf: (href) =>
+        typeof location === "undefined"
+          ? null
+          : waveRefOfUrl(href, { origin: location.origin, localDomain: propsRef.current.localDomain }),
+      waveId: waveIdString,
+      previews: props.previews ?? null,
+      searchWaves: props.searchWaves ?? null,
+      linkForWave: () => {
+        const current = propsRef.current;
+        const short =
+          current.shortLinks === true &&
+          typeof location !== "undefined" &&
+          wave.waveId.domain === current.localDomain &&
+          wave.waveId.id.startsWith("w+");
+        return short
+          ? `${location.origin}/${wave.waveId.id}`
+          : current.linkFor({ waveId: waveIdString, waveletId: null, blipId: null });
+      },
       linkForBlip: (blipId) =>
         propsRef.current.linkFor({ waveId: waveIdString, waveletId: waveletIdString, blipId }),
       mentionKeys,
       onEditorKeyDown: (event) => {
         if (mentionKeys.current?.(event) === true) {
+          return true;
+        }
+        // Ctrl+Shift+K: choose a wave to link to.
+        if (
+          props.searchWaves !== undefined &&
+          event.key.toLowerCase() === "k" &&
+          event.shiftKey &&
+          (event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          !event.isComposing
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          dialog.value = { kind: "waveLink" };
           return true;
         }
         // Shift+Enter ends the edit only where a hardware keyboard is the
@@ -463,6 +504,17 @@ export function WaveView(props: WaveViewProps) {
     if (route !== undefined) {
       event.preventDefault();
       props.onNavigate(route);
+      // A link to a blip of this wave whose route is the current one
+      // already (it was followed before): nothing changes, so the blip is
+      // focused here. The press on the link focused the blip it is in.
+      if (
+        route.waveId === ui.waveId &&
+        route.blipId !== null &&
+        store.blips.has(route.blipId) &&
+        store.editingId.peek() === null
+      ) {
+        store.focus(route.blipId);
+      }
     }
   };
 

@@ -2452,6 +2452,19 @@ async fn the_other_endpoints() {
         "/auth/signin?r=/#example.com/w+abc"
     );
 
+    // The short link to a wave of this server.
+    let response = server.get("/w+abc", Some(&cookie)).await;
+    assert_eq!(response.status(), 302);
+    assert_eq!(response.headers()["location"], "/#example.com/w+abc");
+    let response = server.get("/w+abc", None).await;
+    assert_eq!(response.status(), 302);
+    assert_eq!(
+        response.headers()["location"],
+        "/auth/signin?r=/#example.com/w+abc"
+    );
+    assert_eq!(server.get("/nope", Some(&cookie)).await.status(), 404);
+    assert_eq!(server.get("/w+", Some(&cookie)).await.status(), 404);
+
     // Metrics in the Prometheus text format.
     let metrics = server.get("/metrics", None).await;
     assert_eq!(metrics.status(), 200);

@@ -15,6 +15,7 @@ export interface EditToolbarProps {
   view: BlipView;
   onInsertAttachment?: () => void;
   onInsertInlineReply?: () => void;
+  onLinkWave?: () => void;
   onDone?: () => void;
 }
 

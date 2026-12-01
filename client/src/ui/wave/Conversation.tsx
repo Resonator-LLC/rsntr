@@ -27,6 +27,8 @@ import { formatFullDate, formatPastDate } from "./dates";
 import { ChevronIcon, EditIcon, MoreIcon, PlusIcon, ReplyIcon } from "./icons";
 import type { BlipVM, ConversationStore } from "./store";
 import { ROOT_THREAD } from "./traversal";
+import { WaveLinkCard } from "./WaveLinkCard";
+import { waveIdOfRef } from "./waveLinks";
 
 /** `UndercurrentShallowBlipRenderer.MAX_CONTRIBUTORS`. */
 const MAX_CONTRIBUTORS = 3;
@@ -78,6 +80,33 @@ function blipHeader(ui: WaveUi, blipId: string): BlipHeader {
   return { avatar: contributors[0] ?? null, names: names === "" ? "anon" : names, time: meta.lastModifiedTime };
 }
 
+/** At most this many linked waves of a message are previewed. */
+const MAX_PREVIEWS = 3;
+
+/** The cards of the waves a message links to, each wave once; not the wave shown. */
+function WavePreviewList({ ui, refs }: { ui: WaveUi; refs: readonly string[] }) {
+  const previews = ui.previews;
+  if (previews === null) {
+    return null;
+  }
+  const seen = new Set<string>([ui.waveId]);
+  const cards = [];
+  for (const ref of refs) {
+    const waveId = waveIdOfRef(ref);
+    if (waveId === null || seen.has(waveId)) {
+      continue;
+    }
+    seen.add(waveId);
+    cards.push(
+      <WaveLinkCard key={waveId} previews={previews} profiles={ui.profiles} waveId={waveId} href={ui.waveLinkHref(ref)} />,
+    );
+    if (cards.length === MAX_PREVIEWS) {
+      break;
+    }
+  }
+  return cards.length === 0 ? null : <div class="blip-previews">{cards}</div>;
+}
+
 export const BlipItem = memo(function BlipItem({ id }: { id: string }) {
   const ui = useUi();
   const store = ui.store;
@@ -126,6 +155,10 @@ export const BlipItem = memo(function BlipItem({ id }: { id: string }) {
       ...(ui.apps !== null ? { apps } : {}),
       ...(ui.attachments !== null ? { attachments: ui.attachments } : {}),
       waveLinkHref: ui.waveLinkHref,
+      waveRefOf: ui.waveRefOf,
+      onWaveLinks: (refs) => {
+        vm.waveLinks.value = refs;
+      },
       onKeyDown: ui.onEditorKeyDown,
       ariaLabel: "Message text",
     });
@@ -163,6 +196,7 @@ export const BlipItem = memo(function BlipItem({ id }: { id: string }) {
         vm.viewReady.value = false;
         vm.anchors.value = new Map();
         vm.apps.value = new Map();
+        vm.waveLinks.value = [];
       }
     };
   }, [vm]);
@@ -221,6 +255,7 @@ export const BlipItem = memo(function BlipItem({ id }: { id: string }) {
   const anchors = vm.anchors.value;
   const appContainers = vm.apps.value;
   const viewReady = vm.viewReady.value;
+  const waveLinks = vm.waveLinks.value;
   // Without a focus frame, the root blip is the tab stop of the conversation.
   const tabStop = focused || (store.isRootBlip(id) && store.focusedId.value === null);
 
@@ -310,6 +345,7 @@ export const BlipItem = memo(function BlipItem({ id }: { id: string }) {
         </header>
         <div ref={hostRef} class="blip-content" />
         {portals}
+        {editing || ui.previews === null ? null : <WavePreviewList ui={ui} refs={waveLinks} />}
         {editing ? null : (
           // Always visible, so they are found; in the tab order of the
           // focused message only, so Tab does not stop at every message.

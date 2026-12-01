@@ -146,29 +146,38 @@ export interface Href {
   readonly href: string;
   /** Open in a new browsing context (web links), or in place (wave links). */
   readonly external: boolean;
+  /** The wave id or waveref of a link to a wave. */
+  readonly waveRef?: string;
 }
 
 /**
  * The navigable form of a link annotation, or null if it must render as
  * plain text (javascript:, data:, anything unknown).
  */
-export function hrefOf(link: LinkInfo, waveLinkHref: (value: string) => string): Href | null {
+export function hrefOf(
+  link: LinkInfo,
+  waveLinkHref: (value: string) => string,
+  waveRefOf?: (href: string) => string | null,
+): Href | null {
   const value = link.value.trim();
   if (value === "" || CONTROL.test(value)) {
     return null;
   }
+  const wave = (ref: string): Href => ({ href: waveLinkHref(ref), external: false, waveRef: ref });
   if (WEB_LINK.test(value)) {
-    return { href: value, external: true };
+    // A web address of a wave opens within the application.
+    const ref = waveRefOf?.(value) ?? null;
+    return ref !== null ? wave(ref) : { href: value, external: true };
   }
   if (SITE_PATH.test(value)) {
     // "/notes/#x": a page of the site this client is served from.
     return { href: value, external: true };
   }
   if (/^wave:\/\//i.test(value)) {
-    return { href: waveLinkHref(value.slice("wave://".length)), external: false };
+    return wave(value.slice("wave://".length));
   }
   if (link.kind === "wave" && !HAS_SCHEME.test(value)) {
-    return { href: waveLinkHref(value), external: false };
+    return wave(value);
   }
   if (!HAS_SCHEME.test(value) && /^[\w-]+(\.[\w-]+)+([/?#].*)?$/.test(value)) {
     // "example.com/x": the original prepends http:// (`Link.normalizeLink`).

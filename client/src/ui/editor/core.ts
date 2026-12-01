@@ -49,6 +49,7 @@ import {
   LINK_KEYS,
   LINK_MANUAL,
   type Line,
+  LINK_WAVE,
   MENTION_USER,
   RENDER_KEYS,
   STYLE_BG_COLOR,
@@ -1150,6 +1151,47 @@ export class EditorCore {
             d.setAnnotation(target.start, target.end, LINK_MANUAL, href);
           });
           break;
+        }
+        case "linkWave": {
+          const waveRef = command.waveRef.trim();
+          if (waveRef === "" || /[\u0000- \u007f]/.test(waveRef)) {
+            break;
+          }
+          if (!collapsed) {
+            this.edit((d) => {
+              for (const key of LINK_KEYS) {
+                if (key !== LINK_WAVE && d.findAnnotationChange(r.start, r.end, key, null) !== null) {
+                  d.setAnnotation(r.start, r.end, key, null);
+                }
+              }
+              d.setAnnotation(r.start, r.end, LINK_WAVE, waveRef);
+            });
+            break;
+          }
+          const text = sanitizeText(command.text.replace(/[\r\n\u2028\u2029]/g, " ")).trim();
+          if (text === "") {
+            break;
+          }
+          const wanted = this.inheritedAt(r.start);
+          for (const [key, value] of this.caretStyles) {
+            wanted.set(key, value);
+          }
+          this.caretStyles.clear();
+          for (const key of LINK_KEYS) {
+            wanted.set(key, null);
+          }
+          wanted.set(MENTION_USER, null);
+          wanted.set(LINK_WAVE, waveRef);
+          this.insertAnnotated(r.start, text, wanted);
+          let caret = r.start + text.length;
+          // A space after it, unless one follows already.
+          if (!/^\s/.test(this.charAt(caret))) {
+            wanted.set(LINK_WAVE, null);
+            this.insertAnnotated(caret, " ", wanted);
+          }
+          caret += 1;
+          this.caret(caret);
+          return;
         }
         case "removeLink": {
           const target = collapsed ? this.linkRunAt(r.start) : r;

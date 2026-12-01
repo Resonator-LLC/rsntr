@@ -14,7 +14,7 @@ One droplet (DigitalOcean `rsntr`, fra1, 4 vCPU / 8 GB, Ubuntu 26.04):
 | `resonator@resonator.network` | 127.0.0.1:9897, udp 7778, udp 7780 | `https://resonator.network` |
 | `resonator-push` | 127.0.0.1:9900 | `https://psh.rsntr.net` |
 | `iroh-relay` 1.4.1 | 127.0.0.1:3341 (HTTPS), udp 7842 (QUIC address discovery) | `https://rly.rsntr.net` |
-| Caddy | 80, 443 (tcp and udp) | TLS for all of the above |
+| Caddy | 80, 443 (tcp; HTTP/3 is off, see `Caddyfile`) | TLS for all of the above |
 
 - A server has one wave domain, so each address domain is its own
   instance with its own database. They federate with each other like any

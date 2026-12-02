@@ -184,11 +184,50 @@ button.topbar-net[aria-pressed="true"] {
 /* ---- two panels ---- */
 
 .app-body {
+  /* The room between the panels: the splitter's (looks.css sets it). */
+  --panel-gap: var(--sp-3);
   display: flex;
   flex: 1;
   min-height: 0;
-  gap: var(--sp-3);
   padding: var(--sp-3);
+}
+
+/* The divider between the panels (SearchSplitter.tsx): the gap between
+   them, with a grip that shows where to drag. */
+.app-splitter {
+  position: relative;
+  flex: none;
+  width: var(--panel-gap);
+  cursor: col-resize;
+  touch-action: none;
+  border-radius: var(--radius-1);
+  z-index: 1;
+}
+/* Easy to grab even where the looks leave no room between the panels. */
+.app-splitter::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: -4px;
+}
+.app-splitter::after {
+  content: "";
+  position: absolute;
+  inset-block: calc(50% - 1.25rem);
+  inset-inline-start: calc(50% - 1.5px);
+  width: 3px;
+  border-radius: var(--radius-round);
+  background: var(--c-border);
+}
+.app-splitter:hover::after,
+.app-body.is-resizing .app-splitter::after {
+  inset-block: 0;
+  background: var(--c-accent);
+}
+.app-body.is-resizing {
+  cursor: col-resize;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .app-search,
@@ -220,6 +259,13 @@ button.topbar-net[aria-pressed="true"] {
   }
 }
 
+/* Dragged all the way left: the wave takes the whole width. */
+@container app (min-width: 48em) {
+  .app-body.is-search-collapsed .app-search {
+    display: none;
+  }
+}
+
 /* Phones: one panel at a time. */
 @container app (max-width: 47.99em) {
   .app-body {
@@ -234,6 +280,9 @@ button.topbar-net[aria-pressed="true"] {
   }
   .app-search {
     width: 100%;
+  }
+  .app-splitter {
+    display: none;
   }
   .app-body-list .app-main,
   .app-body-wave .app-search {

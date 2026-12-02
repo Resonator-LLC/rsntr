@@ -3,7 +3,7 @@
 // (`WebClient.ui.xml`). At phone widths one panel shows at a time: the
 // list while no wave is open, the wave otherwise.
 
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 
 import { SearchPanel } from "../search/SearchPanel";
 import { SettingsPage } from "../settings/SettingsPage";
@@ -12,7 +12,9 @@ import { inResonatorApp, serversLink } from "./appShell";
 import { type AppStore, NET_STATUS_TEXT, netStatus } from "./appStore";
 import { AuthScreen } from "./AuthScreen";
 import { WaveMark } from "./icons";
+import { SearchSplitter } from "./SearchSplitter";
 import { ShortcutsDialog, typingIn } from "./ShortcutsDialog";
+import { type SearchWidth, browserStorage, loadWidth, saveWidth } from "./splitter";
 import { TopBar } from "./TopBar";
 
 function Shell({ store }: { store: AppStore }) {
@@ -24,6 +26,22 @@ function Shell({ store }: { store: AppStore }) {
   const net = netStatus(store.connection.value);
   // The search box lives in the top bar; the panel renders it there.
   const [searchSlot, setSearchSlot] = useState<HTMLElement | null>(null);
+  // The wave list's width, dragged on the divider (splitter.ts).
+  const body = useRef<HTMLElement>(null);
+  const [searchWidth, setSearchWidth] = useState<SearchWidth>(() => loadWidth(browserStorage()));
+  const lastOpen = useRef<number | null>(loadWidth(browserStorage(), "open"));
+  const changeWidth = (width: number, done: boolean): void => {
+    if (width > 0) {
+      lastOpen.current = width;
+    }
+    setSearchWidth(width);
+    if (done) {
+      saveWidth(browserStorage(), width);
+    }
+  };
+  // A hidden list comes back as wide as it last was, else as the default.
+  const restoreWidth = (): number =>
+    lastOpen.current ?? parseFloat(getComputedStyle(document.documentElement).fontSize) * 24;
   return (
     <div class="app">
       {store.shortcutsOpen.value ? <ShortcutsDialog onClose={() => (store.shortcutsOpen.value = false)} /> : null}
@@ -60,8 +78,13 @@ function Shell({ store }: { store: AppStore }) {
         </main>
       ) : (
       // One main landmark around both panels: on phones only one shows.
-      <main class={`app-body ${waveOpen ? "app-body-wave" : "app-body-list"}`} id="main">
-        <div class="app-search">
+      <main
+        ref={body}
+        class={`app-body ${waveOpen ? "app-body-wave" : "app-body-list"}${searchWidth === 0 ? " is-search-collapsed" : ""}`}
+        style={searchWidth !== null && searchWidth > 0 ? { "--search-w": `${searchWidth}px` } : undefined}
+        id="main"
+      >
+        <div class="app-search" id="app-search">
           <SearchPanel
             client={store.client}
             profiles={store.profiles}
@@ -78,6 +101,7 @@ function Shell({ store }: { store: AppStore }) {
             headSlot={searchSlot}
           />
         </div>
+        <SearchSplitter body={body} width={searchWidth} restore={restoreWidth} onChange={changeWidth} />
         <div class="app-main">
           <WavePanel
             client={store.client}

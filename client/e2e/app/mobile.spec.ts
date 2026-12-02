@@ -212,6 +212,13 @@ test("390x844: writing mode: with the keyboard up only the toolbar and the text 
   }
   const done = page.locator(".edit-done");
   await expect(done).toBeInViewport({ ratio: 1 });
+  // With an iPhone's status bar the toolbar starts below it, not under
+  // the clock.
+  await page.evaluate(() => document.documentElement.style.setProperty("--safe-top", "47px"));
+  const toolbarTop = await page.locator(".edit-toolbar").evaluate((el) => el.getBoundingClientRect().top);
+  expect(toolbarTop).toBeGreaterThanOrEqual(47);
+  await expect(done).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => document.documentElement.style.removeProperty("--safe-top"));
   await expect(page.locator(".edit-toolbar")).toBeInViewport();
   await shot(page, "390x844-08-writing-mode");
   await expectFits(page, "writing mode");

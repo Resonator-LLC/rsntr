@@ -17,6 +17,9 @@
  */
 
 html {
+  /* The status bar (notch, clock) over the page; a variable so tests can
+     stand in for an iPhone's. */
+  --safe-top: env(safe-area-inset-top);
   overscroll-behavior: none;
   -webkit-tap-highlight-color: rgb(47 111 208 / 18%);
 }
@@ -151,6 +154,12 @@ button,
   .keyboard-open .app:has(.blip-editing) :is(.topbar, .wave-header, .wave-participants, .wave-tags) {
     display: none;
   }
+  /* The top bar kept the status bar's room; without it the app does, or
+     the edit toolbar slides under the clock. */
+  .keyboard-open .app:has(.blip-editing) {
+    padding-top: var(--safe-top);
+    background: var(--c-surface);
+  }
   .keyboard-open .blip-editing > .blip-meta {
     display: none;
   }
@@ -176,8 +185,8 @@ button,
 /* ---- safe areas (viewport-fit=cover) ---- */
 
 .topbar {
-  height: calc(var(--topbar-h) + env(safe-area-inset-top));
-  padding-top: env(safe-area-inset-top);
+  height: calc(var(--topbar-h) + var(--safe-top));
+  padding-top: var(--safe-top);
 }
 
 @container app (max-width: 47.99em) {

@@ -208,7 +208,7 @@
   border-bottom: 1px solid var(--c-border);
 }
 :root[data-look="graphite"] .app-body {
-  gap: 0;
+  --panel-gap: 0;
   padding: 0;
 }
 :root[data-look="graphite"] :is(.app-search, .app-main) {
@@ -333,7 +333,7 @@
   --shadow-2: 6px 6px 0 var(--c-border-strong);
 }
 :root[data-look="mono"] .app-body {
-  gap: 0;
+  --panel-gap: 0;
   padding: 0;
 }
 :root[data-look="mono"] :is(.app-search, .app-main) {
@@ -469,7 +469,7 @@
   z-index: 2;
 }
 :root[data-look="soft"] .app-body {
-  gap: var(--sp-4);
+  --panel-gap: var(--sp-4);
   padding: var(--sp-4);
 }
 :root[data-look="soft"] :is(.app-search, .app-main) {
@@ -597,7 +597,7 @@
   border: 2px solid var(--hard-edge);
 }
 :root[data-look="bold"] .app-body {
-  gap: var(--sp-4);
+  --panel-gap: var(--sp-4);
   padding: var(--sp-4) var(--sp-4) calc(var(--sp-4) + 4px);
 }
 :root[data-look="bold"] .btn {
@@ -639,7 +639,7 @@
    lie flat there too. */
 @container app (max-width: 47.99em) {
   :root[data-look] .app-body {
-    gap: 0;
+    --panel-gap: 0;
     padding: 0;
   }
   :root[data-look] :is(.app-search, .app-main) {

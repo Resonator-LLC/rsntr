@@ -105,7 +105,7 @@
   --avatar-sm: 1.5rem; /* 24px: digests, contributors */
   --avatar-md: 2rem; /* 32px: blip author */
   --avatar-lg: 2.5rem; /* 40px: participants bar */
-  --thread-indent: 1.5rem; /* indentation of a reply thread */
+  --thread-indent: 0.25rem; /* between the line of a reply thread and its blips */
   --tap: 2.75rem; /* minimum size of a control: 44px (WCAG 2.5.5) */
 
   --focus-ring: 0 0 0 2px var(--c-surface), 0 0 0 4px var(--c-accent);

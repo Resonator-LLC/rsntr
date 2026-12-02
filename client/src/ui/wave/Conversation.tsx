@@ -24,11 +24,12 @@ import type { AnchorHost, AppHost, BlipView } from "../editor/api";
 import { AppView } from "../waveapps/AppView";
 import { type WaveUi, WaveUiContext } from "./context";
 import { formatFullDate, formatPastDate } from "./dates";
-import { ChevronIcon, EditIcon, MoreIcon, PlusIcon, ReplyIcon } from "./icons";
+import { BackIcon, ChevronIcon, EditIcon, MoreIcon, PlusIcon, ReplyIcon } from "./icons";
 import type { BlipVM, ConversationStore } from "./store";
 import { ROOT_THREAD } from "./traversal";
 import { WaveLinkCard } from "./WaveLinkCard";
 import { waveIdOfRef } from "./waveLinks";
+import { isFlatThread, viewRootFor } from "./zoom";
 
 /** `UndercurrentShallowBlipRenderer.MAX_CONTRIBUTORS`. */
 const MAX_CONTRIBUTORS = 3;
@@ -107,7 +108,52 @@ function WavePreviewList({ ui, refs }: { ui: WaveUi; refs: readonly string[] }) 
   return cards.length === 0 ? null : <div class="blip-previews">{cards}</div>;
 }
 
-export const BlipItem = memo(function BlipItem({ id }: { id: string }) {
+/**
+ * In place of reply threads deeper than the view shows: roots the view on
+ * their parent blip.
+ */
+function ThreadMore({ ui, blipId, threadIds }: { ui: WaveUi; blipId: string; threadIds: readonly string[] }) {
+  let total = 0;
+  let unread = 0;
+  for (const threadId of threadIds) {
+    const vm = ui.store.threads.get(threadId);
+    total += vm?.total.value ?? 0;
+    unread += vm?.unread.value ?? 0;
+  }
+  if (total === 0) {
+    return null;
+  }
+  const what = `${total} ${total === 1 ? "reply" : "replies"}${unread > 0 ? `, ${unread} unread` : ""}`;
+  return (
+    <button
+      type="button"
+      class={`thread-more${unread > 0 ? " thread-more-unread" : ""}`}
+      aria-label={`Continue thread: ${what}`}
+      data-thread-more={blipId}
+      onClick={() => {
+        ui.zoom.value = blipId;
+        ui.store.focus(blipId);
+      }}
+    >
+      Continue thread
+      <span class="thread-more-count">
+        {total}
+        {unread > 0 ? ` (${unread})` : ""}
+      </span>
+      <ChevronIcon />
+    </button>
+  );
+}
+
+export interface BlipItemProps {
+  readonly id: string;
+  /** How many levels of replies the blip is below the root of the view. */
+  readonly depth: number;
+  /** Nothing follows the blip in its thread. */
+  readonly last: boolean;
+}
+
+export const BlipItem = memo(function BlipItem({ id, depth, last }: BlipItemProps) {
   const ui = useUi();
   const store = ui.store;
   const vm = store.blips.get(id);
@@ -268,12 +314,26 @@ export const BlipItem = memo(function BlipItem({ id }: { id: string }) {
   const repliesText = replyCount === 0 ? "" : `, ${replyCount} ${replyCount === 1 ? "reply" : "replies"}`;
   const label = `${header.names}, ${formatFullDate(time)}${unread ? ", unread" : ""}${repliesText}`;
 
+  // On narrow screens the only reply thread of the last blip of a reply
+  // thread is shown flat, and is not a level (`isFlatThread`).
+  const flat = ui.flatten.value && depth >= 1 && last && replies.length === 1 && !replies[0]!.anchored;
+  // Replies deeper than the view shows are links to a view rooted here.
+  const tooDeep = !flat && depth >= ui.maxDepth.value;
   const below: string[] = [];
   const portals = [];
   for (const reply of replies) {
     const container = anchors.get(reply.threadId);
     if (container !== undefined) {
-      portals.push(createPortal(<ThreadItem key={reply.threadId} id={reply.threadId} placement="inline" />, container));
+      portals.push(
+        createPortal(
+          tooDeep ? (
+            <ThreadMore key={reply.threadId} ui={ui} blipId={id} threadIds={[reply.threadId]} />
+          ) : (
+            <ThreadItem key={reply.threadId} id={reply.threadId} placement="inline" depth={depth + 1} />
+          ),
+          container,
+        ),
+      );
     } else if (!reply.anchored || viewReady) {
       below.push(reply.threadId);
     }
@@ -363,9 +423,13 @@ export const BlipItem = memo(function BlipItem({ id }: { id: string }) {
       </article>
       {below.length > 0 ? (
         <div class="blip-replies">
-          {below.map((threadId) => (
-            <ThreadItem key={threadId} id={threadId} placement="below" />
-          ))}
+          {tooDeep ? (
+            <ThreadMore ui={ui} blipId={id} threadIds={below} />
+          ) : (
+            below.map((threadId) => (
+              <ThreadItem key={threadId} id={threadId} placement="below" depth={flat ? depth : depth + 1} flat={flat} />
+            ))
+          )}
         </div>
       ) : null}
     </div>
@@ -444,9 +508,13 @@ export interface ThreadItemProps {
   readonly id: string;
   /** Where the thread is shown: the conversation itself, at an anchor in a blip, or below a blip. */
   readonly placement: "root" | "inline" | "below";
+  /** How many levels of replies the thread is below the root of the view. */
+  readonly depth: number;
+  /** Shown without indentation, in line with the parent blip. */
+  readonly flat?: boolean;
 }
 
-export const ThreadItem = memo(function ThreadItem({ id, placement }: ThreadItemProps) {
+export const ThreadItem = memo(function ThreadItem({ id, placement, depth, flat }: ThreadItemProps) {
   const ui = useUi();
   const store = ui.store;
   const vm = store.threads.get(id);
@@ -454,7 +522,9 @@ export const ThreadItem = memo(function ThreadItem({ id, placement }: ThreadItem
     return null;
   }
   const blipIds = vm.blipIds.value;
-  const blips = blipIds.map((blipId) => <BlipItem key={blipId} id={blipId} />);
+  const blips = blipIds.map((blipId, index) => (
+    <BlipItem key={blipId} id={blipId} depth={depth} last={index === blipIds.length - 1} />
+  ));
   if (placement === "root") {
     return (
       <div class="thread thread-root" role="list" aria-label="Messages">
@@ -469,18 +539,55 @@ export const ThreadItem = memo(function ThreadItem({ id, placement }: ThreadItem
   const collapsed = vm.collapsed.value;
   return (
     <div
-      class={`thread thread-reply thread-${placement}${collapsed ? " thread-collapsed" : ""}`}
+      class={`thread thread-reply thread-${placement}${flat === true ? " thread-flat" : ""}${collapsed ? " thread-collapsed" : ""}`}
       data-thread-id={id}
     >
       <ThreadToggle store={store} id={id} />
       {collapsed ? null : (
         <div class="thread-body" role="list" aria-label="Replies">
           {blips}
-          <ReplyIndicator store={store} id={id} />
+          {/* The thread around a flat one ends at the same place: one indicator. */}
+          {flat === true ? null : <ReplyIndicator store={store} id={id} />}
         </div>
       )}
     </div>
   );
 });
+
+/**
+ * The conversation: all of it, or the part below the blip the view is
+ * rooted on, with the way back up.
+ */
+export function ConversationView() {
+  const ui = useUi();
+  const store = ui.store;
+  const zoom = ui.zoom.value;
+  if (zoom === null || !store.blips.has(zoom)) {
+    return <ThreadItem id={ROOT_THREAD} placement="root" depth={0} />;
+  }
+  // One step up: the root that shows this blip from the whole conversation.
+  const flat = ui.flatten.value ? (threadId: string) => isFlatThread(store, threadId) : undefined;
+  const up = viewRootFor(store, zoom, null, ui.maxDepth.value, flat);
+  return (
+    <>
+      <div class="zoom-bar">
+        <button
+          type="button"
+          class="btn btn-ghost zoom-back"
+          onClick={() => {
+            ui.zoom.value = up;
+            store.focus(zoom);
+          }}
+        >
+          <BackIcon />
+          {up === null ? "Whole conversation" : "Up the thread"}
+        </button>
+      </div>
+      <div class="thread thread-root thread-zoomed" role="list" aria-label="Messages">
+        <BlipItem key={zoom} id={zoom} depth={0} last={false} />
+      </div>
+    </>
+  );
+}
 
 export type { BlipVM };

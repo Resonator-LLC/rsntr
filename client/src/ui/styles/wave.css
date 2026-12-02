@@ -401,6 +401,10 @@
  * chevron and the thread line all sit on it. --thread-axis is the axis
  * inside .blip-replies; the margin puts it under the avatar (which sits at
  * --sp-3 plus the 2px focus border).
+ *
+ * Width is what deep threads run out of, so a level of replies costs
+ * little: the line, a small gap, and no avatar column in replies (the
+ * avatar is in the line of the name).
  */
 .blip-replies {
   --thread-axis: 0.75rem;
@@ -413,11 +417,32 @@
 .thread-reply {
   position: relative;
 }
+.thread-reply .blip-replies {
+  margin-inline-start: 0;
+}
+.thread-reply .blip-main {
+  padding-inline-start: var(--sp-2);
+}
+.thread-reply .blip-avatar {
+  position: static;
+  width: var(--avatar-sm);
+  height: var(--avatar-sm);
+}
 
 .thread-below > .thread-body {
   padding-inline-start: var(--thread-indent);
   border-inline-start: 2px solid var(--c-border);
   margin-inline-start: calc(var(--thread-axis) - 1px);
+}
+
+/* Flat (narrow screens): in line with the parent blip, no line of its own. */
+.thread-below.thread-flat > .thread-body {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+.thread-below.thread-flat:not(.thread-collapsed) > .thread-toggle {
+  display: none;
 }
 
 .thread-toggle {
@@ -510,12 +535,53 @@
   top: var(--sp-1);
   z-index: 1;
 }
-.thread-inline .blip-main {
-  padding-inline-start: calc(var(--avatar-sm) + var(--sp-3) * 2);
+
+/* In place of threads deeper than the view shows; and the way back up. */
+.thread-more {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--sp-1);
+  min-height: 1.75rem;
+  padding: 0 var(--sp-1) 0 var(--sp-3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-round);
+  background: var(--c-surface);
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
 }
-.thread-inline .blip-avatar {
-  width: var(--avatar-sm);
-  height: var(--avatar-sm);
+.thread-more:hover {
+  border-color: var(--c-border-strong);
+  color: var(--c-text);
+}
+.thread-more-unread {
+  border-color: var(--c-unread);
+  color: var(--c-unread);
+  font-weight: 700;
+}
+.thread-more-count {
+  font-size: var(--fs-xs);
+}
+.thread-more .icon {
+  width: 1rem;
+  height: 1rem;
+}
+.zoom-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-bottom: var(--sp-1);
+  background: var(--c-surface);
+}
+.zoom-back {
+  gap: var(--sp-1);
+  min-height: 2rem;
+  padding: 0 var(--sp-2);
+}
+.zoom-back .icon {
+  width: 1rem;
+  height: 1rem;
 }
 
 /* The end of a thread. */
@@ -696,7 +762,7 @@
     padding: var(--sp-2) var(--sp-2) var(--sp-5);
   }
   .thread-below > .thread-body {
-    padding-inline-start: var(--sp-2);
+    padding-inline-start: var(--sp-0);
   }
   .reply-box {
     margin-inline-start: 0;

@@ -25,7 +25,8 @@ import type { WaveletId } from "../../model/id";
 import { TRASH_FOLDER, ThreadState } from "../../model/supplement";
 import type { AppGadget, BlipView, DocumentOpEvent, EditorDocument } from "../editor/api";
 import { Reader, type ReadingSupplement, SimpleReadingSupplement } from "./reader";
-import { type BlipTree, ROOT_THREAD, Traverser } from "./traversal";
+import { ROOT_THREAD, Traverser } from "./traversal";
+import type { FlatTree } from "./zoom";
 
 /** A reply thread of a blip and whether it has an anchor in the blip's text. */
 export interface ReplyRef {
@@ -138,7 +139,7 @@ function localReadingOf(wave: unknown): LocalReading | null {
     : null;
 }
 
-export class ConversationStore implements BlipTree {
+export class ConversationStore implements FlatTree {
   readonly threads = new Map<string, ThreadVM>();
   readonly blips = new Map<string, BlipVM>();
   /** The views of the blips whose document is rendered, set by their components. */
@@ -315,6 +316,12 @@ export class ConversationStore implements BlipTree {
 
   parentBlipOf(threadId: string): string | null {
     return this.threads.get(threadId)?.parentBlipId ?? null;
+  }
+
+  isAnchored(threadId: string): boolean {
+    const parent = this.parentBlipOf(threadId);
+    const replies = parent === null ? undefined : this.blips.get(parent)?.replies.peek();
+    return replies?.find((reply) => reply.threadId === threadId)?.anchored ?? false;
   }
 
   isCollapsed(threadId: string): boolean {
@@ -666,6 +673,9 @@ export class ConversationStore implements BlipTree {
         const oldBlip = this.blips.get(old);
         if (oldBlip !== undefined) {
           oldBlip.focused.value = false;
+          // A request its component has not served yet (the view changed
+          // under it) must not take the focus back later.
+          oldBlip.focusRequest.value = null;
         }
       }
       blip.focused.value = true;

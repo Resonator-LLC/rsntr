@@ -54,6 +54,12 @@ export interface WaveUi {
   /** The participant whose card is open. */
   readonly participantCard: Signal<(AnchoredState & { readonly address: string }) | null>;
   readonly dialog: Signal<DialogState | null>;
+  /** The blip the view is rooted on (see `zoom.ts`); null: the whole conversation. */
+  readonly zoom: Signal<string | null>;
+  /** How many levels of replies are shown below the root of the view. */
+  readonly maxDepth: Signal<number>;
+  /** Whether threads that can be are shown flat (narrow screens; see `zoom.ts`). */
+  readonly flatten: Signal<boolean>;
   /** The `href` of a `link/wave` annotation value. */
   readonly waveLinkHref: (value: string) => string;
   /** The waveref a web link points to, if it is a link to a wave. */

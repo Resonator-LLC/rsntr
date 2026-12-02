@@ -9,8 +9,8 @@
 
 import { Announcer } from "./announce";
 import type { DirectoryEntry, ProbeResult } from "../../net/http";
-import { signal } from "@preact/signals";
-import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { effect, signal } from "@preact/signals";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 
 import type { OpenWave } from "../../client";
@@ -31,15 +31,15 @@ import type { Route } from "../contracts";
 import type { ProfileStore } from "../profiles/profileStore";
 import { AttachmentIdGenerator, WaveAttachments } from "./attachments";
 import { BlipMenu, Dialogs, ParticipantCard, ParticipantsBar, TagsBar, Toolbar } from "./chrome";
-import { ThreadItem } from "./Conversation";
+import { ConversationView } from "./Conversation";
 import { type WaveUi, WaveUiContext } from "./context";
 import { BackIcon } from "./icons";
 import { LazyActivator } from "./lazyViews";
 import { MentionPopup } from "./MentionPopup";
 import { ConversationStore } from "./store";
-import { ROOT_THREAD } from "./traversal";
 import { type BlipViewFactory, defaultBlipViewFactory } from "./viewFactory";
 import { waveRefOfUrl } from "./waveLinks";
+import { DEFAULT_MAX_DEPTH, flattensAtWidth, isFlatThread, maxDepthForWidth, viewRootFor } from "./zoom";
 import type { WavePreviews } from "./wavePreviews";
 import type { Digest } from "../../wire/search";
 
@@ -266,6 +266,9 @@ export function WaveView(props: WaveViewProps) {
       menu: signal(null),
       participantCard: signal(null),
       dialog,
+      zoom: signal(null),
+      maxDepth: signal(DEFAULT_MAX_DEPTH),
+      flatten: signal(false),
       waveLinkHref: (value) => {
         const route = routeOfWaveLink(value);
         if (route === null) {
@@ -358,6 +361,45 @@ export function WaveView(props: WaveViewProps) {
 
   const store = ui?.store ?? null;
   const hasConversation = store?.hasConversation.value ?? false;
+
+  // The view is rooted so that the focused blip is shown (see `zoom.ts`).
+  useEffect(() => {
+    if (ui === null) {
+      return;
+    }
+    return effect(() => {
+      const focused = ui.store.focusedId.value;
+      const maxDepth = ui.maxDepth.value;
+      const flat = ui.flatten.value ? (threadId: string) => isFlatThread(ui.store, threadId) : undefined;
+      const zoom = ui.zoom.peek();
+      const current = zoom !== null && ui.store.blips.has(zoom) ? zoom : null;
+      ui.zoom.value =
+        focused !== null && ui.store.blips.has(focused)
+          ? viewRootFor(ui.store, focused, current, maxDepth, flat)
+          : current;
+    });
+  }, [ui]);
+
+  // The narrower the conversation, the fewer levels of replies it shows.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (ui === null || el === null || typeof ResizeObserver !== "function") {
+      return;
+    }
+    const measure = (): void => {
+      const width = el.clientWidth;
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      if (width > 0 && rem > 0) {
+        ui.maxDepth.value = maxDepthForWidth(width / rem);
+        ui.flatten.value = flattensAtWidth(width / rem);
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ui, hasConversation]);
 
   // "New wave": edit the root blip (`StagesProvider.initNewWave`). Once per wave.
   const startedFor = useRef<OpenWave | null>(null);
@@ -544,6 +586,7 @@ export function WaveView(props: WaveViewProps) {
         <div
           class="wave-scroll"
           ref={(el) => {
+            scrollRef.current = el;
             if (el !== null) {
               ui.lazy.setRoot(el);
             }
@@ -553,7 +596,7 @@ export function WaveView(props: WaveViewProps) {
           onFocusIn={onFocusIn}
           onClick={onClick}
         >
-          <ThreadItem id={ROOT_THREAD} placement="root" />
+          <ConversationView />
         </div>
         <TagsBar />
         <BlipMenu />

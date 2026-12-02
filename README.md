@@ -71,9 +71,14 @@ the [Releases](https://github.com/Resonator-LLC/rsntr/releases) page
 ```sh
 rsntr login me@rsntr.net              # asks the password, keeps a token (mode 600)
 rsntr inbox                           # your waves; `rsntr unread`, `rsntr search with:bob@rsntr.net`
-rsntr read abc123                     # a wave by id (short ids are of your own server), whole up to 1M characters
+rsntr read abc123                     # a wave by id (short ids are of your own server), whole up to 1M characters;
+                                      # blips you had not read say (new), and it is marked read (--keep-unread: not)
+rsntr read abc123 --blip <blip>       # one blip (`--thread <thread>`: one thread)
 rsntr new "Lunch?" -m "Noon?" -w bob@resonator.network
 rsntr reply abc123 -m "Yes"           # at the end; `rsntr reply abc123 <blip> -m ...` replies to a blip
+rsntr reply abc123 <blip> --continue -m ...      # next in the blip's thread; `--after "words"` replies inside its text
+rsntr edit abc123 <blip> --find noon --replace one   # or `--append " more"`; `rsntr delete abc123 <blip>`
+rsntr mark-read abc123 [<blip>]
 echo "from a script" | rsntr reply abc123
 rsntr tool read_wave '{"wave_id": "rsntr.net/w+abc123"}'   # any MCP tool, raw JSON
 ```

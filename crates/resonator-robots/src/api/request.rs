@@ -248,6 +248,8 @@ params_properties! {
     TargetVersion => ("TARGET_VERSION", "targetVersion", Bytes),
     AttachmentData => ("ATTACHMENT_DATA", "attachmentData", AttachmentData),
     ImportedFromVersion => ("IMPORTED_FROM_VERSION", "importedFromVersion", Long),
+    ReturnUnread => ("RETURN_UNREAD", "returnUnread", Boolean),
+    UnreadBlipIds => ("UNREAD_BLIP_IDS", "unreadBlipIds", List),
 }
 
 impl fmt::Display for ParamsProperty {

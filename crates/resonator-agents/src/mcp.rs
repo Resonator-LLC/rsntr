@@ -118,7 +118,7 @@ const TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "read_wave",
         writes: false,
-        description: "Read a wave as a threaded outline: [blip id] author, time, then the text; replies indented. Give blip_id for one blip or thread_id for one thread. Long waves are cut to the server's limit for tool results (the middle blips go first, with markers) unless max_chars asks for more, up to 1000000.",
+        description: "Read a wave as a threaded outline: [blip id] author, time, (new) if you have not read it, then the text; replies indented. Give blip_id for one blip or thread_id for one thread. Long waves are cut to the server's limit for tool results (the middle blips go first, with markers) unless max_chars asks for more, up to 1000000.",
         schema: || {
             json!({"type": "object", "properties": {
             "wave_id": wave_param(),

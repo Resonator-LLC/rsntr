@@ -124,13 +124,24 @@ fn friendly(message: &str) -> String {
 
 /// Fetches a wavelet as the runner's participant.
 pub async fn fetch(runner: &dyn Runner, wave: &str, wavelet: &str) -> ToolResult<WaveView> {
-    let data = run_one(
-        runner,
-        "robot.fetchWave",
-        json!({"waveId": wave, "waveletId": wavelet}),
-    )
-    .await
-    .map_err(|e| format!("cannot read wave {wave}: {e}"))?;
+    fetch_with(runner, wave, wavelet, false).await
+}
+
+/// [`fetch`], with `unread` which blips the caller has not read (older
+/// servers ignore the request and every blip reads as read).
+async fn fetch_with(
+    runner: &dyn Runner,
+    wave: &str,
+    wavelet: &str,
+    unread: bool,
+) -> ToolResult<WaveView> {
+    let mut params = json!({"waveId": wave, "waveletId": wavelet});
+    if unread {
+        params["returnUnread"] = json!(true);
+    }
+    let data = run_one(runner, "robot.fetchWave", params)
+        .await
+        .map_err(|e| format!("cannot read wave {wave}: {e}"))?;
     WaveView::from_fetch(&data).ok_or_else(|| format!("wave {wave} has no conversation"))
 }
 
@@ -180,7 +191,7 @@ pub async fn read_wave(
     thread_id: Option<&str>,
     budget: usize,
 ) -> ToolResult<String> {
-    let view = fetch(runner, wave, wavelet).await?;
+    let view = fetch_with(runner, wave, wavelet, true).await?;
     let only = selection(&view, blip_id, thread_id)?;
     let full = only.is_some();
     let text = render(

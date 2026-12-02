@@ -20,7 +20,9 @@ use config::Account;
     about = "Resonator from the terminal: read and write waves on any Resonator server",
     after_help = "Sign in once with `rsntr login you@rsntr.net`. Scripts and agents can \
                   skip that and set RSNTR_SERVER and RSNTR_TOKEN instead.\n\
-                  Wave ids look like rsntr.net/w+abc123; on your own server `abc123` is enough."
+                  Wave ids look like rsntr.net/w+abc123; on your own server `abc123` is enough.\n\
+                  `rsntr read` marks what it shows read (--keep-unread does not) and marks \
+                  blips you had not read (new)."
 )]
 struct Cli {
     /// Print the server's JSON instead of a summary.
@@ -65,12 +67,22 @@ enum Command {
         #[arg(short = 'n', long, default_value_t = 20)]
         limit: u32,
     },
-    /// Read a wave.
+    /// Read a wave, then mark it read. Blips you had not read yet are
+    /// marked (new).
     Read {
         #[arg(allow_hyphen_values = true)]
         wave: String,
-        /// Mark it read afterwards.
+        /// Only this blip (it alone is marked read).
+        #[arg(long, allow_hyphen_values = true, conflicts_with = "thread")]
+        blip: Option<String>,
+        /// Only this thread, with its replies (nothing is marked read).
+        #[arg(long, allow_hyphen_values = true)]
+        thread: Option<String>,
+        /// Leave it unread.
         #[arg(long)]
+        keep_unread: bool,
+        /// Marking read is the default now; kept so old scripts still run.
+        #[arg(long, hide = true, conflicts_with = "keep_unread")]
         mark_read: bool,
         /// Most characters to show; a longer wave loses blips in the
         /// middle, with markers. The server allows up to 1000000 (older
@@ -98,6 +110,40 @@ enum Command {
         /// The text (else stdin, if it is not a terminal).
         #[arg(short, long)]
         message: Option<String>,
+        /// Go on in the blip's thread, right after it, instead of starting
+        /// a reply thread under it.
+        #[arg(long = "continue", requires = "blip", conflicts_with = "after")]
+        continue_thread: bool,
+        /// Reply inside the blip's text, right after these words (quoted
+        /// exactly as in the blip).
+        #[arg(long, requires = "blip")]
+        after: Option<String>,
+    },
+    /// Change a blip's text: replace words in it, or add to its end.
+    Edit {
+        #[arg(allow_hyphen_values = true)]
+        wave: String,
+        #[arg(allow_hyphen_values = true)]
+        blip: String,
+        /// The words to replace (the first time they occur).
+        #[arg(long, requires = "replace", conflicts_with = "append")]
+        find: Option<String>,
+        /// What to put instead.
+        #[arg(long, requires = "find")]
+        replace: Option<String>,
+        /// Replace every time the words occur.
+        #[arg(long, requires = "find")]
+        all: bool,
+        /// Text to add at the blip's end; a leading \n starts a new line.
+        #[arg(long, allow_hyphen_values = true)]
+        append: Option<String>,
+    },
+    /// Delete a blip, with its replies.
+    Delete {
+        #[arg(allow_hyphen_values = true)]
+        wave: String,
+        #[arg(allow_hyphen_values = true)]
+        blip: String,
     },
     /// Rename a wave.
     Title {
@@ -117,10 +163,12 @@ enum Command {
         wave: String,
         address: String,
     },
-    /// Mark a wave read.
+    /// Mark a wave, or one blip of it, read.
     MarkRead {
         #[arg(allow_hyphen_values = true)]
         wave: String,
+        #[arg(allow_hyphen_values = true)]
+        blip: Option<String>,
     },
     /// Call any of the server's MCP tools with JSON arguments.
     Tool {
@@ -217,15 +265,26 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         ),
         Command::Read {
             wave,
-            mark_read,
+            blip,
+            thread,
+            keep_unread,
+            mark_read: _,
             max_chars,
         } => {
             let account = account()?;
             let wave = wave_id(&account, &wave);
-            let arguments = json!({"wave_id": wave, "max_chars": max_chars});
+            let mut arguments = json!({"wave_id": wave, "max_chars": max_chars});
+            let mut mark = json!({"wave_id": wave});
+            if let Some(blip) = &blip {
+                arguments["blip_id"] = json!(blip_id(blip));
+                mark["blip_id"] = json!(blip_id(blip));
+            }
+            if let Some(thread) = &thread {
+                arguments["thread_id"] = json!(thread);
+            }
             let code = show(&account, "read_wave", arguments, json).await?;
-            if mark_read && code == ExitCode::SUCCESS {
-                let result = client::call(&account, "mark_read", json!({"wave_id": wave})).await?;
+            if !keep_unread && thread.is_none() && code == ExitCode::SUCCESS {
+                let result = client::call(&account, "mark_read", mark).await?;
                 if result.is_error {
                     bail!("{}", result.text);
                 }
@@ -247,22 +306,62 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             wave,
             blip,
             message,
+            continue_thread,
+            after,
         } => {
             let account = account()?;
             let wave = wave_id(&account, &wave);
             let text = text(message, true)?.unwrap_or_default();
-            match blip {
-                Some(blip) => (
-                    "reply_to_blip",
-                    json!({"wave_id": wave, "blip_id": blip_id(&blip), "text": text}),
+            match (blip, after) {
+                (Some(blip), Some(after)) => (
+                    "inline_reply",
+                    json!({"wave_id": wave, "blip_id": blip_id(&blip), "after_text": after,
+                           "text": text}),
                     account,
                 ),
-                None => (
+                (Some(blip), None) => (
+                    "reply_to_blip",
+                    json!({"wave_id": wave, "blip_id": blip_id(&blip), "text": text,
+                           "continue_thread": continue_thread}),
+                    account,
+                ),
+                (None, _) => (
                     "append_blip",
                     json!({"wave_id": wave, "text": text}),
                     account,
                 ),
             }
+        }
+        Command::Edit {
+            wave,
+            blip,
+            find,
+            replace,
+            all,
+            append,
+        } => {
+            let account = account()?;
+            let wave = wave_id(&account, &wave);
+            let mut arguments = json!({"wave_id": wave, "blip_id": blip_id(&blip)});
+            match (find, replace, append) {
+                (Some(find), Some(replace), None) => {
+                    arguments["find"] = json!(find);
+                    arguments["replace_with"] = json!(replace);
+                    arguments["replace_all"] = json!(all);
+                }
+                (None, None, Some(append)) => arguments["append"] = json!(append),
+                _ => bail!("give --find and --replace, or --append"),
+            }
+            ("edit_blip", arguments, account)
+        }
+        Command::Delete { wave, blip } => {
+            let account = account()?;
+            let wave = wave_id(&account, &wave);
+            (
+                "delete_blip",
+                json!({"wave_id": wave, "blip_id": blip_id(&blip)}),
+                account,
+            )
         }
         Command::Title { wave, title } => {
             let account = account()?;
@@ -291,10 +390,14 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 account,
             )
         }
-        Command::MarkRead { wave } => {
+        Command::MarkRead { wave, blip } => {
             let account = account()?;
             let wave = wave_id(&account, &wave);
-            ("mark_read", json!({"wave_id": wave}), account)
+            let mut arguments = json!({"wave_id": wave});
+            if let Some(blip) = blip {
+                arguments["blip_id"] = json!(blip_id(&blip));
+            }
+            ("mark_read", arguments, account)
         }
         Command::Tool { name, arguments } => {
             let arguments: Value =
@@ -346,7 +449,9 @@ fn summary(value: &Value) -> String {
                 ));
             }
         }
-        Value::Object(fields) if fields.is_empty() => out.push_str("Done.\n"),
+        Value::Object(fields) if fields.is_empty() || value == &json!({"ok": true}) => {
+            out.push_str("Done.\n");
+        }
         Value::Object(fields) => {
             for (key, value) in fields {
                 let value = value
@@ -473,5 +578,6 @@ mod tests {
             "wave_id: rsntr.net/w+a\n"
         );
         assert_eq!(clip(&"x".repeat(50), 10), "xxxxxxx...");
+        assert_eq!(summary(&json!({"ok": true})), "Done.\n");
     }
 }

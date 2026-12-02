@@ -8,7 +8,8 @@ use resonator_model::conversation::Conversation;
 use resonator_model::id::util::build_user_data_wavelet_id;
 use resonator_model::id::{ParticipantId, WaveletName};
 use resonator_model::supplement::{
-    DefaultFollow, SupplementedWaveImpl, WaveletBasedSupplement, WaveletDataView,
+    DefaultFollow, PrimitiveSupplementImpl, SupplementWaveView, SupplementedWaveImpl,
+    UserDataSupplement, WaveletBasedSupplement, WaveletDataView,
 };
 use resonator_server::account::AccountData;
 use resonator_server::waveserver::WaveletProvider;
@@ -75,7 +76,8 @@ pub(super) async fn notify(
     Ok(())
 }
 
-/// `robot.fetchWave`: a wavelet with all its blips and threads, or with
+/// `robot.fetchWave`: a wavelet with all its blips and threads (and with
+/// `returnUnread` the ids of the blips the participant has not read), or with
 /// `returnWaveletIds` the ids of the wave's wavelets the participant may
 /// access.
 pub(super) async fn fetch_wave(
@@ -136,8 +138,68 @@ pub(super) async fn fetch_wave(
             },
         )
     };
-    context.process_event(operation, &event);
+    if let EventProperties::OperationError { .. } = &event.properties {
+        context.process_event(operation, &event);
+        return Ok(());
+    }
+    let mut data = event.response_data();
+    // An extension: with `returnUnread` the blips the participant has not
+    // read, as `unreadBlipIds`.
+    if operation
+        .boolean(ParamsProperty::ReturnUnread)
+        .unwrap_or(false)
+        && let Some(unread) = unread_blips(context, &name, participant).await
+    {
+        data.insert(ParamsProperty::UnreadBlipIds, json!(unread));
+    }
+    context.construct_response(operation, data);
     Ok(())
+}
+
+/// The blips of a wavelet the participant has not read, from their
+/// user-data wavelet (every blip, if they never read the wave). Read-only:
+/// `None` when the user data cannot be had.
+async fn unread_blips(
+    context: &mut OperationContext<'_>,
+    name: &WaveletName,
+    participant: &ParticipantId,
+) -> Option<Vec<String>> {
+    let user_data_id = build_user_data_wavelet_id(participant).ok()?;
+    // Opening a user-data wavelet that does not exist would create it.
+    let candidate = WaveletName::of(name.wave_id.clone(), user_data_id.clone());
+    let opened = context
+        .open_wavelets()
+        .iter()
+        .any(|wavelet| wavelet.wavelet_name() == candidate);
+    let exists = opened
+        || context
+            .executor
+            .server
+            .get_versions(&candidate)
+            .await
+            .is_ok_and(|versions| versions.is_some());
+    if !exists {
+        let conversation = context.wavelet(name, participant).ok()?.data();
+        let view = WaveletDataView::new(participant.clone(), [conversation]);
+        return Some(view.blip_versions(&name.wavelet_id).into_keys().collect());
+    }
+    let user_data_name = context
+        .open_wavelet(&name.wave_id, &user_data_id, participant)
+        .await
+        .ok()?;
+    let state = PrimitiveSupplementImpl::copy_of(&UserDataSupplement::new(
+        context.wavelet(&user_data_name, participant).ok()?.data(),
+    ));
+    let conversation = context.wavelet(name, participant).ok()?.data();
+    let view = WaveletDataView::new(participant.clone(), [conversation]);
+    let blips = view.blip_versions(&name.wavelet_id);
+    let supplement = SupplementedWaveImpl::new(state, view, DefaultFollow::Always);
+    Some(
+        blips
+            .into_keys()
+            .filter(|blip| supplement.is_unread(&name.wavelet_id, blip))
+            .collect(),
+    )
 }
 
 /// The number of results of a search that does not say

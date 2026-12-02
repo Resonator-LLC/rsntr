@@ -290,6 +290,36 @@ async fn search_read_reply_and_edit_with_a_bearer_token() {
     let (is_error, text) = mcp.tool("list_unread", json!({})).await;
     assert!(!is_error, "{text}");
 
+    // Bob sees what he has not read, marked (new), until he marks it read.
+    let bob = Mcp {
+        server: &server,
+        token: server.token("bob", &["read", "write"]).await,
+    };
+    let (_, text) = bob.tool("read_wave", json!({"wave_id": wave})).await;
+    assert!(
+        text.contains("New: ") && text.contains(&format!("[{root}] alice@example.com, ")),
+        "{text}"
+    );
+    assert!(
+        text.lines()
+            .any(|line| line.contains(&root) && line.ends_with(" (new)")),
+        "{text}"
+    );
+    server
+        .wait_until("bob's unread lists the wave", || async {
+            bob.tool("list_unread", json!({})).await.1.contains(&wave)
+        })
+        .await;
+    let (is_error, text) = bob.tool("mark_read", json!({"wave_id": wave})).await;
+    assert!(!is_error, "{text}");
+    let (_, text) = bob.tool("read_wave", json!({"wave_id": wave})).await;
+    assert!(!text.contains("(new)") && !text.contains("New: "), "{text}");
+    server
+        .wait_until("bob's unread no longer lists the wave", || async {
+            !bob.tool("list_unread", json!({})).await.1.contains(&wave)
+        })
+        .await;
+
     let (_, text) = mcp
         .tool("read_wave", json!({"wave_id": wave, "blip_id": reply_id}))
         .await;

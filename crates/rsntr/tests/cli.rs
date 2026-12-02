@@ -64,6 +64,14 @@ async fn a_person_uses_waves_from_the_terminal() {
     }
     let file = dir.path().join("rsntr").join("config.toml");
 
+    let bob_file = dir.path().join("bob").join("config.toml");
+    let run_as = |file: &Path, args: Vec<String>, stdin: Option<String>| {
+        let file = file.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            rsntr(&file, &args, stdin.as_deref())
+        })
+    };
     let run = |args: Vec<String>, stdin: Option<String>| {
         let file = file.clone();
         tokio::task::spawn_blocking(move || {
@@ -145,6 +153,116 @@ async fn a_person_uses_waves_from_the_terminal() {
     ] {
         assert!(out.contains(text), "{text} in {out}");
     }
+
+    // Bob writes; Alice sees it (new) until she reads it without
+    // --keep-unread.
+    let bob_login = args(&[
+        "login",
+        "bob@example.com",
+        "--server",
+        &server,
+        "--password-stdin",
+    ]);
+    ok(
+        &run_as(&bob_file, bob_login, Some("bob-password-long\n".into()))
+            .await
+            .unwrap(),
+    );
+    ok(
+        &run_as(&bob_file, args(&["reply", &wave, "-m", "From Bob."]), None)
+            .await
+            .unwrap(),
+    );
+    let unread_lists = |listed: bool| {
+        let run = &run;
+        let wave = wave.clone();
+        async move {
+            for _ in 0..100 {
+                let out = ok(&run(args(&["unread"]), None).await.unwrap());
+                if out.contains(&wave) == listed {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            panic!("unread should list {wave}: {listed}");
+        }
+    };
+    unread_lists(true).await;
+    let out = ok(&run(args(&["read", &short, "--keep-unread"]), None)
+        .await
+        .unwrap());
+    let new_line = out
+        .lines()
+        .find(|line| line.contains("bob@example.com, ") && line.ends_with(" (new)"));
+    assert!(new_line.is_some() && out.contains("New: "), "{out}");
+    unread_lists(true).await;
+    let out = ok(&run(args(&["read", &short]), None).await.unwrap());
+    assert!(out.contains("(new)"), "{out}");
+    unread_lists(false).await;
+    let out = ok(&run(args(&["read", &short, "--keep-unread"]), None)
+        .await
+        .unwrap());
+    assert!(!out.contains("(new)"), "{out}");
+
+    // One blip; and the other ways to write.
+    let out = ok(&run(args(&["read", &short, "--blip", root_short]), None)
+        .await
+        .unwrap());
+    assert!(
+        out.contains("Shall we meet?") && !out.contains("At noon."),
+        "{out}"
+    );
+    let reply = |list: &[&str]| {
+        let mut list = list.to_vec();
+        list.insert(0, "--json");
+        let run = &run;
+        let list = args(&list);
+        async move {
+            let out = ok(&run(list, None).await.unwrap());
+            let value: Value = serde_json::from_str(&out).unwrap();
+            value["blip_id"].as_str().unwrap().to_owned()
+        }
+    };
+    let later = reply(&["reply", &short, root_short, "--continue", "-m", "Or later."]).await;
+    reply(&[
+        "reply", &short, root_short, "--after", "meet", "-m", "Where?",
+    ])
+    .await;
+    let out = ok(&run(
+        args(&[
+            "edit",
+            &short,
+            &later,
+            "--find",
+            "later",
+            "--replace",
+            "at one",
+        ]),
+        None,
+    )
+    .await
+    .unwrap());
+    assert!(out.contains("replaced: 1"), "{out}");
+    ok(
+        &run(args(&["edit", &short, &later, "--append", " Maybe."]), None)
+            .await
+            .unwrap(),
+    );
+    let out = ok(&run(args(&["read", &short]), None).await.unwrap());
+    assert!(
+        out.contains("Or at one. Maybe.") && out.contains("Where?"),
+        "{out}"
+    );
+    let output = run(args(&["edit", &short, &later]), None).await.unwrap();
+    assert!(!output.status.success());
+    let out = ok(&run(args(&["delete", &short, &later]), None).await.unwrap());
+    assert!(out.contains("deleted"), "{out}");
+    let out = ok(&run(args(&["mark-read", &short, root_short]), None)
+        .await
+        .unwrap());
+    assert_eq!(out, "Done.\n");
+    let out = ok(&run(args(&["read", &short]), None).await.unwrap());
+    assert!(!out.contains("Or at one."), "{out}");
 
     // Errors of the tools reach people, with a failing exit code.
     let output = run(args(&["read", "example.com/w+nothere"]), None)

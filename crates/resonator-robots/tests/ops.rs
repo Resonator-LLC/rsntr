@@ -1792,6 +1792,75 @@ async fn folder_action_marks_read_in_the_user_data_wavelet() {
     assert_eq!("Access rejected", error_of(&responses[0]));
 }
 
+#[tokio::test]
+async fn fetch_wave_returns_unread_blips_on_request() {
+    let fixture = Fixture::new();
+    let executor = fixture.executor();
+    let wave = new_wave(&executor, &alice(), &["bob@example.com"]).await;
+    let fetch = |id: &str| {
+        op(OperationType::RobotFetchWave, id, &wave).with(ParamsProperty::ReturnUnread, true)
+    };
+    let unread = |response: &JsonRpcResponse| -> Vec<String> {
+        response.typed(ParamsProperty::UnreadBlipIds).unwrap()
+    };
+    // Bob never read the wave: everything is unread, and fetching does not
+    // make his user-data wavelet.
+    let result = executor
+        .execute_detailed(&bob(), Registry::DataApi, &[fetch("fetch")], None)
+        .await;
+    assert_ok(&result.responses);
+    assert_eq!(vec![wave.root_blip.clone()], unread(&result.responses[0]));
+    assert!(result.submissions.is_empty());
+    // Without the flag the response is the original's.
+    let responses = executor
+        .execute(
+            &bob(),
+            Registry::DataApi,
+            vec![op(OperationType::RobotFetchWave, "plain", &wave)],
+        )
+        .await;
+    assert!(
+        !responses[0]
+            .data()
+            .unwrap()
+            .contains_key(&ParamsProperty::UnreadBlipIds)
+    );
+    // Read, then nothing is unread, and fetching submits nothing.
+    let responses = executor
+        .execute(
+            &bob(),
+            Registry::DataApi,
+            vec![
+                op(OperationType::RobotFolderAction, "read", &wave)
+                    .with(ParamsProperty::ModifyHow, "markAsRead"),
+            ],
+        )
+        .await;
+    assert_ok(&responses);
+    let result = executor
+        .execute_detailed(&bob(), Registry::DataApi, &[fetch("fetch")], None)
+        .await;
+    assert!(unread(&result.responses[0]).is_empty());
+    assert!(result.submissions.is_empty());
+    // Alice writes more: only her new blip is unread for Bob.
+    let responses = executor
+        .execute(
+            &alice(),
+            Registry::DataApi,
+            vec![
+                op(OperationType::WaveletAppendBlip, "append", &wave)
+                    .with(ParamsProperty::BlipData, new_blip(&wave, "TBD_1", "\nmore")),
+            ],
+        )
+        .await;
+    assert_ok(&responses);
+    let appended = data_string(&responses[0], ParamsProperty::NewBlipId);
+    let responses = executor
+        .execute(&bob(), Registry::DataApi, vec![fetch("fetch")])
+        .await;
+    assert_eq!(vec![appended], unread(&responses[0]));
+}
+
 struct MemoryAttachments {
     stored: Mutex<BTreeMap<String, (WaveletName, RawAttachmentData)>>,
 }

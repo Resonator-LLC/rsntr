@@ -33,6 +33,9 @@ pub struct BlipInfo {
     pub reply_threads: Vec<String>,
     /// The addresses `@`-mentioned in the blip (`mention/user`).
     pub mentions: Vec<String>,
+    /// Not read yet by whoever fetched the wave (`unreadBlipIds`, when
+    /// asked for with `returnUnread`).
+    pub unread: bool,
 }
 
 /// A wavelet's conversation, from a `robot.fetchWave` response.
@@ -100,6 +103,7 @@ impl WaveView {
         {
             view.root_thread.push(root.to_owned());
         }
+        let unread = strings(&data["unreadBlipIds"]);
         if let Some(blips) = data.get("blips").and_then(Value::as_object) {
             for (id, blip) in blips {
                 view.blips.insert(
@@ -112,6 +116,7 @@ impl WaveView {
                         modified: blip["lastModifiedTime"].as_i64().unwrap_or(0),
                         reply_threads: strings(&blip["replyThreadIds"]),
                         mentions: mentions_of(&blip["annotations"]),
+                        unread: unread.contains(id),
                     },
                 );
             }
@@ -302,10 +307,11 @@ fn render_blip(view: &WaveView, id: &str, depth: usize, mark: bool, max_text: us
         return format!("{indent}[{id}] (not available)\n");
     };
     let mut out = format!(
-        "{indent}[{id}] {}, {}{}{}\n",
+        "{indent}[{id}] {}, {}{}{}{}\n",
         blip.creator,
         format_time(blip.modified),
         if depth > 0 { " (reply)" } else { "" },
+        if blip.unread { " (new)" } else { "" },
         if mark {
             "  <== the message you are answering"
         } else {
@@ -324,8 +330,17 @@ fn render_blip(view: &WaveView, id: &str, depth: usize, mark: bool, max_text: us
 
 /// The header lines: title, ids, participants.
 pub fn header(view: &WaveView) -> String {
+    let unread = view.blips.values().filter(|blip| blip.unread).count();
+    let unread = if unread > 0 {
+        format!(
+            "New: {unread} of {} blips, marked (new)\n",
+            view.blips.len()
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "Title: {}\nWave: {} (wavelet {})\nParticipants: {}\n\n",
+        "Title: {}\nWave: {} (wavelet {})\nParticipants: {}\n{unread}\n",
         if view.title.trim().is_empty() {
             "(untitled)"
         } else {
@@ -439,6 +454,46 @@ mod tests {
     }
 
     #[test]
+    fn unread_blips_are_marked_new() {
+        let view = sample();
+        assert!(view.blips.values().all(|blip| !blip.unread));
+        assert!(!header(&view).contains("New:"));
+        let mut data = json!({
+            "waveletData": {"waveId": "example.com/w+a", "waveletId": "example.com/conv+root",
+                            "rootThread": {"id": "", "blipIds": ["b+1", "b+2"]}},
+            "blips": {
+                "b+1": {"creator": "alice@example.com", "content": "\nHi", "lastModifiedTime": 1_000},
+                "b+2": {"creator": "bob@example.com", "content": "\nHello", "lastModifiedTime": 2_000}
+            },
+        });
+        data["unreadBlipIds"] = json!(["b+2"]);
+        let view = WaveView::from_fetch(&data).unwrap();
+        let text = render(
+            &view,
+            &RenderOptions {
+                budget: 10_000,
+                keep: Vec::new(),
+                mark: None,
+                only: None,
+            },
+        );
+        assert!(text.contains("New: 1 of 2 blips"), "{text}");
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("[b+2] bob@example.com") && l.ends_with(" (new)")),
+            "{text}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("[b+1]") && !l.contains("(new)")),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn answers_nest_under_root_blips_and_continue_side_threads() {
         let view = sample();
         // A message in the root thread gets an indented reply.
@@ -533,6 +588,7 @@ mod tests {
                     modified: 100 + i,
                     reply_threads: Vec::new(),
                     mentions: Vec::new(),
+                    unread: false,
                 },
             );
         }

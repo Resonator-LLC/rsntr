@@ -1793,6 +1793,7 @@ mod tests {
                             modified: 0,
                             reply_threads: Vec::new(),
                             mentions: Vec::new(),
+                            unread: false,
                         },
                     )
                 })

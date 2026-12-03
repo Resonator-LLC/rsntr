@@ -1,8 +1,8 @@
 # Client architecture
 
 The web client is one shell and a list of projections. A projection is a
-view over the user's waves: Conversations today; Agenda, Calendar, Notes
-and Map later. The shell knows no projection by name. It draws what the
+view over the user's waves: Conversations, Agenda, Calendar, Notes and
+Map. The shell knows no projection by name. It draws what the
 registry holds.
 
 Read this file and the code it names. Nothing else is needed to add a
@@ -250,9 +250,19 @@ a reserved id. `#~settings/<segment>` parses and gives
 - The switcher is drawn twice by `ProjectionSwitcher`: in the top bar
   (`.switcher-top`, wide) and as the last child of `.app`
   (`.switcher-bottom`, phone). CSS shows one. With one projection
-  registered neither is drawn. In a window narrower than 72em the top
+  registered neither is drawn. In a window narrower than 80em the top
   switcher shows icons only, and "Saved" and the words "Sign out" go, so
-  the search box keeps its room (`switcher.css`).
+  the search box keeps its room; under 60em the mark stands for the
+  product's name and the dot for the state of the connection
+  (`switcher.css`). Only the search box gives way when the bar is full.
+- A tab of the tab bar is as wide as its name needs. Where the names do
+  not fit side by side (under 22em: very large text) the tabs show icons.
+- At phone width the first row of the top bar is always one row.
+  "Unsaved..." is a dot on the status button there, not words: words
+  would wrap sign out to a second row and move the page each time a
+  change is saved. `e2e/shell/bars.spec.ts` measures all of this at eight
+  widths, at 200% text and in high contrast. Run it after adding a
+  projection or anything to the top bar.
 - The tab bar pads itself by the bottom safe area (`--safe-bottom`,
   set in `mobile.css`). While it shows, `.app-body` has no bottom padding.
 - At phone width the tab bar is hidden while `route.wave` is not null (a
@@ -748,9 +758,9 @@ Each projection gets a `<id>.phone.spec.ts` next to its desktop spec.
   registry must never hold a fake projection, so `e2e/shell/harness/` is
   a page that starts the real app with one more projection ("Probe"),
   served by Vite with the API proxied to the test server
-  (`e2e/shell/support.ts`). The built client has two projections now
-  (Conversations, Agenda); `e2e/app/agenda*.spec.ts` test its switcher
-  and tab bar directly.
+  (`e2e/shell/support.ts`). The built client has five projections
+  (Conversations, Agenda, Calendar, Notes, Map); the specs of each in
+  `e2e/app/` go through its switcher and tab bar.
 - Screenshot tests (`npm run test:visual`) compare pixels of the built
   client. They need Docker (`DOCKER="sudo -n docker"` where it needs
   sudo). CI runs them. Run them after any change to CSS or to the order of

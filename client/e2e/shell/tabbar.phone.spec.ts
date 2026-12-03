@@ -80,13 +80,19 @@ test("a tab bar at the bottom that switches", async ({ page }, testInfo) => {
   expect(Math.abs(box.width - view.width)).toBeLessThanOrEqual(1);
   const body = (await page.locator(".app-body").boundingBox())!;
   expect(Math.abs(body.y + body.height - box.y)).toBeLessThanOrEqual(1);
-  // Each tab is a touch target (44px), and they share the width.
+  // Each tab is a touch target (44px) with its whole name, and together
+  // they take the width: a tab is as wide as its name needs.
   const tabs = await bar(page).getByRole("link").all();
+  let across = 0;
   for (const tab of tabs) {
     const t = (await tab.boundingBox())!;
     expect(t.height).toBeGreaterThanOrEqual(44);
-    expect(Math.abs(t.width - view.width / tabs.length)).toBeLessThanOrEqual(1);
+    expect(t.width).toBeGreaterThanOrEqual(44);
+    across += t.width;
+    const cut = await tab.locator(".switcher-name").evaluate((name) => name.scrollWidth > name.clientWidth + 1);
+    expect(cut, await tab.innerText()).toBe(false);
   }
+  expect(Math.abs(across - view.width)).toBeLessThanOrEqual(2);
   await noSidewaysScroll(page);
   await shoot(page, `shell-tabbar-${testInfo.project.name}`);
 

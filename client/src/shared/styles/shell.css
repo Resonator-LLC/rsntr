@@ -88,13 +88,22 @@
   background: var(--c-topbar-text-2);
 }
 
+/* Only the search box gives way when the bar is full: nothing else
+   shrinks or breaks into two lines. */
 .topbar-status {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--sp-3);
   margin-inline-start: auto;
   font-size: var(--fs-sm);
   color: var(--c-topbar-text-2);
+  white-space: nowrap;
+}
+.topbar-brand,
+.topbar-signout {
+  flex: none;
+  white-space: nowrap;
 }
 
 .topbar-saved.is-unsaved {
@@ -326,6 +335,35 @@ button.topbar-net[aria-pressed="true"] {
     max-width: none;
     margin: 0 0 var(--sp-2);
   }
+  /* The first row stays one row. There is no room for "Unsaved..." beside
+     the brand, the status and sign out, and a second row would push the
+     page down each time a change is on its way: a dot on the status
+     button says it (the words stay for screen readers). */
+  .topbar-status {
+    position: relative;
+  }
+  .topbar-saved.is-unsaved {
+    position: absolute;
+    inset-inline-start: -0.125rem;
+    top: 0.0625rem;
+    width: 0.75rem;
+    height: 0.75rem;
+    box-sizing: border-box;
+    border: 2px solid var(--c-topbar);
+    border-radius: 50%;
+    background: var(--c-topbar-warn);
+    overflow: hidden;
+    text-indent: 2rem;
+  }
+  /* "New version" needs the room of the product's name and the status text. */
+  .topbar:has(.topbar-update) :is(.topbar-product, .topbar-net-text) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .app:has(.app-body-wave) .topbar-search,
   .app:has(.app-body-settings) .topbar-search {
     display: none;
@@ -525,9 +563,9 @@ button.topbar-net[aria-pressed="true"] {
   height: 3rem;
 }
 
-/* Very large text on a phone: the mark stands for the name, the status
+/* A small phone: the parts of the bar stand closer, and the status stands
    for the settings gear. */
-@container app (max-width: 18em) {
+@container app (max-width: 21.99em) {
   .topbar,
   .topbar-status {
     gap: var(--sp-1);
@@ -535,6 +573,9 @@ button.topbar-net[aria-pressed="true"] {
   .topbar-net .icon {
     display: none;
   }
+}
+/* Very large text on a phone: the mark stands for the name. */
+@container app (max-width: 18em) {
   .topbar-product {
     position: absolute;
     width: 1px;
@@ -542,5 +583,21 @@ button.topbar-net[aria-pressed="true"] {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+/* Larger still: the dot alone says whether the server is reached. */
+@container app (max-width: 11em) {
+  .topbar-net-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  button.topbar-net {
+    position: relative;
+    justify-content: center;
+    min-width: var(--tap);
   }
 }

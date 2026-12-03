@@ -1,0 +1,46 @@
+# resonator@@DOMAIN@: the public dev server for name@@DOMAIN@. Every push
+# to main is deployed here (deploy/dev/README.md). Its data is kept across
+# deploys, like a production server, so every build must migrate cleanly.
+domain = "@DOMAIN@"
+listen = ["127.0.0.1:@PORT@"]
+database_path = "/var/lib/resonator/@DOMAIN@/resonator.db"
+registration_enabled = true
+trusted_proxies = ["127.0.0.1", "::1"]
+cookie_secure = "always"
+
+# Federation with rsntr.net, resonator.network and standalone phones. A
+# broken build can reach other servers: that is the price of testing the
+# real paths.
+[federation]
+enabled = true
+mode = "open"
+relay = "https://rly.rsntr.net"
+listen = "0.0.0.0:@FEDPORT@"
+
+# As on the official servers, with a smaller cap for a smaller host.
+[apps]
+enabled = true
+max_instances = 8
+
+[webrtc]
+enabled = true
+listen = "0.0.0.0:@RTCPORT@"
+advertise = "@PUBLIC_IP@:@RTCPORT@"
+
+# TODO(ledger): switch the ledger on here, before rsntr.net gets it. Its
+# config keys are being added on another branch; fill them in when that
+# branch is merged, not before (a key this build does not know may stop
+# the server from starting).
+#
+# TODO(ledger): AI agents ([ai] providers and [[ai.agents]]) stay off until
+# they are paid from the account's balance through the ledger. Registration
+# is open here, so an agent paid by the operator would let anyone spend the
+# operator's money. Keep the provider API key in a root-owned file named in
+# config, never in this template.
+#
+# TODO(web-push): Web Push keys for browsers. The config keys are being
+# added on another branch. The keys themselves are secrets: put them in a
+# file on the host, mode 600, owned by resonator, and name it here.
+#
+# Not set: [push] relay (APNs/FCM through psh.rsntr.net). Add it when the
+# push relay is meant to serve this server too.

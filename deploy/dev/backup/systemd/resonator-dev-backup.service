@@ -1,0 +1,14 @@
+# One backup of the public dev server to the bucket. A user unit on the
+# backup machine; the scripts are installed in ~/.local/lib/resonator-dev-backup
+# and read ~/.config/resonator-dev-backup/env (see README.md).
+[Unit]
+Description=Back up the public dev server to the bucket
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# aws (the AWS CLI) is often installed in ~/.local/bin.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/lib/resonator-dev-backup/backup.sh
+TimeoutStartSec=30min

@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly restore test of the public dev server backups
+
+[Timer]
+OnCalendar=Mon *-*-* 05:30:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,14 @@
+# Tries a restore of the latest backup of the public dev server into a
+# temporary directory and checks it (restore-test.sh). A user unit, like
+# resonator-dev-backup.service.
+[Unit]
+Description=Try a restore of the latest dev server backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# aws (the AWS CLI) is often installed in ~/.local/bin.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/lib/resonator-dev-backup/restore-test.sh latest
+TimeoutStartSec=30min

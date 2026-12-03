@@ -38,7 +38,9 @@ export const NODE_BINARY =
 export const DOMAIN = "example.com";
 
 export const CSP =
-  "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; img-src 'self' https://tile.openstreetmap.org; " +
+  "connect-src 'self' https://nominatim.openstreetmap.org; " +
+  "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 const API_PREFIXES = [
   "/auth",

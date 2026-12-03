@@ -2265,6 +2265,7 @@ async fn the_other_endpoints() {
     assert_eq!(
         headers["content-security-policy"],
         "default-src 'self'; img-src 'self' https://tile.openstreetmap.org; \
+         connect-src 'self' https://nominatim.openstreetmap.org; \
          frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     );
     assert_eq!(headers["cache-control"], "no-store");
@@ -2296,6 +2297,10 @@ async fn the_other_endpoints() {
     assert_eq!(
         session["image_hosts"],
         json!(["https://tile.openstreetmap.org"])
+    );
+    assert_eq!(
+        session["place_search_hosts"],
+        json!(["https://nominatim.openstreetmap.org"])
     );
     assert_eq!(session.get("address"), None);
     assert_eq!(session.get("socket_token"), None);

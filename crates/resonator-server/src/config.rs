@@ -62,6 +62,9 @@ pub const DEFAULT_CONFIG_FILE: &str = "resonator.toml";
 /// The image host allowed by default: the OpenStreetMap tile server.
 pub const DEFAULT_IMAGE_HOST: &str = "https://tile.openstreetmap.org";
 
+/// The place search host allowed by default: OpenStreetMap's Nominatim.
+pub const DEFAULT_PLACE_SEARCH_HOST: &str = "https://nominatim.openstreetmap.org";
+
 /// A configuration that cannot be loaded or is invalid.
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -146,6 +149,10 @@ pub struct Config {
     /// besides the server's own that the web client may load images from,
     /// such as map tiles. Empty for the server's own only.
     pub image_hosts: Vec<String>,
+    /// Origins (`https://host[:port]`, the host may start with `*.`)
+    /// the web client may connect to for place search (a Nominatim
+    /// service). The first is used. Empty turns place search off.
+    pub place_search_hosts: Vec<String>,
     /// Shortest password accepted at registration (the original accepts
     /// any, including none).
     pub password_min_length: usize,
@@ -402,6 +409,7 @@ impl Default for Config {
             trusted_proxies: Vec::new(),
             allowed_origins: Vec::new(),
             image_hosts: vec![DEFAULT_IMAGE_HOST.to_owned()],
+            place_search_hosts: vec![DEFAULT_PLACE_SEARCH_HOST.to_owned()],
             password_min_length: 8,
             login_max_failures: 5,
             login_backoff_base_secs: 5,
@@ -944,12 +952,17 @@ impl Config {
                 ));
             }
         }
-        for host in &self.image_hosts {
-            if !is_image_host(host) {
-                return invalid(format!(
-                    "image_hosts: '{host}' is not of the form https://host[:port] \
-                     (the host may start with '*.')"
-                ));
+        for (name, hosts) in [
+            ("image_hosts", &self.image_hosts),
+            ("place_search_hosts", &self.place_search_hosts),
+        ] {
+            for host in hosts {
+                if !is_csp_host(host) {
+                    return invalid(format!(
+                        "{name}: '{host}' is not of the form https://host[:port] \
+                         (the host may start with '*.')"
+                    ));
+                }
             }
         }
         for (name, value) in [
@@ -1189,7 +1202,7 @@ impl Config {
 /// Whether `host` is an `https://host[:port]` origin fit for the content
 /// security policy: the host is DNS labels (letters, digits, hyphens),
 /// the first may be `*`; no path, quotes or separators.
-fn is_image_host(host: &str) -> bool {
+fn is_csp_host(host: &str) -> bool {
     let Some(authority) = host.strip_prefix("https://") else {
         return false;
     };
@@ -1407,6 +1420,44 @@ mod tests {
             };
             let error = config.validate().unwrap_err().to_string();
             assert!(error.contains("image_hosts"), "{bad:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn place_search_hosts_default_to_nominatim_and_are_checked() {
+        assert_eq!(
+            Config::default().place_search_hosts,
+            [DEFAULT_PLACE_SEARCH_HOST]
+        );
+        let parse = |text: &str| Config::from_toml(text).unwrap();
+        let config = parse("place_search_hosts = [\"https://search.example.com:8443\"]");
+        config.validate().unwrap();
+        assert_eq!(
+            config.place_search_hosts,
+            ["https://search.example.com:8443"]
+        );
+        let config = parse("place_search_hosts = []");
+        config.validate().unwrap();
+        assert!(config.place_search_hosts.is_empty());
+        for bad in [
+            "",
+            "nominatim.openstreetmap.org",
+            "http://nominatim.openstreetmap.org",
+            "https://nominatim.openstreetmap.org/",
+            "https://nominatim.openstreetmap.org/search",
+            "https://n.example.com 'unsafe-eval'",
+            "https://n.example.com;script-src *",
+            "wss://n.example.com",
+            "'self'",
+            "*",
+            "data:",
+        ] {
+            let config = Config {
+                place_search_hosts: vec![bad.to_owned()],
+                ..Config::default()
+            };
+            let error = config.validate().unwrap_err().to_string();
+            assert!(error.contains("place_search_hosts"), "{bad:?}: {error}");
         }
     }
 

@@ -127,6 +127,9 @@ pub(super) async fn session(State(state): State<AppState>, context: Context) -> 
         // Where the client may load images from besides this server, such
         // as map tiles; the content security policy allows the same.
         "image_hosts": state.config.image_hosts,
+        // Where the client may search for places (a Nominatim service);
+        // the content security policy allows connecting to the same.
+        "place_search_hosts": state.config.place_search_hosts,
     });
     // Where else one may register; only when configured.
     if state.config.registration_open() && !state.config.other_servers.is_empty() {

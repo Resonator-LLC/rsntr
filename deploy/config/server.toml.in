@@ -9,6 +9,9 @@ cookie_secure = "always"
 # Where the web client may load images from besides this server (map
 # tiles). Left at the default, the OpenStreetMap tile server:
 # image_hosts = ["https://tile.openstreetmap.org"]
+# Where the web client may search for places by name (the map). Left at
+# the default, OpenStreetMap's Nominatim; [] turns place search off:
+# place_search_hosts = ["https://nominatim.openstreetmap.org"]
 
 [federation]
 enabled = true

@@ -195,8 +195,14 @@ fn root_of(wave: &str) -> Option<WaveletName> {
 
 /// The tag of a reminder's notification: the wave and the time it is
 /// due, so that the notice and the push of one reminder replace each
-/// other, and two reminders of one item do not.
-fn tag(wave: &str, due_at: i64) -> String {
+/// other, and two reminders of one item do not. For a wave id so long
+/// that the tag would pass [`MAX_TAG_BYTES`] bytes of UTF-8, the first
+/// 16 bytes of the SHA-256 of the wave id, in hex, stand for it.
+///
+/// The client makes the same tag for its own ring (`reminderTag` in
+/// `client/src/util/reminderTag.ts`). The shared test file has cases
+/// (`tags` in `testdata/planner/items.json`); change both sides together.
+pub(super) fn tag(wave: &str, due_at: i64) -> String {
     let tag = format!("{wave}/reminder/{due_at}");
     if tag.len() <= MAX_TAG_BYTES {
         return tag;
@@ -204,6 +210,13 @@ fn tag(wave: &str, due_at: i64) -> String {
     let digest = Sha256::digest(wave.as_bytes());
     let short: String = digest.iter().take(16).map(|b| format!("{b:02x}")).collect();
     format!("{short}/reminder/{due_at}")
+}
+
+/// The wave id a push carries. One too long for a push is left out,
+/// so the reminder is still pushed: its tag has a hash then, and a tap
+/// opens the route.
+fn pushed_wave(wave: &str) -> Option<String> {
+    (wave.len() <= MAX_ID_BYTES).then(|| wave.to_owned())
 }
 
 impl Planner {
@@ -597,7 +610,7 @@ impl Inner {
                     body,
                     route,
                     tag,
-                    wave_id: Some(row.wave.clone()),
+                    wave_id: pushed_wave(&row.wave),
                     item_id: Some(item.id),
                 },
             );
@@ -684,6 +697,17 @@ mod tests {
         assert!(short.len() <= MAX_TAG_BYTES, "{short}");
         assert!(short.ends_with("/reminder/1795702683000"));
         assert_ne!(short, tag(&format!("{long}b"), 1_795_702_683_000));
+    }
+
+    #[test]
+    fn a_push_leaves_out_a_wave_id_that_is_too_long() {
+        assert_eq!(
+            pushed_wave("example.com/w+abc").as_deref(),
+            Some("example.com/w+abc")
+        );
+        let longest = format!("example.com/w+{}", "a".repeat(MAX_ID_BYTES - 14));
+        assert_eq!(pushed_wave(&longest), Some(longest.clone()));
+        assert_eq!(pushed_wave(&format!("{longest}a")), None);
     }
 
     #[test]

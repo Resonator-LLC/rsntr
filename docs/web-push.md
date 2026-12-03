@@ -217,7 +217,8 @@ notification of the same notice (`Notifier.tag` in
 `client/src/app/notifier.ts`). So when a tab is open and also shows the
 notice, the two notifications replace each other and the person sees one.
 For `reminder` the tag is what the reminder job chose:
-`<waveId>/reminder/<due time in ms>`, the tag of the `reminder` notice.
+`<waveId>/reminder/<due time in ms>`, the tag of the `reminder` notice
+(with a hash in place of a wave id that is too long for 200 bytes).
 The web client's service worker opens a tapped reminder at
 `/#~agenda:<waveId>` (the item in the planner) and uses `route` only when
 the push names no wave. It shows a reminder also while the person looks

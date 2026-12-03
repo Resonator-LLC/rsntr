@@ -20,6 +20,8 @@
 // All three use the tag `<waveId>/reminder/<due ms>` (`reminderTag`), so
 // the browser shows one notification, and this tab shows it once.
 
+import { reminderTag } from "../util/reminderTag";
+
 /** A notice as `/search/changes` lists it under `finished`. */
 export interface FinishedNotice {
   readonly kind: "message" | "added" | "reminder";
@@ -40,8 +42,7 @@ export interface FinishedNotice {
   readonly tag?: string | null;
 }
 
-/** The tag of a reminder's notification: its wave and the moment it is due. */
-export const reminderTag = (waveId: string, at: number): string => `${waveId}/reminder/${at}`;
+export { reminderTag };
 
 /** The notices of an answer of `/search/changes`; malformed ones are dropped. */
 export function parseNotices(value: unknown): FinishedNotice[] {
@@ -182,8 +183,8 @@ export class Notifier {
   /** The tag of a notice: copies in other tabs replace each other. */
   static tag(notice: FinishedNotice): string {
     if (notice.kind === "reminder") {
-      // The server's tag is the same, but for a wave id too long for a
-      // tag; then only the server's fits its push.
+      // The server's tag, which is the one of its push. `reminderTag`
+      // makes the same; it stands in for a server that sent none.
       return notice.tag ?? reminderTag(notice.waveId, notice.time);
     }
     return notice.kind === "added" ? `${notice.waveId}/added` : `${notice.waveId}/${notice.blipId ?? ""}`;

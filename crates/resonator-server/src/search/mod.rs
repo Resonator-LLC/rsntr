@@ -287,7 +287,11 @@ struct Inner {
     sql: sql::SqlSearch,
     bus_subscription: Mutex<Option<SubscriptionId>>,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// Told every notice as it is made ([`SearchService::on_notice`]).
+    notice_sink: std::sync::OnceLock<NoticeSink>,
 }
+
+type NoticeSink = Box<dyn Fn(&ParticipantId, &Notice) + Send + Sync>;
 
 struct BusAdapter(Weak<Inner>);
 
@@ -448,6 +452,7 @@ impl SearchService {
             sql: sql::SqlSearch::default(),
             bus_subscription: Mutex::new(None),
             tasks: Mutex::new(Vec::new()),
+            notice_sink: std::sync::OnceLock::new(),
             settings,
             server,
         });
@@ -460,6 +465,17 @@ impl SearchService {
         let catch_up = tokio::spawn(run_catch_up(Arc::downgrade(&inner)));
         lock(&inner.tasks).extend([indexer, catch_up]);
         SearchService { inner }
+    }
+
+    /// Has `sink` told every notice as it is made, with the person it is
+    /// for (Web Push takes them from here). The sink runs on the indexer
+    /// and must not wait. Only the first sink counts; returns whether
+    /// this one was taken.
+    pub fn on_notice(
+        &self,
+        sink: impl Fn(&ParticipantId, &Notice) + Send + Sync + 'static,
+    ) -> bool {
+        self.inner.notice_sink.set(Box::new(sink)).is_ok()
     }
 
     /// Detaches from the wave bus and stops the indexer.
@@ -624,6 +640,11 @@ impl Inner {
         }
         if out.is_empty() {
             return;
+        }
+        if let Some(sink) = self.notice_sink.get() {
+            for (user, notice) in &out {
+                sink(user, notice);
+            }
         }
         let now = tokio::time::Instant::now();
         {

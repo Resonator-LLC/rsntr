@@ -1,0 +1,680 @@
+/*
+ * The planner's look: the colours of planator as tokens, and the parts
+ * every planner view shares (rows, the item editor, the tree lines).
+ *
+ * Conventions:
+ * - Tokens are `--pl-*`, set on :root for the light and the dark theme.
+ * - The accent is three tokens, so text keeps a 4.5:1 contrast:
+ *   `--pl-accent` for lines, borders and marks; `--pl-accent-text` for
+ *   text in the accent colour; `--pl-fill` under `--pl-on-accent` text.
+ * - A planner view puts the class `pl` on its root. Inside it the client's
+ *   own tokens (`--c-*`) take the planner's colours, so shared parts (the
+ *   blip editor, its toolbar, buttons) follow. Outside `pl` nothing changes.
+ * - Shared classes start with `pl-`. A projection's own classes start with
+ *   its id (`agenda-`).
+ * - Sizes are rem and em, so the text size setting scales them.
+ * - Phone first: the wide layout is in `@container app (min-width: 48em)`.
+ */
+
+:root {
+  --pl-bg: #f7f7f8;
+  --pl-card: #ffffff;
+  --pl-tint: #ececf0;
+  --pl-line: #dcdce2;
+  --pl-text: #1b1b1f;
+  --pl-dim: #63636f;
+  --pl-accent: #d24a28;
+  --pl-accent-text: #b93c19;
+  --pl-fill: #c9431f;
+  --pl-on-accent: #ffffff;
+  --pl-danger: #c0392b;
+  --pl-ok: #2e8b57;
+  --pl-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+
+:root[data-theme="dark"] {
+  --pl-bg: #1b1b1f;
+  --pl-card: #232329;
+  --pl-tint: #2e2e36;
+  --pl-line: #34343d;
+  --pl-text: #ececf1;
+  --pl-dim: #9a9aa6;
+  --pl-accent: #e85d3a;
+  --pl-accent-text: #ee7352;
+  --pl-fill: #c9431f;
+  --pl-on-accent: #ffffff;
+  --pl-danger: #ef6b6b;
+  --pl-ok: #4fb477;
+  --pl-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+}
+
+:root[data-theme="light"][data-contrast="more"] {
+  --pl-line: #6b6b78;
+  --pl-dim: #3a3a44;
+  --pl-accent: #a3310f;
+  --pl-accent-text: #a3310f;
+  --pl-fill: #a3310f;
+  --pl-danger: #96231a;
+}
+
+:root[data-theme="dark"][data-contrast="more"] {
+  --pl-line: #9a9aa6;
+  --pl-dim: #cfcfd8;
+  --pl-accent: #ff9a7d;
+  --pl-accent-text: #ff9a7d;
+  --pl-fill: #ff9a7d;
+  --pl-on-accent: #1b1b1f;
+  --pl-danger: #ffa3a3;
+}
+
+.pl {
+  --c-bg: var(--pl-bg);
+  --c-surface: var(--pl-card);
+  --c-surface-2: var(--pl-card);
+  --c-surface-3: var(--pl-tint);
+  --c-border: var(--pl-line);
+  --c-border-strong: var(--pl-dim);
+  --c-text: var(--pl-text);
+  --c-text-2: var(--pl-dim);
+  --c-text-3: var(--pl-dim);
+  --c-text-on-accent: var(--pl-on-accent);
+  --c-accent: var(--pl-accent);
+  --c-accent-hover: var(--pl-accent);
+  --c-accent-soft: var(--pl-tint);
+  --c-accent-border: var(--pl-accent);
+  --c-link: var(--pl-accent-text);
+  --c-danger: var(--pl-danger);
+  --focus-ring: 0 0 0 2px var(--pl-accent);
+  background: var(--pl-bg);
+  color: var(--pl-text);
+}
+
+/* ---- the two panels of a planner view (PlannerLayout) ---- */
+
+.pl-body {
+  --search-w: 25rem;
+}
+.pl-body > .pl-view {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.pl-view-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.75rem;
+}
+.pl-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.pl-pane-fill {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.pl-pick {
+  margin: 0;
+  padding: 2.5rem 1rem;
+  text-align: center;
+  color: var(--pl-dim);
+  font-size: 0.9em;
+}
+@container app (min-width: 48em) and (max-width: 60em) {
+  .pl-body {
+    --search-w: 20rem;
+  }
+}
+/* The view is the large part and the item opens beside it (Calendar, Map). */
+@container app (min-width: 48em) {
+  .pl-body-wide > .pl-view {
+    flex: 1;
+    width: auto;
+  }
+  .pl-body-wide > .app-main {
+    flex: none;
+    width: min(26rem, 45%);
+  }
+  .pl-body-wide.app-body-list > .app-main {
+    display: none;
+  }
+}
+
+/* ---- icons ---- */
+
+.pl-icon {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.15em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- small parts ---- */
+
+.pl-label {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.78em;
+  font-weight: 600;
+  color: var(--pl-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pl-hint {
+  font-size: 0.8em;
+  color: var(--pl-dim);
+}
+.pl-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  align-items: center;
+}
+.pl-grow {
+  flex: 1;
+}
+.pl-input,
+.pl-select {
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0.4375rem 0.5625rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.5rem;
+  background: var(--pl-card);
+  color: inherit;
+  font: inherit;
+}
+.pl-input.is-bad {
+  border-color: var(--pl-danger);
+}
+.pl-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2rem;
+  padding: 0.3125rem 0.5625rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.5rem;
+  background: var(--pl-card);
+  color: inherit;
+  font: inherit;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+.pl-small:hover {
+  border-color: var(--pl-accent);
+}
+.pl-small:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.pl-chips:empty {
+  display: none;
+}
+.pl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1875rem 0.25rem 0.1875rem 0.625rem;
+  border-radius: 999px;
+  background: var(--pl-tint);
+  font-size: 0.88em;
+}
+.pl-chip.is-address {
+  outline: 1px solid var(--pl-accent);
+}
+.pl-chip button {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  padding: 0 0.3125rem;
+  border: 0;
+  background: none;
+  color: var(--pl-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.pl-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 50%;
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+  cursor: pointer;
+}
+
+/* ---- a row of an item (ItemRow) ---- */
+
+.pl-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  width: 100%;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.625rem;
+  background: var(--pl-card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pl-row:hover {
+  border-color: var(--pl-accent);
+}
+.pl-row.is-chosen {
+  box-shadow: 0 0 0 1.5px var(--pl-accent);
+}
+.pl-row-todo {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  color: var(--pl-accent-text);
+}
+.pl-row-when {
+  flex: none;
+  min-width: 3.2em;
+  color: var(--pl-accent-text);
+  font-size: 0.9em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pl-row-what {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.pl-row-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pl-row-details {
+  color: var(--pl-dim);
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+.pl-row-note {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pl-row-marks {
+  flex: none;
+  display: flex;
+  gap: 0.375rem;
+  color: var(--pl-dim);
+  font-size: 0.85em;
+}
+
+/* ---- the lines of a tree ----
+   A row of a tree is a flex row. Before the item come one `pl-rail` for
+   every level above it (`is-on` where that branch goes on below) and, for
+   an item that is not at the top, one `pl-rail is-on pl-elbow` (`is-last`
+   for the last of its siblings). `model/tree.ts` `flatten` gives `lines`
+   and `last` for that. The rails reach over the gap between rows. */
+
+.pl-rail {
+  flex: none;
+  align-self: stretch;
+  width: 1.125rem;
+  margin: -0.25rem 0 -0.25rem 0.5625rem;
+  position: relative;
+}
+.pl-rail.is-on::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--pl-dim);
+  opacity: 0.55;
+}
+.pl-rail.pl-elbow.is-last::before {
+  bottom: 50%;
+}
+.pl-rail.pl-elbow::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: -2px;
+  top: 50%;
+  border-top: 1px solid var(--pl-dim);
+  opacity: 0.55;
+}
+
+/* ---- date and time (DateField) ---- */
+
+.pl-date {
+  position: relative;
+  display: inline-flex;
+  gap: 0.375rem;
+  align-items: center;
+}
+.pl-date .pl-input {
+  font-variant-numeric: tabular-nums;
+}
+.pl-date-day {
+  width: 8.2em;
+}
+.pl-date-time {
+  width: 5em;
+}
+.pl-date-pop {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: 30;
+  width: 15.75rem;
+  padding: 0.5rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.625rem;
+  background: var(--pl-bg);
+  box-shadow: var(--pl-shadow);
+}
+.pl-date-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.375rem;
+  font-size: 0.9em;
+}
+.pl-date-bar button {
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.375rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.pl-date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.pl-date-head {
+  font-size: 0.7em;
+  color: var(--pl-dim);
+  text-align: center;
+}
+.pl-date-grid button {
+  min-height: 2rem;
+  padding: 0.3125rem 0;
+  border: 0;
+  border-radius: 0.375rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.pl-date-grid button:hover {
+  background: var(--pl-tint);
+}
+.pl-date-grid .is-other {
+  opacity: 0.4;
+}
+.pl-date-grid .is-today {
+  outline: 1px solid var(--pl-accent);
+}
+.pl-date-grid .is-on {
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+}
+
+/* ---- the item editor ---- */
+
+.pl-editor {
+  container: pl-editor / inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.pl-editor-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--pl-line);
+}
+.pl-editor-head .pl-grow {
+  min-width: 0;
+}
+.pl-editor-back {
+  display: none;
+}
+.pl-editor-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0.875rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+/* the text first and the rest under it; side by side where there is room */
+.pl-editor-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.pl-editor-main,
+.pl-editor-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+@container pl-editor (min-width: 46em) {
+  .pl-editor-cols {
+    grid-template-columns: minmax(0, 1fr) 21.25rem;
+  }
+  .pl-editor .pl-text-page {
+    min-height: 22em;
+    max-height: none;
+  }
+}
+.pl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.pl-num {
+  width: 4.5em;
+}
+.pl-todo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.5rem;
+  background: var(--pl-card);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.pl-todo.is-on {
+  border-color: var(--pl-accent);
+  color: var(--pl-accent-text);
+}
+.pl-todo .pl-hint {
+  margin-left: auto;
+  font-weight: 400;
+  text-align: right;
+}
+.pl-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pl-dim);
+  font: inherit;
+  font-size: 0.8em;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.pl-editor-bottom {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+.pl-danger {
+  min-height: 2.25rem;
+  padding: 0.4375rem 0.625rem;
+  border: 0;
+  background: none;
+  color: var(--pl-danger);
+  font: inherit;
+  cursor: pointer;
+}
+.pl-done {
+  min-height: 2.25rem;
+  padding: 0.4375rem 1rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* the text of an item: the blip editor in a card, the first line the title */
+.pl-text {
+  border: 1px solid var(--pl-line);
+  border-radius: 0.625rem;
+  background: var(--pl-card);
+  overflow: hidden;
+}
+.pl-text .edit-toolbar {
+  border-bottom: 1px solid var(--pl-line);
+}
+.pl-text-page {
+  position: relative;
+  min-height: 9em;
+  max-height: 50vh;
+  padding: 0.625rem 0.75rem 0.75rem;
+  overflow-y: auto;
+  cursor: text;
+}
+.pl-text-host,
+.pl-text-host .doc {
+  min-height: 7.5em;
+}
+.pl-text-hint {
+  position: absolute;
+  left: 0.75rem;
+  top: 0.625rem;
+  color: var(--pl-dim);
+  font-size: 1.25em;
+  pointer-events: none;
+}
+.pl-text-host .doc > .doc-line:first-child {
+  margin-bottom: 0.25em;
+  font-size: 1.25em;
+  font-weight: 600;
+}
+.pl-text-wait {
+  margin: 0;
+  color: var(--pl-dim);
+}
+
+/* who is on the wave and what was said under the item */
+.pl-shared {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.pl-shared p {
+  margin: 0;
+  color: var(--pl-dim);
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+.pl-comment {
+  padding: 0.4375rem 0.5625rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.5rem;
+  background: var(--pl-card);
+  font-size: 0.92em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pl-comment-when {
+  color: var(--pl-dim);
+  font-size: 0.9em;
+}
+.pl-say {
+  display: flex;
+  gap: 0.375rem;
+}
+
+/* the line over a wave that is an item (Conversations) */
+.pl-jump {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: var(--sp-2) var(--sp-3) 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+}
+
+@container app (max-width: 47.99em) {
+  .pl-view-inner {
+    padding: 0.75rem 0.625rem 1rem;
+  }
+  .pl-editor-back {
+    display: inline-flex;
+  }
+  .pl-editor-scroll {
+    padding: 0.75rem 0.625rem 1.5rem;
+  }
+  /* fingers: 44px targets */
+  .pl-small,
+  .pl-input,
+  .pl-select,
+  .pl-danger,
+  .pl-done {
+    min-height: 2.75rem;
+  }
+  .pl-chip button,
+  .pl-date-grid button,
+  .pl-date-bar button {
+    min-height: 2.25rem;
+  }
+  .pl-add {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}

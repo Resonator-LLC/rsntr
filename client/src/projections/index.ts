@@ -2,6 +2,7 @@
 // The first is home. To add one, see client/ARCHITECTURE.md.
 
 import type { Projection } from "../app/projection";
+import { agenda } from "./agenda";
 import { conversations } from "./conversations";
 
-export const PROJECTIONS: readonly Projection[] = [conversations];
+export const PROJECTIONS: readonly Projection[] = [conversations, agenda];

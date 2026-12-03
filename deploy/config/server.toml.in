@@ -6,6 +6,9 @@ registration_enabled = true
 other_servers = [@OTHERS@]
 trusted_proxies = ["127.0.0.1", "::1"]
 cookie_secure = "always"
+# Where the web client may load images from besides this server (map
+# tiles). Left at the default, the OpenStreetMap tile server:
+# image_hosts = ["https://tile.openstreetmap.org"]
 
 [federation]
 enabled = true

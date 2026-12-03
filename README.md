@@ -58,6 +58,18 @@ Caddy setup used for the official servers.
 - Settings come from a TOML file (`--config`), `RESONATOR_*` environment
   variables and flags; `resonator config` prints the effective
   configuration.
+- `image_hosts` lists the origins besides the server's own that the web
+  client may load images from, such as map tiles. The content security
+  policy allows them in `img-src`, and `GET /session` hands them to the
+  client. The default is the OpenStreetMap tile server; name your own tile
+  server instead, or `[]` for none:
+
+  ```toml
+  image_hosts = ["https://tile.openstreetmap.org", "https://*.tiles.example.com:8443"]
+  ```
+
+  Each entry is `https://host[:port]`; the host may start with `*.`. No
+  paths. Other entries are refused at startup.
 - `resonator backup <path>` copies the database safely while the server
   runs.
 - `GET /healthz` answers when the server is up.

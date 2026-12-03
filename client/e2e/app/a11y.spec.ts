@@ -6,6 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { type Browser, type BrowserContextOptions, type Page, chromium, devices, expect, test, webkit } from "@playwright/test";
 
 import { type User, createUser, signIn } from "./support/app";
+import { editor, itemText, newItem, section, switchTo } from "./support/planner";
 import { TestServers } from "./support/servers";
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
@@ -106,6 +107,35 @@ for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
       await page.locator(".digest-link").first().click();
       await expect(page.locator(".blip-main").nth(2)).toBeVisible();
       expect.soft(await violations(page), "wave, high contrast").toEqual([]);
+      await context.close();
+    });
+  }
+}
+
+for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${client} ${colorScheme}: no WCAG violations in the Agenda and the item editor`, async () => {
+      const user = await createUser(servers, `planner${client}${colorScheme}`);
+      const context = await browsers[engine]!.newContext({ ...options, colorScheme });
+      const page = await context.newPage();
+      await page.goto(servers.baseUrl);
+      await signIn(page, user);
+      await switchTo(page, "agenda");
+      await expect(section(page, "events")).toBeVisible();
+      expect.soft(await violations(page), "agenda, empty").toEqual([]);
+
+      await newItem(page, "Buy bread");
+      await editor(page).getByRole("switch", { name: /To do/ }).click();
+      await editor(page).getByRole("button", { name: "Tomorrow", exact: true }).click();
+      await editor(page).getByLabel("Who").fill("Anna");
+      await editor(page).getByLabel("Who").press("Enter");
+      await expect(editor(page).locator(".pl-chip")).toHaveCount(1);
+      await expect(itemText(page)).toContainText("Buy bread");
+      expect.soft(await violations(page), "item editor").toEqual([]);
+
+      await editor(page).locator("[data-action=done]").click();
+      await expect(section(page, "todos").locator(".agenda-card")).toContainText("Buy bread");
+      expect.soft(await violations(page), "agenda, with an item").toEqual([]);
       await context.close();
     });
   }

@@ -1,0 +1,227 @@
+// The Agenda and the item editor in Chromium against the real server:
+// making an item, when / where / who, the sections, the jump between the
+// item and its conversation, reminders ringing, unread waves.
+
+import { type Page, expect, test } from "@playwright/test";
+
+import { type User, createUser, shoot, signIn, signedInPage, watchProblems } from "./support/app";
+import { editor, hash, itemText, newItem, realProblems, section, setDate, switchTo, wallIn } from "./support/planner";
+import { TestServers } from "./support/servers";
+
+test.describe.configure({ mode: "serial" });
+
+let servers: TestServers;
+let alice: User;
+let bob: User;
+let carol: User;
+
+test.beforeAll(async () => {
+  servers = await TestServers.start();
+  alice = await createUser(servers, "alice");
+  bob = await createUser(servers, "bob");
+  carol = await createUser(servers, "carol");
+});
+test.afterAll(async () => {
+  await servers?.stop();
+});
+
+async function openAgenda(page: Page, user: User): Promise<void> {
+  await page.goto(servers.baseUrl);
+  await signIn(page, user);
+  await switchTo(page, "agenda");
+  await expect(section(page, "events")).toBeVisible();
+}
+
+test("an item: made in the Agenda, when, where, who, both sections, as a conversation and back", async ({ page }) => {
+  const problems = watchProblems(page);
+  await openAgenda(page, alice);
+  expect(hash(page)).toBe("#~agenda");
+  await expect(section(page, "todos")).toBeVisible();
+  await expect(section(page, "unread")).toBeVisible();
+  await expect(page.locator(".switcher-top .switcher-item.is-current")).toHaveText("Agenda");
+
+  await newItem(page, "Dinner with Bob");
+  expect(hash(page)).toMatch(/^#~agenda:example\.com\/w\+/);
+  const waveRef = hash(page).slice("#~agenda:".length);
+
+  // When: tomorrow at 18:00, for an hour and a half.
+  const tomorrow = await wallIn(page, 24 * 60);
+  await setDate(page, "Date", tomorrow.day, "18:00");
+  await editor(page).getByLabel("Hours").fill("1");
+  await editor(page).getByLabel("Hours").press("Tab");
+  await editor(page).getByLabel("Minutes").fill("30");
+  await editor(page).getByLabel("Minutes").press("Tab");
+  // To do.
+  await editor(page).getByRole("switch", { name: /To do/ }).click();
+  await expect(editor(page).getByRole("switch", { name: /To do/ })).toHaveAttribute("aria-checked", "true");
+  // Where.
+  await editor(page).getByLabel("Place").fill("Cafe X");
+  await editor(page).getByLabel("Place").press("Enter");
+  // Who: a name and an address.
+  await editor(page).getByLabel("Who").fill(`Anna, ${bob.address}`);
+  await editor(page).getByLabel("Who").press("Enter");
+  await expect(editor(page).locator(".pl-chip.is-address")).toContainText(bob.address);
+
+  // Under Upcoming Events, on its day, with all of it.
+  const row = section(page, "events").locator(`.agenda-day[data-day="${tomorrow.day}"] .agenda-row`);
+  await expect(row).toHaveCount(1);
+  await expect(row.locator(".agenda-when")).toHaveText("18:00");
+  await expect(row.locator(".agenda-title")).toContainText("Dinner with Bob");
+  await expect(row.locator(".agenda-details").first()).toContainText("1 h 30 min");
+  await expect(row.locator(".agenda-details").first()).toContainText("Cafe X");
+  await expect(row.locator(".agenda-details").first()).toContainText(`Anna, ${bob.address}`);
+  await expect(row).toHaveClass(/is-chosen/);
+  // And under Todos.
+  await expect(section(page, "todos").locator(".agenda-card")).toContainText("Dinner with Bob");
+  // A dated item with no place in the tree gets the "Scheduled" note, once.
+  await expect(editor(page).getByLabel("Under which note").locator("option", { hasText: "Scheduled" })).toHaveCount(1);
+  await shoot(page, "agenda-item-wide");
+
+  // As a conversation: the same wave in Conversations, and back.
+  await page.locator("[data-action=open-as-conversation]").click();
+  await expect(page.locator(".wave-title")).toHaveText("Dinner with Bob");
+  expect(hash(page)).toBe(`#${waveRef}`);
+  await expect(page.locator(".wave-panel")).toContainText("Cafe X");
+  await page.locator("[data-action=open-as-item]").click();
+  expect(hash(page)).toBe(`#~agenda:${waveRef}`);
+  await expect(itemText(page)).toContainText("Dinner with Bob");
+  await expect(editor(page).getByLabel("Place")).toHaveValue("Cafe X");
+
+  // The server has it: after a reload the link shows the item again.
+  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible();
+  await page.reload();
+  await expect(itemText(page)).toContainText("Dinner with Bob");
+  await expect(editor(page).getByLabel("Date", { exact: true })).toHaveValue(tomorrow.day);
+  await expect(editor(page).getByLabel("Time", { exact: true })).toHaveValue("18:00");
+  await expect(editor(page).locator(".pl-chip")).toHaveCount(2);
+
+  // Done closes it; the list stays.
+  await page.locator("[data-action=done]").click();
+  expect(hash(page)).toBe("#~agenda");
+  await expect(editor(page)).toHaveCount(0);
+  await expect(row).toHaveCount(1);
+
+  // Marked done in Todos: it leaves that section and stays an event.
+  await section(page, "todos").getByRole("button", { name: "Done: Dinner with Bob" }).click();
+  await expect(section(page, "todos").locator(".agenda-card")).toHaveCount(0);
+  await expect(row).toHaveCount(1);
+
+  // What the owner wrote is read: the item's wave, and the "Scheduled"
+  // note's, are no unread waves, here or in Conversations.
+  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible();
+  await switchTo(page, "conversations");
+  await expect(page.locator(".digest", { hasText: "Dinner with Bob" })).toBeVisible();
+  await expect(page.locator(".digest", { hasText: "Scheduled" })).toBeVisible();
+  await expect(async () => {
+    await page.locator(".search-form input").first().press("Enter");
+    await expect(page.locator(".digest.is-unread")).toHaveCount(0, { timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+  await switchTo(page, "agenda");
+  await expect(row).toHaveCount(1);
+  await expect(section(page, "unread").locator(".agenda-wave")).toHaveCount(0);
+  expect(realProblems(problems)).toEqual([]);
+});
+
+test("a new item left empty is removed; the sections fold and stay folded", async ({ page }) => {
+  await openAgenda(page, alice);
+  const rows = page.locator(".agenda-row, .agenda-card");
+  const before = await rows.count();
+  await page.locator("[data-action=add-today]").click();
+  await expect(itemText(page)).toBeVisible();
+  await expect(section(page, "events").locator(".agenda-hero .agenda-row")).toHaveCount(1);
+  await page.locator("[data-action=done]").click();
+  await expect(rows).toHaveCount(before);
+  await expect(section(page, "events").locator(".agenda-hero .agenda-row")).toHaveCount(0);
+
+  const fold = section(page, "todos").locator(".agenda-fold");
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await fold.click();
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  await expect(section(page, "todos").locator(".agenda-section-body")).toBeHidden();
+  // It outlives a switch of projection and a reload.
+  await switchTo(page, "conversations");
+  await switchTo(page, "agenda");
+  await expect(section(page, "todos").locator(".agenda-fold")).toHaveAttribute("aria-expanded", "false");
+  await page.reload();
+  await expect(section(page, "todos").locator(".agenda-fold")).toHaveAttribute("aria-expanded", "false");
+  await section(page, "todos").locator(".agenda-fold").click();
+});
+
+test("a reminder rings while the client is open, whatever is shown", async ({ page }) => {
+  // Notifications are recorded, and the clock is the test's to move.
+  await page.addInitScript(() => {
+    const shown: { title: string; body: string; tag: string }[] = [];
+    class Recorder {
+      static permission = "granted";
+      static requestPermission = async () => "granted";
+      onclick: ((event: Event) => void) | null = null;
+      constructor(title: string, options?: NotificationOptions) {
+        shown.push({ title, body: options?.body ?? "", tag: options?.tag ?? "" });
+      }
+      close(): void {}
+    }
+    Object.assign(window, { Notification: Recorder, shownNotifications: shown });
+  });
+  await page.clock.install();
+  await openAgenda(page, alice);
+  await newItem(page, "Call the bank");
+  const soon = await wallIn(page, 3);
+  await setDate(page, "Remind at", soon.day, soon.time);
+  await editor(page).getByRole("button", { name: "Remind then" }).click();
+  await expect(editor(page).locator(".pl-chip")).toHaveCount(1);
+  await page.locator("[data-action=done]").click();
+  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible();
+  // Not in the Agenda when it rings.
+  await switchTo(page, "conversations");
+  await expect(page.locator(".app-note")).toHaveCount(0);
+
+  await page.clock.fastForward("04:00");
+  await expect(page.locator(".app-note")).toContainText("Call the bank");
+  const shown = await page.evaluate(
+    () => (window as unknown as { shownNotifications: { title: string; tag: string }[] }).shownNotifications,
+  );
+  expect(shown).toHaveLength(1);
+  expect(shown[0]!.title).toBe("Call the bank");
+  expect(shown[0]!.tag).toMatch(/^example\.com\/w\+.+\|\d+$/);
+  // Once: more time does not ring it again.
+  await page.clock.fastForward("01:00");
+  expect(
+    await page.evaluate(() => (window as unknown as { shownNotifications: unknown[] }).shownNotifications.length),
+  ).toBe(1);
+  // "Open" shows the item.
+  await page.locator("[data-action=note-action]").click();
+  await expect(itemText(page)).toContainText("Call the bank");
+  expect(hash(page)).toMatch(/^#~agenda:example\.com\/w\+/);
+  await expect(page.locator(".app-note")).toHaveCount(0);
+});
+
+test("unread waves: listed in the Agenda, opened beside it as a wave", async ({ browser, page }) => {
+  await openAgenda(page, carol);
+  await expect(section(page, "unread").locator(".agenda-wave")).toHaveCount(0);
+  await expect(section(page, "unread")).toContainText("Nothing unread");
+
+  // Alice starts a wave and adds Carol; the feed brings it to Carol's Agenda.
+  const a = await signedInPage(browser, servers, alice);
+  await a.page.locator("[data-action=new-wave]").click();
+  await expect(a.page.locator(".blip-editing .doc[contenteditable=true]")).toBeFocused();
+  await a.page.keyboard.type("Lunch plans");
+  await a.page.locator(".edit-done").click();
+  await a.page.locator(".wave-add-participant").click();
+  await a.page.locator("#wave-add-participant-input").fill(carol.address);
+  await a.page.locator("#wave-add-participant-input").press("Enter");
+
+  const wave = section(page, "unread").locator(".agenda-wave", { hasText: "Lunch plans" });
+  await expect(wave).toBeVisible({ timeout: 20_000 });
+  await expect(section(page, "unread").locator(".agenda-count")).toHaveText("1");
+  await wave.click();
+  expect(hash(page)).toMatch(/^#~agenda:example\.com\/w\+/);
+  await expect(page.locator(".app-main .wave-title")).toHaveText("Lunch plans");
+  // No jump to an item on a wave that is none.
+  await expect(page.locator("[data-action=open-as-item]")).toHaveCount(0);
+  // Read (a click on the blip): it leaves the section.
+  await expect(page.locator(".blip-unread")).toHaveCount(1);
+  await page.locator(".blip .doc").first().click();
+  await expect(page.locator(".blip-unread")).toHaveCount(0);
+  await expect(wave).toHaveCount(0, { timeout: 20_000 });
+  await a.context.close();
+});

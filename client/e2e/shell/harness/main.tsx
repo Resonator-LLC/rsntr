@@ -1,7 +1,7 @@
 // The real application with one more projection, "Probe", registered
-// after the production ones. The production build has a single
-// projection and so no switcher; this page is how the switcher and the
-// tab bar are tested in real browsers (e2e/shell/*.spec.ts). Served by
+// after the production ones. This page is how the switcher and the tab
+// bar are tested with a place of no content of its own, in real browsers
+// (e2e/shell/*.spec.ts). Served by
 // the Vite dev server, which proxies the API to the test server.
 
 // First, as in the build: the cascade order of the style sheets.

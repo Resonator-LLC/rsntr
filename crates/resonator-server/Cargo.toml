@@ -27,6 +27,12 @@ resonator-model = { path = "../resonator-model" }
 resonator-apps = { path = "../resonator-apps", optional = true }
 # WebRTC for app media; pure-Rust crypto, so it cross-builds for phones.
 str0m = { version = "0.25.0", default-features = false, features = ["rust-crypto"], optional = true }
+# Web Push: encryption (RFC 8291) and VAPID (RFC 8292) on the RustCrypto
+# primitives the workspace already builds, and the HTTP client that pushes.
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+hkdf = "0.12"
+p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "alloc"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 argon2 = "0.5"
 axum = { version = "0.8", features = ["ws", "multipart"] }
 base64 = "0.22"

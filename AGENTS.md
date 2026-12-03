@@ -76,7 +76,7 @@ cd client && npx playwright install chromium webkit && \
 - **Wave ids embed the host domain** (`wave://domain/...` in the version-0
   hash), so a wave never moves host. Never write code that renames domains
   in stored data.
-- **Off by default.** Federation, person mode and push are off unless
+- **Off by default.** Federation, person mode, push and Web Push are off unless
   configured; with them off nothing of them runs and behavior is unchanged.
 - **Secrets.** Never log or print tokens, pairing codes, pairing links,
   push tokens, recovery phrases or keys. Secrets are read from files named
@@ -96,7 +96,7 @@ cd client && npx playwright install chromium webkit && \
 ## Docs worth reading first
 
 - `README.md`: configuration, federation, agents.
-- `docs/federation-plan.md`, `docs/device-plan.md`, `docs/push-relay.md`, `docs/wave-apps.md`.
+- `docs/federation-plan.md`, `docs/device-plan.md`, `docs/push-relay.md`, `docs/web-push.md`, `docs/wave-apps.md`.
 - `crates/resonator-ffi/README.md`: the app interface and lifecycle.
 - `crates/resonator-federation/HANDOFF.md`, `crates/resonator-agents/HANDOFF.md`:
   state of those crates.

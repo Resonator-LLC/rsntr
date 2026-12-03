@@ -19,6 +19,8 @@ import type { JoinStage, PersonDevice, PersonOverview } from "../../net/person";
 import type { MyProfile } from "../../net/http";
 import type { PushStore } from "../../platform/push/pushStore";
 import { BackIcon } from "../../shared/wave/icons";
+import { LedgerBalance, LedgerSwitch, useLedger } from "./LedgerSettings";
+import type { LedgerStore } from "./ledgerStore";
 import { PushSettings, pushShown } from "./PushSettings";
 import {
   type SettingsApi,
@@ -60,6 +62,8 @@ export interface SettingsPageProps {
   readonly notifications?: NotificationApi | null;
   /** Web Push of this browser; its part shows while the server has it. */
   readonly push?: PushStore | null;
+  /** The ledger; the balance shows while the server keeps one. */
+  readonly ledger?: LedgerStore;
   /** For tests. */
   readonly store?: SettingsStore;
   readonly now?: () => number;
@@ -957,6 +961,8 @@ export function SettingsPage(props: SettingsPageProps) {
   const overview = store.overview.value;
   const message = store.message.value;
   const restart = store.restart.value;
+  useLedger(props.ledger);
+  const balance = props.ledger !== undefined ? <LedgerBalance store={props.ledger} /> : null;
   const tabNotifications = props.prefs !== undefined && props.notifications != null;
   const push = pushShown(props.push);
 
@@ -967,6 +973,7 @@ export function SettingsPage(props: SettingsPageProps) {
         <Section title="You" id="you">
           {props.profile !== undefined ? <ProfileEditor api={props.profile} onChanged={props.onProfileChanged} /> : null}
           <Address address={props.address} />
+          {balance}
         </Section>
       ) : null;
   } else if (restart !== null) {
@@ -994,6 +1001,7 @@ export function SettingsPage(props: SettingsPageProps) {
           <Section title="You" id="you">
             {props.profile !== undefined ? <ProfileEditor api={props.profile} onChanged={props.onProfileChanged} /> : null}
             <Address address={props.address} />
+            {balance}
           </Section>
         ) : null}
         <Section title="Contacts" id="contacts">
@@ -1010,6 +1018,7 @@ export function SettingsPage(props: SettingsPageProps) {
         <Section title="You" id="you">
           {props.profile !== undefined ? <ProfileEditor api={props.profile} onChanged={props.onProfileChanged} /> : null}
           {props.address !== undefined && props.address !== "" ? <Address address={props.address} /> : null}
+          {balance}
           <div class="settings-row">
             <div class="settings-row-main">
               <span>Your person</span>
@@ -1103,6 +1112,11 @@ export function SettingsPage(props: SettingsPageProps) {
             </Section>
           ) : null}
           {body}
+          {props.ledger !== undefined && props.ledger.settings.value !== null ? (
+            <Section title="Ledger" id="ledger">
+              <LedgerSwitch store={props.ledger} />
+            </Section>
+          ) : null}
         </div>
       </div>
     </section>

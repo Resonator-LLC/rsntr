@@ -319,7 +319,5 @@ test the restore.
 - No payments. A payment service credits balances through the service
   API; no card or coin code is in the node.
 - No prices for anything but agent answers.
-- No web client pages yet: the balance in the account panel and the
-  device switch in Settings are to be added in the client.
 - Service tokens are read at start. Changing a token needs a restart.
 - No rate limit on the service routes.

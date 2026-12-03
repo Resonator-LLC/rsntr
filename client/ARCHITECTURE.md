@@ -455,5 +455,27 @@ Subscribing (`PushStore`):
 - At each sign-in with a subscription: a subscription for another server
   key is made again; one the server no longer lists is posted again.
 
+## Ledger
+
+When `/session` has `ledger: true`, Settings shows the balance under the
+address, with the entries behind a button. The server's side is
+`docs/ledger.md`.
+
+- `app/settings/ledgerStore.ts`: `LedgerApi` (`/ledger/balance`,
+  `/ledger/entries`, `/ledger/settings`), `LedgerStore`, and the text
+  functions. `app/settings/LedgerSettings.tsx` draws it.
+- The store is made in `SettingsPlace` for each showing of the page. It
+  is not a service: only Settings shows the balance.
+- It reads on open, and again when the window gets the focus back or
+  becomes visible. There is no cheap signal for "an agent answered", and
+  Settings is never shown next to a wave, so reading on open is enough.
+- Entries are read 50 at a time, the next page with `next_before`.
+- On a device (`/session` has `device`), a section "Ledger" has the
+  switch, bound to `GET` and `PUT /ledger/settings`. A server answers
+  404 there and shows no switch.
+- The unit has no name in the client. The text is the server's `display`,
+  or `balance` in `unit.decimals` with `unit.name`.
+- A session only reads. Nothing in the client changes a balance.
+
 Words: code says "ledger" and "balance" for money, never other names.
 Comments and docs are plain short sentences in ASCII.

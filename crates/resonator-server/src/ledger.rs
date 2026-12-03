@@ -457,6 +457,22 @@ impl Ledger {
     }
 }
 
+/// An account's address as the ledger stores it, from `name@domain` or a
+/// bare name of the server `domain`.
+pub fn account_address(domain: &str, text: &str) -> Option<String> {
+    if text.is_empty() {
+        return None;
+    }
+    let full = if text.contains('@') {
+        text.to_owned()
+    } else {
+        format!("{text}@{domain}")
+    };
+    resonator_model::id::ParticipantId::of(&full)
+        .ok()
+        .map(|participant| participant.address().to_owned())
+}
+
 /// A balance as people read it: `1250` with two decimals is `12.50`, with
 /// the unit's name after it when there is one.
 pub fn display_amount(amount: i64, config: &LedgerConfig) -> String {
@@ -512,6 +528,19 @@ mod tests {
         };
         configure(&mut config);
         config
+    }
+
+    #[test]
+    fn accounts_are_named_in_full_or_by_name() {
+        let address = |text| account_address("example.com", text);
+        assert_eq!(address("alice").as_deref(), Some(ALICE));
+        assert_eq!(address("Alice@Example.com").as_deref(), Some(ALICE));
+        assert_eq!(
+            address("bob@other.example").as_deref(),
+            Some("bob@other.example")
+        );
+        assert_eq!(address(""), None);
+        assert_eq!(address("a@b@c"), None);
     }
 
     #[test]

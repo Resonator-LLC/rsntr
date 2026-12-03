@@ -293,19 +293,13 @@ fn service<'a>(
 /// An account's address as stored: `name@domain`, or a bare name of this
 /// server.
 fn account(state: &AppState, text: &str) -> Result<String, Response> {
-    let full = if text.contains('@') {
-        text.to_owned()
-    } else {
-        format!("{text}@{}", state.config.domain)
-    };
-    match ParticipantId::of(&full) {
-        Ok(participant) if !text.is_empty() => Ok(participant.address().to_owned()),
-        _ => Err(coded(
+    crate::ledger::account_address(&state.config.domain, text).ok_or_else(|| {
+        coded(
             StatusCode::BAD_REQUEST,
             "invalid_request",
             "That is not an account's address.",
-        )),
-    }
+        )
+    })
 }
 
 fn applied_body(applied: &Applied) -> Response {

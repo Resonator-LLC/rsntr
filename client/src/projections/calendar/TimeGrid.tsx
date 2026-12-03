@@ -3,7 +3,7 @@
 // a week. Ported from planator's TimeGrid; dragging is new: drag over the
 // hours to make a thing that long, drag a thing to move it, drag its lower
 // edge to make it longer or shorter.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { dates, type Item, type ItemPatch } from "../../planner";
 import { Icon, itemTitle } from "../../planner/ui";
@@ -75,7 +75,8 @@ export function TimeGrid(props: TimeGridProps) {
     days.includes(today) ? nowAt : null,
   );
   const firstDay = days[0];
-  useEffect(() => {
+  // before the first paint, so the hours do not jump
+  useLayoutEffect(() => {
     const el = body.current;
     if (el === null) return;
     const hours = el.firstElementChild as HTMLElement | null;

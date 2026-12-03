@@ -201,6 +201,7 @@ test("move an item to another day and time, and make it longer", async ({ page }
   // In the week: Planning from Friday 09:00 to Thursday 11:00.
   await page.locator(".calendar-span[data-span=week]").click();
   const planning = page.locator(".calendar-tchip", { hasText: "Planning" });
+  await expect(planning).toBeVisible();
   await scrollTo(page, 10 * 60);
   const grab = await pointAt(page, "2026-12-04", 9 * 60 + 20);
   const drop = await pointAt(page, "2026-12-03", 11 * 60 + 20);

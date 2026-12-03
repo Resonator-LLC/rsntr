@@ -2,10 +2,14 @@
 // to the shell and to every projection. What several projections share
 // lives here; what one projection alone needs lives in its own folder.
 
-import { type Signal, signal } from "@preact/signals";
+import { type Signal, effect, signal } from "@preact/signals";
 
 import type { WaveClient } from "../client";
+import { PlannerServices, type PlannerServicesOptions } from "../planner/stores/services";
+import type { PlannerStorage } from "../planner/stores/ui";
 import type { ProfileStore } from "../shared/profiles/profileStore";
+import { type SharedWaves, sharedWaves } from "../shared/wave/sharedWaves";
+import { ChangesFeed, type ChangesRequest } from "./changesFeed";
 import { type BrowserLocation, Navigation } from "./navigation";
 import { type NotificationApi, Notifier } from "./notifier";
 import type { PrefsStore } from "./prefs";
@@ -14,12 +18,25 @@ import { ProjectionRegistry } from "./registry";
 import { type AppTimers, SessionStore } from "./session";
 import type { UpdateCheck } from "./updateCheck";
 
+/** A note of the shell: a line of text and what can be done about it. */
+export interface ShellNote {
+  readonly text: string;
+  readonly action?: { readonly label: string; readonly run: () => void };
+}
+
 /** What the shell itself shows over or around the places. */
 export class ShellState {
   /** A problem to tell the user about, above the place. */
   readonly problem: Signal<string | null> = signal<string | null>(null);
   /** The keyboard shortcuts dialog ("?"). */
   readonly shortcutsOpen: Signal<boolean> = signal(false);
+  /** A note to the user over the place, with at most one action (a reminder). */
+  readonly note: Signal<ShellNote | null> = signal<ShellNote | null>(null);
+
+  /** Shows a note until it is dismissed or its action is taken; null clears it. */
+  say = (text: string | null, action?: ShellNote["action"]): void => {
+    this.note.value = text === null ? null : { text, ...(action !== undefined ? { action } : {}) };
+  };
 
   /** Shows a problem above the place until it is dismissed; null clears it. */
   report = (problem: string | null): void => {
@@ -50,8 +67,14 @@ export interface AppServices {
   readonly projections: ProjectionRegistry;
   /** Asks the server for a newer client build, if it is checked. */
   readonly update: UpdateCheck | null;
-  /** The problem line and the shortcuts dialog. */
+  /** The problem line, notes and the shortcuts dialog. */
   readonly shell: ShellState;
+  /** Tells when the account's waves changed; see `changesFeed.ts`. */
+  readonly changes: ChangesFeed;
+  /** Who holds which wave open; take and release waves here. */
+  readonly waves: SharedWaves;
+  /** The planner: items, reminders, how an item opens. */
+  readonly planner: PlannerServices;
   /** Stops timers and subscriptions (tests). */
   dispose(): void;
 }
@@ -70,6 +93,12 @@ export interface ServicesOptions {
   notifications?: NotificationApi | null;
   /** Whether the page is shown and has the focus (for notifications). */
   attended?: () => boolean;
+  /** Asks `/search/changes`; without it there is no changes feed (tests). */
+  changesRequest?: ChangesRequest | null;
+  /** Where the planner keeps folds and rung reminders; none if absent. */
+  storage?: PlannerStorage | null;
+  /** Makes the planner's sync of a session (tests: `planner/stores/testing.ts`). */
+  plannerSync?: PlannerServicesOptions["makeSync"];
 }
 
 export function createServices(options: ServicesOptions): AppServices {
@@ -88,7 +117,10 @@ export function createServices(options: ServicesOptions): AppServices {
     href: () => location.href(),
     // The fragment may have been there before the sign-in: a deep link.
     onEnter: nav.sync,
-    onLeave: () => shell.report(null),
+    onLeave: () => {
+      shell.report(null);
+      shell.say(null);
+    },
     timers: options.timers,
     clock: options.clock,
   });
@@ -110,6 +142,29 @@ export function createServices(options: ServicesOptions): AppServices {
       }
     },
   });
+  const changes = new ChangesFeed({ request: options.changesRequest ?? null, onNotices: notifier.add });
+  // The feed runs while someone is signed in, whatever is shown.
+  const stopFeed = effect(() => {
+    if (session.phase.value === "signedIn") {
+      changes.start();
+    } else {
+      changes.stop();
+    }
+  });
+  const waves = sharedWaves(client);
+  const planner = new PlannerServices({
+    client,
+    session,
+    changes,
+    waves,
+    nav,
+    shell,
+    notifier,
+    storage: options.storage ?? null,
+    ...(options.clock !== undefined ? { now: options.clock } : {}),
+    ...(options.timers !== undefined ? { timers: options.timers } : {}),
+    ...(options.plannerSync !== undefined ? { makeSync: options.plannerSync } : {}),
+  });
   return {
     client,
     session,
@@ -121,7 +176,13 @@ export function createServices(options: ServicesOptions): AppServices {
     projections,
     update,
     shell,
+    changes,
+    waves,
+    planner,
     dispose: () => {
+      planner.dispose();
+      stopFeed();
+      changes.stop();
       session.dispose();
       nav.dispose();
     },

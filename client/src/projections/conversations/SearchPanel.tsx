@@ -2,9 +2,10 @@
 // of Apache Wave): the query box, folder shortcuts, "New wave", the digest
 // list with avatars, title, snippet, time and unread count, and per-wave Archive / Inbox / Mute actions.
 //
-// Freshness: the store's 15 s poll (the original's), plus a long poll of
-// `/search/changes` that refreshes soon after the server's search index
-// changed; if that endpoint fails, the poll alone remains.
+// Freshness: the store's 15 s poll (the original's), plus the changes feed
+// (`app/changesFeed.ts`, a long poll of `/search/changes`) that refreshes
+// soon after the server's search index changed; if that endpoint fails,
+// the poll alone remains.
 //
 // Paging: no "show more" button (the original's); the next 20 come when the
 // end of the list scrolls into view, and again while it stays in view.
@@ -21,13 +22,13 @@ import type { OpenWave, WaveClient } from "../../client";
 import type { Digest } from "../../wire/search";
 import { TRASH_FOLDER } from "../../model/supplement";
 import { ArchiveIcon, InboxIcon, MuteIcon, PlusIcon, RestoreIcon, SearchIcon, TrashIcon } from "../../shared/icons";
-import { type FinishedNotice, parseNotices } from "../../app/notifier";
 import { ConfirmDialog } from "../../shared/wave/Dialog";
 import { CheckAllIcon, CloseIcon, EditIcon } from "../../shared/wave/icons";
 import { Avatar } from "../../shared/profiles/Avatar";
 import type { ProfileStore } from "../../shared/profiles/profileStore";
 import { MoreIcon } from "../../shared/wave/icons";
 import { Popup } from "../../shared/wave/Popup";
+import { sharedWaves } from "../../shared/wave/sharedWaves";
 import { formatFullDateTime, formatPastDate } from "../../shared/search/dates";
 import { OpenWaveDigests } from "../../shared/search/liveDigest";
 import {
@@ -51,58 +52,6 @@ const FOLDERS: readonly (readonly [string, string, Box])[] = [
 /** The type of an ensemble pill being dragged onto a wave in the list. */
 const ENSEMBLE_DRAG_TYPE = "application/x-resonator-ensemble";
 
-/**
- * Long-polls the search change signal; calls `changed` after each change,
- * and `finished` with the notices of finished messages it lists.
- */
-function watchChanges(changed: () => void, finished: (notices: FinishedNotice[]) => void): () => void {
-  let stopped = false;
-  let controller: AbortController | null = null;
-  let since: string | null = null;
-  let failures = 0;
-  const loop = async (): Promise<void> => {
-    while (!stopped) {
-      controller = new AbortController();
-      try {
-        const query = since === null ? "" : `?since=${encodeURIComponent(since)}&timeout=30`;
-        const response = await fetch(`/search/changes${query}`, {
-          credentials: "same-origin",
-          signal: controller.signal,
-        });
-        if (!response.ok) {
-          throw new Error(`status ${response.status}`);
-        }
-        const body = (await response.json()) as { generation?: unknown; changed?: unknown; finished?: unknown };
-        const generation = typeof body.generation === "string" ? body.generation : since;
-        const notices = parseNotices(body.finished);
-        if (notices.length > 0) {
-          finished(notices);
-        }
-        if (since !== null && generation !== since) {
-          changed();
-        }
-        if (generation === since && body.changed !== false) {
-          throw new Error("no generation");
-        }
-        since = generation;
-        failures = 0;
-      } catch {
-        if (stopped) {
-          return;
-        }
-        failures++;
-        // Back off; the store's own poll keeps the list fresh meanwhile.
-        await new Promise((resolve) => setTimeout(resolve, Math.min(60_000, 2000 * 2 ** failures)));
-      }
-    }
-  };
-  void loop();
-  return () => {
-    stopped = true;
-    controller?.abort();
-  };
-}
-
 /** Changes the user's folder state of a wave, opening it for a moment if needed. */
 async function withWave(client: WaveClient, waveId: string, change: (wave: OpenWave) => void): Promise<void> {
   const open = client.openWaves().find((w) => w.waveId.serialise() === waveId);
@@ -110,12 +59,14 @@ async function withWave(client: WaveClient, waveId: string, change: (wave: OpenW
     change(open);
     return;
   }
-  const wave = await client.openWave(waveId);
+  // Counted: the wave may be shown while the change goes out.
+  const waves = sharedWaves(client);
+  const wave = await waves.open(waveId);
   try {
     change(wave);
     await wave.whenSaved();
   } finally {
-    wave.close();
+    waves.release(wave);
   }
 }
 
@@ -329,8 +280,8 @@ export interface SearchPanelProps {
    * `WavePanelProps.onWaveChanged`); the panel then searches again.
    */
   readonly refreshToken: number;
-  /** Receives the notices of finished messages the change signal lists. */
-  readonly onFinished?: (notices: FinishedNotice[]) => void;
+  /** Tells when the account's waves changed (`ChangesFeed.onChange`). */
+  readonly onChanges?: (listener: () => void) => () => void;
   /** A wave was deleted for good from the list; the owner closes it if shown. */
   readonly onWaveDeleted?: (waveId: string) => void;
   /**
@@ -347,13 +298,10 @@ export function SearchPanel({
   onSelect,
   onNewWave,
   refreshToken,
-  onFinished,
+  onChanges,
   headSlot,
   onWaveDeleted,
 }: SearchPanelProps) {
-  // The latest handler, without restarting the long poll when it changes.
-  const onFinishedRef = useRef(onFinished);
-  onFinishedRef.current = onFinished;
   const live = useMemo(() => new OpenWaveDigests(client), [client]);
   const store = useMemo(
     () => new SearchStore({ search: (q, i, n) => client.search(q, i, n), live }),
@@ -381,10 +329,7 @@ export function SearchPanel({
     store.start();
     const onVisibility = (): void => store.setVisible(document.visibilityState !== "hidden");
     document.addEventListener("visibilitychange", onVisibility);
-    const stopWatching = watchChanges(
-      () => store.refreshSoon(),
-      (notices) => onFinishedRef.current?.(notices),
-    );
+    const stopWatching = onChanges?.(() => store.refreshSoon()) ?? (() => {});
     const offConnection = client.events.on("connection", ({ state }) => {
       if (state === "connected") {
         store.refresh();
@@ -397,7 +342,7 @@ export function SearchPanel({
       offConnection();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [store, live, client]);
+  }, [store, live, client, onChanges]);
 
   useEffect(() => {
     ensembleStore.start().catch((error: unknown) => {

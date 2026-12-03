@@ -1,0 +1,155 @@
+// The text of an item in the client's blip editor (`shared/editor`). Its
+// first line is the title. The editor works on the item's wave itself, so
+// others on the wave type along.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+
+import type { WaveClient } from "../../client";
+import { type BlipView, EditToolbar, createBlipView } from "../../shared/editor";
+import { AttachmentIdGenerator, WaveAttachments, baseFileName } from "../../shared/wave/attachments";
+import type { OpenItem } from "../sync/planner";
+
+/** Files over this size are left out. */
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+export interface ItemTextProps {
+  readonly open: OpenItem;
+  readonly client: WaveClient;
+  /** Nothing is written yet: show the hint and put the caret into the text. */
+  readonly blank: boolean;
+  /** Something could not be done; the text is for the user. */
+  readonly onProblem: (text: string) => void;
+}
+
+export function ItemText({ open, client, blank, onProblem }: ItemTextProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<BlipView | null>(null);
+  // counts the times the wave was opened again: the text is then a new one
+  const [epoch, setEpoch] = useState(0);
+  const wasBlank = useRef(blank);
+  const attachmentsRef = useRef<WaveAttachments | null>(null);
+
+  useEffect(
+    () =>
+      open.subscribe((event) => {
+        if (event.reopened) {
+          setEpoch((n) => n + 1);
+        }
+      }),
+    [open],
+  );
+
+  const ids = useMemo(() => {
+    const session = client.session;
+    const domain = session?.domain ?? client.address?.domain() ?? null;
+    return session?.idSeed !== undefined && session.idSeed !== null && domain !== null
+      ? new AttachmentIdGenerator(domain, session.idSeed, true)
+      : new AttachmentIdGenerator("local", Math.random().toString(36).slice(2, 12));
+  }, [client]);
+
+  useEffect(() => {
+    const element = host.current;
+    const text = open.text();
+    const wave = open.wave();
+    if (element === null || text === null || wave === null) {
+      return;
+    }
+    const session = client.session;
+    const domain = session?.domain ?? client.address?.domain() ?? null;
+    const attachments = new WaveAttachments(
+      client.api.attachments,
+      wave.waveId,
+      session?.federation === true && domain !== null ? { localDomain: domain } : null,
+    );
+    attachmentsRef.current = attachments;
+    const made = createBlipView({
+      host: element,
+      doc: text,
+      attachments,
+      ariaLabel: "Text, the first line is the title",
+    });
+    made.setEditable(true);
+    const off = made.onLocalEdit(() => open.typed());
+    if (wasBlank.current) {
+      try {
+        made.focus("end");
+      } catch {
+        // Not shown yet: the caret goes where the user puts it.
+      }
+    }
+    setView(made);
+    return () => {
+      off();
+      made.destroy();
+      attachmentsRef.current = null;
+      setView(null);
+    };
+  }, [open, client, epoch]);
+
+  const addFiles = async (files: readonly File[]): Promise<void> => {
+    for (const file of files) {
+      const attachments = attachmentsRef.current;
+      if (attachments === null || view === null) {
+        return;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        onProblem(`${file.name} is over 25 MB and was left out.`);
+        continue;
+      }
+      const attachmentId = ids.next();
+      try {
+        await attachments.upload(attachmentId, file, file.name || "file");
+        view.exec({ type: "insertAttachment", attachmentId, caption: baseFileName(file.name || "file") });
+        open.typed();
+      } catch {
+        onProblem(`${file.name || "The file"} could not be uploaded.`);
+      }
+    }
+  };
+
+  // Straight to the system's file chooser, as the wave panel does.
+  const chooseFile = (): void => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.hidden = true;
+    input.setAttribute("aria-label", "File to upload");
+    input.addEventListener("change", () => {
+      const files = [...(input.files ?? [])];
+      input.remove();
+      void addFiles(files);
+    });
+    input.addEventListener("cancel", () => input.remove());
+    document.body.append(input);
+    input.click();
+  };
+
+  const takeFiles = (event: Event, files: readonly File[]): void => {
+    if (files.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    void addFiles(files);
+  };
+
+  return (
+    <div class="pl-text">
+      {view !== null ? <EditToolbar view={view} onInsertAttachment={chooseFile} /> : null}
+      <div
+        class="pl-text-page"
+        onPasteCapture={(event) => takeFiles(event, [...(event.clipboardData?.files ?? [])])}
+        onDropCapture={(event) => takeFiles(event, [...(event.dataTransfer?.files ?? [])])}
+        onDragOver={(event) => event.preventDefault()}
+        onClick={(event) => {
+          // A click under the last line puts the caret at the end.
+          if (event.target === event.currentTarget) {
+            view?.focus("end");
+          }
+        }}
+      >
+        {blank && view !== null ? <span class="pl-text-hint">Write here. The first line is the title.</span> : null}
+        <div class="pl-text-host" ref={host} />
+      </div>
+    </div>
+  );
+}

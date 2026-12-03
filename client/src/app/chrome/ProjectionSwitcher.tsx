@@ -26,6 +26,7 @@ export function ProjectionSwitcher({ services, where }: { services: AppServices;
             href={services.nav.hrefFor(projectionRoute(projection.id))}
             aria-current={current ? "page" : undefined}
             data-projection={projection.id}
+            title={projection.name}
             onClick={(event) => {
               if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) {
                 // A new tab or window: the browser's.

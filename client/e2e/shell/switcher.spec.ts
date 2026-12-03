@@ -1,7 +1,7 @@
 // The projection switcher on a wide screen: in the top bar, with routes
 // of the form `#~<projection>`, next to wave links that still open in
-// Conversations. Uses the shell harness, which registers a second
-// projection ("Probe"); the built client has one and shows no switcher.
+// Conversations. Uses the shell harness, which registers one more
+// projection ("Probe") after those of the built client.
 
 import { type Page, expect, test } from "@playwright/test";
 
@@ -28,12 +28,12 @@ const top = (page: Page) => page.locator(".topbar .switcher-top");
 const bottom = (page: Page) => page.locator(".switcher-bottom");
 const probe = (page: Page) => page.locator("main[data-projection=probe]");
 
-test("the built client has one projection and no switcher", async ({ page }) => {
+test("the built client shows its projections; a route to an unknown one leads home", async ({ page }) => {
   const problems = watchProblems(page);
   await page.goto(servers.baseUrl);
   await signIn(page, user);
   await expect(page.locator(".app-search")).toBeVisible();
-  await expect(page.locator(".switcher")).toHaveCount(0);
+  await expect(top(page).getByRole("link")).toHaveText(["Conversations", "Agenda"]);
   // A route to a projection this build does not have leads home.
   await page.goto(`${servers.baseUrl}/#~probe/x`);
   await expect(page.locator(".app-search")).toBeVisible();
@@ -41,14 +41,14 @@ test("the built client has one projection and no switcher", async ({ page }) => 
   expect(problems).toEqual([]);
 });
 
-test("with two projections the switcher is in the top bar and switches", async ({ page }) => {
+test("the switcher is in the top bar and switches", async ({ page }) => {
   await page.goto(harness.url);
   await signIn(page, user);
   // Lands on Conversations.
   await expect(page.locator(".app-search")).toBeVisible();
   await expect(top(page)).toBeVisible();
   await expect(bottom(page)).toBeHidden();
-  await expect(top(page).getByRole("link")).toHaveText(["Conversations", "Probe"]);
+  await expect(top(page).getByRole("link")).toHaveText(["Conversations", "Agenda", "Probe"]);
   await expect(top(page).getByRole("link", { name: "Conversations" })).toHaveAttribute("aria-current", "page");
 
   // The bar is one row: the switcher sits between the brand and the status.

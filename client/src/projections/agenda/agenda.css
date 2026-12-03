@@ -1,0 +1,364 @@
+/* The Agenda. Colours are the planner's tokens (planner/ui/planner.css);
+   the line through a day, its knots and "now" are planator's. */
+
+.agenda-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.agenda-section-head {
+  margin: 0;
+  font-size: 1em;
+}
+.agenda-fold {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.25rem;
+  border: 0;
+  border-bottom: 1px solid var(--pl-line);
+  background: none;
+  color: var(--pl-dim);
+  font: inherit;
+  font-size: 0.78em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: left;
+  cursor: pointer;
+}
+.agenda-fold:hover {
+  color: var(--pl-text);
+}
+.agenda-section-title {
+  flex: 1;
+}
+.agenda-count {
+  min-width: 1.6em;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 999px;
+  background: var(--pl-tint);
+  color: var(--pl-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-align: center;
+}
+.agenda-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.agenda-section-body[hidden] {
+  display: none;
+}
+.agenda-none {
+  margin: 0;
+  padding: 0 0.25rem;
+}
+.agenda-earlier {
+  align-self: flex-start;
+  font-size: 0.88em;
+}
+
+.agenda-day {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.agenda-day.is-past {
+  opacity: 0.7;
+}
+/* the head of a day: its number large, its name and how far off it is */
+.agenda-dayhead {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+.agenda-badge {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 2.875rem;
+  height: 2.875rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.75rem;
+  background: var(--pl-card);
+  line-height: 1.05;
+}
+.agenda-badge-wd {
+  color: var(--pl-dim);
+  font-size: 0.62em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.agenda-badge-num {
+  font-size: 1.25em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.agenda-names {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.agenda-names h3 {
+  margin: 0;
+  font-size: 0.95em;
+  font-weight: 600;
+}
+.agenda-away {
+  overflow: hidden;
+  color: var(--pl-dim);
+  font-size: 0.8em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* today stands out */
+.agenda-hero {
+  padding: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--pl-accent) 45%, var(--pl-line));
+  border-radius: 1rem;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--pl-accent) 16%, var(--pl-card)), var(--pl-card) 70%);
+}
+.agenda-hero .agenda-badge {
+  border-color: var(--pl-accent);
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+}
+.agenda-hero .agenda-badge-wd {
+  color: inherit;
+}
+.agenda-hero .agenda-names h3 {
+  color: var(--pl-accent-text);
+}
+.agenda-add {
+  margin-left: auto;
+}
+
+/* the line through a day: the time, a knot on the line, the thing */
+.agenda-line {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.agenda-line::before {
+  content: "";
+  position: absolute;
+  left: calc(0.125rem + 3.25rem + 0.5rem + 0.375rem - 1px);
+  top: 0.375rem;
+  bottom: 0.375rem;
+  border-left: 2px solid var(--pl-line);
+}
+.agenda-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3.25rem 0.75rem minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+  align-items: start;
+  min-height: 2.75rem;
+  padding: 0.4375rem 0.5rem 0.4375rem 0.125rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.agenda-row:hover {
+  background: var(--pl-tint);
+}
+.agenda-row.is-chosen {
+  background: var(--pl-card);
+  box-shadow: 0 0 0 1.5px var(--pl-accent);
+}
+.agenda-row.is-past .agenda-title,
+.agenda-row.is-past .agenda-when {
+  opacity: 0.55;
+}
+.agenda-when {
+  padding-top: 1px;
+  color: var(--pl-accent-text);
+  font-size: 0.88em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.agenda-knot {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-top: 0.25rem;
+  border: 2.5px solid var(--pl-accent);
+  border-radius: 50%;
+  background: var(--pl-bg);
+}
+.agenda-hero .agenda-knot {
+  background: var(--pl-card);
+}
+.agenda-row.is-past .agenda-knot {
+  border-color: var(--pl-dim);
+}
+.agenda-row.is-chosen .agenda-knot {
+  background: var(--pl-accent);
+}
+.agenda-what {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+.agenda-title {
+  display: flex;
+  align-items: center;
+  gap: 0.3125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.agenda-todo {
+  flex: none;
+  display: inline-flex;
+  color: var(--pl-accent-text);
+}
+.agenda-details {
+  color: var(--pl-dim);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}
+.agenda-note {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agenda-row .pl-row-marks {
+  padding-top: 0.1875rem;
+}
+/* where the day stands now */
+.agenda-now {
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr);
+  column-gap: 0.5rem;
+  align-items: center;
+  padding: 1px 0 1px 0.125rem;
+}
+.agenda-now span {
+  color: var(--pl-danger);
+  font-size: 0.72em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.agenda-now::after {
+  content: "";
+  position: relative;
+  z-index: 1;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--pl-danger);
+}
+.agenda-empty {
+  position: relative;
+  z-index: 1;
+  min-height: 2.75rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px dashed var(--pl-line);
+  border-radius: 0.625rem;
+  background: var(--pl-card);
+  color: var(--pl-dim);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* todos and unread waves: cards */
+.agenda-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.agenda-card {
+  display: flex;
+  align-items: stretch;
+  border: 1px dashed color-mix(in srgb, var(--pl-accent) 50%, var(--pl-line));
+  border-radius: 0.625rem;
+  background: var(--pl-card);
+}
+.agenda-card.is-chosen,
+.agenda-wave.is-chosen {
+  box-shadow: 0 0 0 1.5px var(--pl-accent);
+}
+.agenda-check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  min-height: 2.75rem;
+  border: 0;
+  background: none;
+  color: var(--pl-accent-text);
+  cursor: pointer;
+}
+.agenda-card-open {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.125rem;
+  min-width: 0;
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.agenda-card-when {
+  color: var(--pl-accent-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.agenda-wave {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.625rem;
+  background: var(--pl-card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.agenda-wave:hover {
+  border-color: var(--pl-accent);
+}
+.agenda-wave .agenda-what {
+  flex: 1;
+}
+.agenda-wave-count {
+  flex: none;
+  min-width: 1.6em;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 999px;
+  background: var(--pl-ok);
+  color: var(--pl-on-accent);
+  font-size: 0.8em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.agenda-wave-time {
+  flex: none;
+}

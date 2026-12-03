@@ -1,7 +1,7 @@
 // The shell at phone width (the phone projects: Chromium and WebKit).
-// With two projections the switcher is a tab bar at the bottom, inside
-// the safe areas; it makes way for an open wave. With the one projection
-// of the built client there is no tab bar and Conversations is as it was.
+// The switcher is a tab bar at the bottom, inside the safe areas; it makes
+// way for an open wave. The harness adds one projection ("Probe") to those
+// of the built client.
 
 import { type Page, expect, test } from "@playwright/test";
 
@@ -32,22 +32,25 @@ async function noSidewaysScroll(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 }
 
-test("one projection: no tab bar; list, new wave, back", async ({ page }) => {
+test("the built client: a tab bar under the list; new wave, back", async ({ page }) => {
   const problems = watchProblems(page);
   await page.goto(servers.baseUrl);
   await signIn(page, user);
   await expect(page.locator(".app-search")).toBeVisible();
   await expect(page.locator(".app-main")).toBeHidden();
-  await expect(page.locator(".switcher")).toHaveCount(0);
-  // The list reaches the bottom of the screen.
+  await expect(bar(page).getByRole("link")).toHaveText(["Conversations", "Agenda"]);
+  // The list reaches the tab bar, and the tab bar the bottom of the screen.
   const view = page.viewportSize()!;
   const body = (await page.locator(".app-body").boundingBox())!;
-  expect(Math.abs(body.y + body.height - view.height)).toBeLessThanOrEqual(1);
+  const tabs = (await bar(page).boundingBox())!;
+  expect(Math.abs(body.y + body.height - tabs.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(tabs.y + tabs.height - view.height)).toBeLessThanOrEqual(1);
 
   await page.locator("[data-action=new-wave]").click();
   await page.keyboard.type("Phone wave");
   await expect(page.locator(".wave-title")).toHaveText("Phone wave");
   await expect(page.locator(".app-search")).toBeHidden();
+  await expect(bar(page)).toBeHidden();
   expect(hash(page)).toMatch(/^#example\.com\/w\+/);
   await noSidewaysScroll(page);
   await page.locator(".edit-done").click();
@@ -59,14 +62,14 @@ test("one projection: no tab bar; list, new wave, back", async ({ page }) => {
   expect(problems.filter((p) => !p.includes("interactive-widget"))).toEqual([]);
 });
 
-test("two projections: a tab bar at the bottom that switches", async ({ page }, testInfo) => {
+test("a tab bar at the bottom that switches", async ({ page }, testInfo) => {
   await page.goto(harness.url);
   await signIn(page, user);
   await expect(page.locator(".app-search")).toBeVisible();
   await expect(bar(page)).toBeVisible();
   // The switcher of wide screens is not shown.
   await expect(page.locator(".switcher-top")).toBeHidden();
-  await expect(bar(page).getByRole("link")).toHaveText(["Conversations", "Probe"]);
+  await expect(bar(page).getByRole("link")).toHaveText(["Conversations", "Agenda", "Probe"]);
   await expect(bar(page).getByRole("link", { name: "Conversations" })).toHaveAttribute("aria-current", "page");
 
   // At the bottom edge, as wide as the screen, under the place.
@@ -78,10 +81,11 @@ test("two projections: a tab bar at the bottom that switches", async ({ page }, 
   const body = (await page.locator(".app-body").boundingBox())!;
   expect(Math.abs(body.y + body.height - box.y)).toBeLessThanOrEqual(1);
   // Each tab is a touch target (44px), and they share the width.
-  for (const tab of await bar(page).getByRole("link").all()) {
+  const tabs = await bar(page).getByRole("link").all();
+  for (const tab of tabs) {
     const t = (await tab.boundingBox())!;
     expect(t.height).toBeGreaterThanOrEqual(44);
-    expect(Math.abs(t.width - view.width / 2)).toBeLessThanOrEqual(1);
+    expect(Math.abs(t.width - view.width / tabs.length)).toBeLessThanOrEqual(1);
   }
   await noSidewaysScroll(page);
   await shoot(page, `shell-tabbar-${testInfo.project.name}`);
@@ -99,7 +103,7 @@ test("two projections: a tab bar at the bottom that switches", async ({ page }, 
   await expect(probe(page)).toBeVisible();
 });
 
-test("two projections: the tab bar stays above the home bar", async ({ page }) => {
+test("the tab bar stays above the home bar", async ({ page }) => {
   await page.goto(harness.url);
   await signIn(page, user);
   await expect(bar(page)).toBeVisible();
@@ -118,7 +122,7 @@ test("two projections: the tab bar stays above the home bar", async ({ page }) =
   expect(Math.abs(body.y + body.height - box.y)).toBeLessThanOrEqual(1);
 });
 
-test("two projections: an open wave takes the whole screen, the list brings the tab bar back", async ({ page }) => {
+test("an open wave takes the whole screen, the list brings the tab bar back", async ({ page }) => {
   await page.goto(harness.url);
   await signIn(page, user);
   await expect(bar(page)).toBeVisible();

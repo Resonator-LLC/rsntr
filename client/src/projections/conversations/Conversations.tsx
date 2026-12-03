@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { ProjectionProps } from "../../app/projection";
 import { withWave } from "../../app/route";
+import { ItemJump } from "../../planner/ui";
 import { WavePanel } from "../../shared/wave/WavePanel";
 import { ConversationsStore } from "./conversationsStore";
 import { SearchPanel } from "./SearchPanel";
@@ -51,7 +52,7 @@ export function Conversations({ services, route, topBarSlot }: ProjectionProps) 
           onSelect={nav.openWave}
           onNewWave={store.newWave}
           refreshToken={store.refreshToken.value}
-          onFinished={services.notifier.add}
+          onChanges={services.changes.onChange}
           onWaveDeleted={(waveId) => {
             if (nav.route.peek().wave?.waveId === waveId) {
               nav.showWave(null);
@@ -71,6 +72,7 @@ export function Conversations({ services, route, topBarSlot }: ProjectionProps) 
           onWaveChanged={store.waveChanged}
           onNavigate={nav.showWave}
           linkFor={(target) => nav.linkFor(withWave(route, target))}
+          banner={<ItemJump services={services} waveId={wave?.waveId ?? null} />}
         />
       </div>
     </main>

@@ -14,6 +14,7 @@ mod contact_store;
 mod delta_store;
 mod epoch_store;
 mod federation_store;
+mod ledger_store;
 mod migrations;
 mod pending_store;
 mod profile_store;
@@ -39,6 +40,9 @@ pub use federation_store::{
     AppliedRequest, CoHostRecord, DeviceCertRecord, FederationStore, OutboxEntry, OutboxStatus,
     PairInvitationRecord, PeerRecord, PeerStatus, PushTargetRecord, RevocationRecord,
     SignerInfoRecord,
+};
+pub use ledger_store::{
+    Applied, Audit, Change, ChangeKind, EntryKind, LedgerEntry, LedgerStore, Refusal,
 };
 pub use migrations::SCHEMA_VERSION;
 pub use pending_store::{PendingStore, PendingSubmit};
@@ -346,6 +350,11 @@ impl Database {
     /// The kv stores of wave apps.
     pub fn app_kv_store(&self) -> AppKvStore {
         AppKvStore::new(self.clone())
+    }
+
+    /// The ledger: balances and ledger entries.
+    pub fn ledger_store(&self) -> LedgerStore {
+        LedgerStore::new(self.clone())
     }
 
     /// Number of writes queued or running; at most

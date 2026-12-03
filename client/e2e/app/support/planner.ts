@@ -69,3 +69,33 @@ export const realProblems = (problems: readonly string[]): string[] =>
 export async function noSidewaysScroll(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 }
+
+/** A note of the Notes tree, by its title. */
+export const noteNode = (page: Page, title: string): Locator =>
+  page.getByRole("tree", { name: "Notes" }).getByRole("treeitem", { name: title, exact: true });
+
+/** The tree as it shows: "level title" for each note, in order. */
+export const noteShape = (page: Page): Promise<string[]> =>
+  page
+    .locator(".notes [role=treeitem]")
+    .evaluateAll((nodes) =>
+      nodes.map((n) => `${n.getAttribute("aria-level")} ${n.querySelector(".notes-title")?.textContent ?? ""}`),
+    );
+
+/**
+ * Makes a note in the Notes tree, at the top or under another, writes its
+ * text and closes it again.
+ */
+export async function addNote(page: Page, text: string, under?: string): Promise<void> {
+  if (under === undefined) {
+    await page.locator("[data-action=new-item]:visible").click();
+  } else {
+    await noteNode(page, under).hover();
+    await noteNode(page, under).locator(".notes-add").click();
+  }
+  await expect(itemText(page)).toBeVisible();
+  await itemText(page).click();
+  await page.keyboard.type(text);
+  await page.locator("[data-action=done]").click();
+  await expect(noteNode(page, text)).toBeVisible();
+}

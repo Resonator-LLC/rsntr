@@ -51,7 +51,7 @@ export function Conversations({ services, route, topBarSlot }: ProjectionProps) 
           onSelect={nav.openWave}
           onNewWave={store.newWave}
           refreshToken={store.refreshToken.value}
-          onFinished={services.notifier.add}
+          onChanges={services.changes.onChange}
           onWaveDeleted={(waveId) => {
             if (nav.route.peek().wave?.waveId === waveId) {
               nav.showWave(null);

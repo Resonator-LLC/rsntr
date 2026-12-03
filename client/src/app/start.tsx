@@ -9,6 +9,7 @@ import { render } from "preact";
 import { WaveClient } from "../client";
 import { ProfileStore } from "../shared/profiles/profileStore";
 import { App } from "./App";
+import { browserChangesRequest } from "./changesFeed";
 import { windowLocation } from "./navigation";
 import { browserNotifications } from "./notifier";
 import { browserPrefs } from "./prefs";
@@ -16,6 +17,14 @@ import type { Projection } from "./projection";
 import { type AppServices, createServices } from "./services";
 import { browserUpdateCheck } from "./updateCheck";
 import { followVisualViewport } from "./viewport";
+
+function browserStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 export function startApp(root: HTMLElement, projections: readonly Projection[]): AppServices {
   followVisualViewport(window);
@@ -38,6 +47,8 @@ export function startApp(root: HTMLElement, projections: readonly Projection[]):
     prefs,
     notifications: browserNotifications(),
     attended: () => document.visibilityState === "visible" && document.hasFocus(),
+    changesRequest: browserChangesRequest(),
+    storage: browserStorage(),
   });
   unsaved = () => services.session.hasUnsavedWork();
   render(<App services={services} />, root);

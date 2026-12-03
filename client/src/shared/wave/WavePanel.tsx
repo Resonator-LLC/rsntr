@@ -1,5 +1,6 @@
 // The wave panel: shows the wave the route names, or says why it cannot.
 
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 
 import "../styles/wave.css";
@@ -9,6 +10,7 @@ import type { ProfileStore } from "../profiles/profileStore";
 import { WaveId } from "../../model/id";
 import { ContinueWaveNotice, isRemoteWave } from "./ContinueWave";
 import { BackIcon } from "./icons";
+import { sharedWaves } from "./sharedWaves";
 import { WavePreviews } from "./wavePreviews";
 import type { WaveTarget } from "./target";
 import { WaveView } from "./WaveView";
@@ -34,36 +36,8 @@ export interface WavePanelProps {
   readonly onNavigate: (target: WaveTarget) => void;
   /** The absolute URL of a wave or blip (for "Link to this blip"). */
   readonly linkFor: (target: WaveTarget) => string;
-}
-
-// The panel closes the waves it showed, but a wave may be shown again
-// before its last changes were saved and it was closed.
-const holds = new WeakMap<OpenWave, { count: number }>();
-
-function acquire(client: WaveClient, waveId: string): OpenWave {
-  const wave = client.attachWave(waveId);
-  const hold = holds.get(wave) ?? { count: 0 };
-  hold.count++;
-  holds.set(wave, hold);
-  return wave;
-}
-
-function release(wave: OpenWave): void {
-  const hold = holds.get(wave);
-  if (hold === undefined || --hold.count > 0) {
-    return;
-  }
-  const close = (): void => {
-    if (hold.count === 0) {
-      wave.close();
-    }
-  };
-  if (wave.state === "open" && !wave.unsavedState.saved) {
-    // Nothing is sent after closing: let the last changes go out first.
-    wave.whenSaved().then(close, close);
-  } else {
-    close();
-  }
+  /** Shown above the conversation of an open wave (a way to another view of it). */
+  readonly banner?: ComponentChildren;
 }
 
 // The previews of linked waves, kept while the session lasts.
@@ -122,9 +96,11 @@ export function WavePanel(props: WavePanelProps) {
       setStatus({ kind: "none" });
       return;
     }
+    // The wave may be shown elsewhere too (the planner): the count is shared.
+    const waves = sharedWaves(client);
     let wave: OpenWave;
     try {
-      wave = acquire(client, waveId);
+      wave = waves.attach(waveId);
     } catch (error) {
       setStatus({
         kind: "failed",
@@ -142,7 +118,7 @@ export function WavePanel(props: WavePanelProps) {
     ];
     return () => {
       offs.forEach((off) => off());
-      release(wave);
+      waves.release(wave);
     };
   }, [client, waveId, attempt]);
 
@@ -204,7 +180,16 @@ export function WavePanel(props: WavePanelProps) {
         }
         // A device's own address means nothing to others.
         shortLinks={session?.device === undefined}
-        notice={notice}
+        notice={
+          props.banner !== undefined && props.banner !== null ? (
+            <>
+              {props.banner}
+              {notice}
+            </>
+          ) : (
+            notice
+          )
+        }
       />
     );
   }

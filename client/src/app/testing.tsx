@@ -79,6 +79,8 @@ export function fakeClient(session: SessionInfo = TEST_SESSION): {
     reconnectNow: () => {},
     dropConnection: () => {},
     openWaves: () => [],
+    wave: () => null,
+    search: async () => ({ query: "", totalResults: 0, digests: [] }),
     fetchProfiles: async () => ({ profiles: [] }),
     avatarUrl: (address: string) => `/iniavatars/${address}`,
     api: {

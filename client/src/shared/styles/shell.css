@@ -181,6 +181,26 @@ button.topbar-net[aria-pressed="true"] {
   margin: var(--sp-2) var(--sp-3) 0;
 }
 
+/* A note of the shell over the place (a reminder that rings). */
+.app-note-region {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(var(--sp-3) + var(--safe-bottom, 0px));
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--sp-3);
+  pointer-events: none;
+}
+.app-note {
+  max-width: 34rem;
+  min-width: 0;
+}
+.app-note > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* ---- two panels ---- */
 
 .app-body {

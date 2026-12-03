@@ -15,6 +15,7 @@ export function Shell({ services }: { services: AppServices }) {
   const { shell } = services;
   const route = services.nav.route.value;
   const problem = shell.problem.value;
+  const note = shell.note.value;
   // Where the projection puts its own controls in the top bar.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   // The route's place is a registered projection, or it is settings.
@@ -37,6 +38,29 @@ export function Shell({ services }: { services: AppServices }) {
       ) : (
         <Place key={projection.id} services={services} route={route} topBarSlot={slot} />
       )}
+      {note !== null ? (
+        <div class="app-note-region" role="status">
+          <div class="toast app-note">
+            <span>{note.text}</span>
+            {note.action !== undefined ? (
+              <button
+                type="button"
+                class="btn btn-ghost toast-action"
+                data-action="note-action"
+                onClick={() => {
+                  shell.say(null);
+                  note.action?.run();
+                }}
+              >
+                {note.action.label}
+              </button>
+            ) : null}
+            <button type="button" class="btn btn-ghost toast-action" data-action="note-dismiss" onClick={() => shell.say(null)}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      ) : null}
       <ProjectionSwitcher services={services} where="bottom" />
     </div>
   );

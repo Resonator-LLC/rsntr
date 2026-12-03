@@ -1,0 +1,73 @@
+// What the planner views remember that is not in the route and must
+// outlive a switch of projection: the filter words, the folded notes, the
+// folded sections of a view. Folds are kept in the browser.
+import { type ReadonlySignal, type Signal, signal } from "@preact/signals";
+
+/** The part of `localStorage` the planner uses. */
+export type PlannerStorage = Pick<Storage, "getItem" | "setItem">;
+
+const CLOSED_KEY = "resonator.planner.closed";
+const FOLDED_KEY = "resonator.planner.folded";
+
+function readList(storage: PlannerStorage | null, key: string): Set<string> {
+  try {
+    const value = JSON.parse(storage?.getItem(key) ?? "[]") as unknown;
+    return new Set(Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export class PlannerUi {
+  /** The words the planner views filter their items by. */
+  readonly query: Signal<string> = signal("");
+
+  private readonly closedSignal: Signal<ReadonlySet<string>>;
+  private readonly foldedSignal: Signal<ReadonlySet<string>>;
+
+  constructor(private readonly storage: PlannerStorage | null = null) {
+    this.closedSignal = signal(readList(storage, CLOSED_KEY));
+    this.foldedSignal = signal(readList(storage, FOLDED_KEY));
+  }
+
+  /** The ids of notes whose children are folded away (the notes tree). */
+  get closed(): ReadonlySignal<ReadonlySet<string>> {
+    return this.closedSignal;
+  }
+
+  /** Folds the children of a note away, or shows them. */
+  fold(id: string, closed: boolean): void {
+    this.closedSignal.value = this.toggle(this.closedSignal.peek(), id, closed, CLOSED_KEY);
+  }
+
+  /**
+   * The folded sections of views, by a name the view chooses
+   * (`agenda.todos`).
+   */
+  get folded(): ReadonlySignal<ReadonlySet<string>> {
+    return this.foldedSignal;
+  }
+
+  /** Folds a section of a view, or shows it. */
+  foldSection(name: string, folded: boolean): void {
+    this.foldedSignal.value = this.toggle(this.foldedSignal.peek(), name, folded, FOLDED_KEY);
+  }
+
+  private toggle(from: ReadonlySet<string>, id: string, on: boolean, key: string): ReadonlySet<string> {
+    if (from.has(id) === on) {
+      return from;
+    }
+    const next = new Set(from);
+    if (on) {
+      next.add(id);
+    } else {
+      next.delete(id);
+    }
+    try {
+      this.storage?.setItem(key, JSON.stringify([...next]));
+    } catch {
+      // No storage: it is forgotten with the page.
+    }
+    return next;
+  }
+}

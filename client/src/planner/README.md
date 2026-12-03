@@ -4,8 +4,11 @@ Calendar, notes and reminders as one thing: an item. With a date it is an
 event, with a reminder it rings, with neither it is a note. Every item is a
 wave, so it is on all devices of its account and can be shared with anyone.
 
-This folder is the part below the screen. It is plain TypeScript: no Preact,
-no signals, no browser storage. It came from planator (`web/src/lib/model`
+This file is about the part below the screen: `model/`, `sync/` and
+`index.ts`. It is plain TypeScript: no Preact, no signals, no browser
+storage. The part above it is in `stores/` (signal stores, the planner as
+a service of the application) and `ui/` (the item editor and the UI kit);
+see "Planner" in `client/ARCHITECTURE.md`. It came from planator (`web/src/lib/model`
 and `web/src/lib/sync`) and sits on the client's one `WaveClient`.
 
 | Path | What |
@@ -25,7 +28,9 @@ and `web/src/lib/sync`) and sits on the client's one `WaveClient`.
 | `sync/people.ts` | The item's people against who is on the wave. |
 | `sync/waves.ts` | `WaveHolder`: who opens and closes waves. |
 | `integration/` | Tests against the real node, as a server and in device mode. |
-| `index.ts` | What other code imports. |
+| `index.ts` | What other code imports of the model and the sync. |
+| `stores/` | `PlannerServices`, `PlannerStore`, `Reminders`, `PlannerUi`. Signals. |
+| `ui/` | `ItemEditor`, `PlannerLayout`, `ItemRow`, `DateField`, icons, `planner.css`. Preact. |
 
 ## Entry point
 
@@ -223,3 +228,5 @@ token as the apps do.
   broken wave again, but what was typed and not yet stored there is lost.
 - `WaveClient` has one `OpenWave` per wave and `close()` closes it for all.
   When another view shows the same wave, hand in a shared `WaveHolder`.
+  The application does: `services.waves` (`shared/wave/sharedWaves.ts`),
+  which the wave panel uses too.

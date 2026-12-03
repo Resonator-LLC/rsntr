@@ -1,7 +1,8 @@
 // Desktop notifications of finished messages and of being added to a wave.
 //
 // The server lists them in the answers of `/search/changes` (see
-// docs/notifications.md); the search panel's long poll hands them here.
+// docs/notifications.md); the changes feed hands them here. `show` is for
+// what the client raises itself (the planner's reminders).
 // Shown with the browser's Notification API (the desktop app puts its own
 // behind it) unless the preference is off, the notice is the viewer's
 // own, or the viewer is looking at that wave right now.
@@ -83,6 +84,16 @@ export interface NotifierOptions {
   readonly focus: () => void;
 }
 
+/** A notification that is not a notice of the server (a reminder). */
+export interface LocalNote {
+  readonly title: string;
+  readonly body: string;
+  /** Copies with the same tag replace each other. */
+  readonly tag: string;
+  /** Called when the notification is clicked, after the window came to the front. */
+  readonly open: () => void;
+}
+
 /** Notices remembered per tab, so that one is never shown twice. */
 const SEEN_LIMIT = 200;
 
@@ -142,6 +153,31 @@ export class Notifier {
         shown.close();
       };
     }
+  };
+
+  /**
+   * Shows a notification of the client's own (a reminder), if the browser
+   * allows notifications. False when it was not shown.
+   */
+  show = (note: LocalNote): boolean => {
+    const { api } = this.options;
+    if (api === null || api.permission !== "granted") {
+      return false;
+    }
+    let shown: ShownNotification;
+    try {
+      shown = new api(note.title, { body: note.body, tag: note.tag });
+    } catch {
+      // Some browsers allow notifications only from a service worker.
+      return false;
+    }
+    shown.onclick = (event: Event) => {
+      event.preventDefault?.();
+      this.options.focus();
+      note.open();
+      shown.close();
+    };
+    return true;
   };
 
   private remember(key: string): void {

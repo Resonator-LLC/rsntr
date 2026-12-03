@@ -17,6 +17,7 @@
 
 mod attachment_handlers;
 mod auth_handlers;
+mod calendar_handlers;
 mod device_handlers;
 mod ledger_handlers;
 mod person_handlers;
@@ -84,6 +85,8 @@ pub struct AppInner {
     /// Set by federation: answers `/federation/probe`.
     remote_probe: std::sync::OnceLock<Arc<dyn RemoteProbe>>,
     probe_limiter: std::sync::Mutex<crate::auth::rate_limit::WindowLimiter>,
+    /// Requests for calendar files, per client address.
+    calendar_limiter: std::sync::Mutex<crate::auth::rate_limit::WindowLimiter>,
     /// Device mode: the one account and the loopback token.
     device: Option<DeviceAccess>,
     /// Set by federation in person mode: the person settings and
@@ -275,6 +278,10 @@ impl AppState {
             probe_limiter: std::sync::Mutex::new(crate::auth::rate_limit::WindowLimiter::new(
                 probe_handlers::PROBES_PER_MINUTE,
                 60_000,
+            )),
+            calendar_limiter: std::sync::Mutex::new(crate::auth::rate_limit::WindowLimiter::new(
+                calendar_handlers::FILES_PER_TEN_MINUTES,
+                10 * 60 * 1000,
             )),
             device,
             person_control: std::sync::OnceLock::new(),
@@ -688,6 +695,11 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         Some(_) => web_push_handlers::routes(),
         None => Router::new(),
     };
+    // Absent unless the calendar address is on.
+    let calendar = match &state.planner {
+        Some(planner) if planner.settings().calendar => calendar_handlers::routes(),
+        _ => Router::new(),
+    };
     Router::new()
         .route("/healthz", get(wave::healthz))
         .route("/metrics", get(wave::metrics))
@@ -793,6 +805,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .route("/waves/delete", axum::routing::post(wave::delete_wave))
         .merge(ledger_handlers::routes(&state))
         .merge(web_push)
+        .merge(calendar)
         .merge(extra)
         .layer(DefaultBodyLimit::max(state.config.http_max_body_size))
         .layer(axum::middleware::from_fn_with_state(

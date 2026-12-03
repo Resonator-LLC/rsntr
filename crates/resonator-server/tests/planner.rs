@@ -31,6 +31,7 @@ use resonator_server::web_push::crypto::{
     decrypt, encode_base64url, generate_secret, public_bytes,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 use common::{DOMAIN, add_participant, context, delta, participant, remove_participant};
@@ -860,4 +861,320 @@ async fn the_job_catches_up_with_what_changed_while_it_was_off() {
     );
     assert!(store.stale_roots().await.unwrap().is_empty());
     rig.stop().await;
+}
+
+// ---- The calendar address ----
+
+fn calendar_on(config: &mut Config) {
+    config.planner.calendar = true;
+}
+
+async fn post_to(server: &TestServer, path: &str, cookie: Option<&str>) -> reqwest::Response {
+    let mut request = server.http.post(server.url(path));
+    if let Some(cookie) = cookie {
+        request = request.header("Cookie", cookie);
+    }
+    request.send().await.unwrap()
+}
+
+async fn delete(server: &TestServer, path: &str, cookie: Option<&str>) -> reqwest::Response {
+    let mut request = server.http.delete(server.url(path));
+    if let Some(cookie) = cookie {
+        request = request.header("Cookie", cookie);
+    }
+    request.send().await.unwrap()
+}
+
+/// Makes (or renews) the calendar address of `cookie`'s account; returns
+/// its path.
+async fn make_address(server: &TestServer, cookie: &str) -> String {
+    let response = post_to(server, "/calendar/address", Some(cookie)).await;
+    assert_eq!(response.status(), 200);
+    let body: Value = response.json().await.unwrap();
+    body["path"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn the_calendar_address_is_made_renewed_and_dropped() {
+    let rig = start(calendar_on).await;
+    let server = &rig.server;
+    let alice_cookie = server.user("alice").await;
+    let bob_cookie = server.user("bob").await;
+
+    // Only for someone signed in, and changing needs the write scope.
+    assert_eq!(server.get("/calendar/address", None).await.status(), 401);
+    assert_eq!(
+        post_to(server, "/calendar/address", None).await.status(),
+        401
+    );
+    assert_eq!(
+        delete(server, "/calendar/address", None).await.status(),
+        401
+    );
+    let (read_only, _) = server.create_token(&alice_cookie, "look", &["read"]).await;
+    let refused = server
+        .http
+        .post(server.url("/calendar/address"))
+        .bearer_auth(&read_only)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), 403);
+    let status: Value = server
+        .get_bearer("/calendar/address", &read_only)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status, json!({"exists": false, "created_at": null}));
+    let none = delete(server, "/calendar/address", Some(&alice_cookie)).await;
+    assert_eq!(none.status(), 404);
+
+    // Made: the path is told once, the token is long and not stored.
+    let response = post_to(server, "/calendar/address", Some(&alice_cookie)).await;
+    assert_eq!(response.status(), 200);
+    let made: Value = response.json().await.unwrap();
+    assert_eq!(made["created_at"], NOW);
+    let path = made["path"].as_str().unwrap().to_owned();
+    let token = path
+        .strip_prefix("/calendar/")
+        .and_then(|rest| rest.strip_suffix(".ics"))
+        .expect("the path form");
+    assert_eq!(token.len(), 43);
+    let status: Value = server
+        .get("/calendar/address", Some(&alice_cookie))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status, json!({"exists": true, "created_at": NOW}));
+    let store = rig.planner().store();
+    let stored = store
+        .calendar_address_by_hash(Sha256::digest(token.as_bytes()).to_vec())
+        .await
+        .unwrap()
+        .expect("stored by its hash");
+    assert_eq!(stored.address, "alice@example.com");
+    assert_ne!(stored.token_hash, token.as_bytes());
+    assert!(!format!("{stored:?}").contains("token_hash"));
+
+    // The file needs no sign-in.
+    let file = server.get(&path, None).await;
+    assert_eq!(file.status(), 200);
+    assert_eq!(
+        file.headers()["content-type"],
+        "text/calendar; charset=utf-8"
+    );
+    assert_eq!(file.headers()["cache-control"], "no-store");
+    assert!(
+        file.text()
+            .await
+            .unwrap()
+            .starts_with("BEGIN:VCALENDAR\r\n")
+    );
+
+    // Bob's is another one.
+    let bobs = make_address(server, &bob_cookie).await;
+    assert_ne!(bobs, path);
+
+    // Renewed: the old address is dead at once.
+    rig.clock.advance(MINUTE);
+    let renewed = make_address(server, &alice_cookie).await;
+    assert_ne!(renewed, path);
+    assert_eq!(server.get(&path, None).await.status(), 404);
+    assert_eq!(server.get(&renewed, None).await.status(), 200);
+    assert_eq!(server.get(&bobs, None).await.status(), 200);
+
+    // Dropped.
+    let dropped = delete(server, "/calendar/address", Some(&alice_cookie)).await;
+    assert_eq!(dropped.status(), 204);
+    assert_eq!(server.get(&renewed, None).await.status(), 404);
+    let status: Value = server
+        .get("/calendar/address", Some(&alice_cookie))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status, json!({"exists": false, "created_at": null}));
+    assert_eq!(server.get(&bobs, None).await.status(), 200);
+
+    // What is no address is not found, whatever it looks like.
+    for wrong in [
+        "/calendar/short.ics".to_owned(),
+        format!("/calendar/{}.ics", "A".repeat(43)),
+        format!("/calendar/{}", "A".repeat(43)),
+        format!("/calendar/{}.ics", "%2e".repeat(43)),
+        "/calendar/address.ics".to_owned(),
+    ] {
+        assert_eq!(server.get(&wrong, None).await.status(), 404, "{wrong}");
+    }
+    // An account that is removed loses its address.
+    let accounts = server.app().state().auth.accounts().clone();
+    accounts.remove_account(&user("bob")).await.unwrap();
+    assert_eq!(server.get(&bobs, None).await.status(), 404);
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn the_calendar_file_holds_the_dated_items_of_its_account() {
+    let rig = start(calendar_on).await;
+    let server = &rig.server;
+    let alice_cookie = server.user("alice").await;
+    let bob_cookie = server.user("bob").await;
+    let (alice, bob) = (user("alice"), user("bob"));
+    let waves = rig.waves();
+    let shared = item(&waves, &alice, "w+dinner", &[&bob], "Dinner", dinner()).await;
+    let day = json!({"start": "2026-12-31", "tz": "Asia/Yerevan"});
+    item(&waves, &alice, "w+day", &[], "New Year, at home", day).await;
+    item(&waves, &alice, "w+note", &[], "A note", json!({})).await;
+    let bobs = json!({"start": "2026-11-30T09:00", "tz": "UTC"});
+    item(&waves, &bob, "w+bob", &[], "Bob alone", bobs).await;
+    create_wave(&waves, &alice, "w+plain", &[], "Not an item").await;
+    rig.planner().flush().await;
+    // With the calendar alone no reminder is kept.
+    assert!(rig.rows("alice").await.is_empty());
+    assert_eq!(rig.planner().fire_due().await, 0);
+
+    let path = make_address(server, &alice_cookie).await;
+    let file = server.get(&path, None).await.text().await.unwrap();
+    let origin = server.origin();
+    let lines: Vec<String> = file
+        .split("\r\n")
+        .map(|line| {
+            // The text of an item changes when the test runs.
+            match line.strip_prefix("LAST-MODIFIED:") {
+                Some(_) => "LAST-MODIFIED:<when>".to_owned(),
+                None => line.to_owned(),
+            }
+        })
+        .collect();
+    assert!(file.contains("LAST-MODIFIED:20"), "{file}");
+    assert_eq!(
+        lines,
+        [
+            "BEGIN:VCALENDAR".to_owned(),
+            "VERSION:2.0".to_owned(),
+            "PRODID:-//Resonator//Planator//EN".to_owned(),
+            "CALSCALE:GREGORIAN".to_owned(),
+            "METHOD:PUBLISH".to_owned(),
+            "X-WR-CALNAME:Resonator".to_owned(),
+            "BEGIN:VEVENT".to_owned(),
+            "UID:item-w+dinner@planator".to_owned(),
+            "DTSTAMP:20261127T100000Z".to_owned(),
+            "LAST-MODIFIED:<when>".to_owned(),
+            "DTSTART:20261127T140000Z".to_owned(),
+            "DTEND:20261127T150000Z".to_owned(),
+            "SUMMARY:Dinner".to_owned(),
+            format!("DESCRIPTION:{origin}/waveref/example.com/w+dinner"),
+            "LOCATION:Cafe X".to_owned(),
+            format!("URL:{origin}/waveref/example.com/w+dinner"),
+            "END:VEVENT".to_owned(),
+            "BEGIN:VEVENT".to_owned(),
+            "UID:item-w+day@planator".to_owned(),
+            "DTSTAMP:20261127T100000Z".to_owned(),
+            "LAST-MODIFIED:<when>".to_owned(),
+            "DTSTART;VALUE=DATE:20261231".to_owned(),
+            "DTEND;VALUE=DATE:20270101".to_owned(),
+            "SUMMARY:New Year\\, at home".to_owned(),
+            format!("DESCRIPTION:{origin}/waveref/example.com/w+day"),
+            format!("URL:{origin}/waveref/example.com/w+day"),
+            "END:VEVENT".to_owned(),
+            "END:VCALENDAR".to_owned(),
+            String::new(),
+        ]
+    );
+
+    // Bob's file has the shared item and his own, not Alice's.
+    let bob_path = make_address(server, &bob_cookie).await;
+    let file = server.get(&bob_path, None).await.text().await.unwrap();
+    let uids: Vec<&str> = file
+        .split("\r\n")
+        .filter_map(|line| line.strip_prefix("UID:"))
+        .collect();
+    assert_eq!(uids, ["item-w+dinner@planator", "item-w+bob@planator"]);
+
+    // An item Alice leaves is gone from her file, and stays in Bob's.
+    waves.delete_wave_for(&alice, &shared).await.unwrap();
+    rig.planner().flush().await;
+    let file = server.get(&path, None).await.text().await.unwrap();
+    assert!(!file.contains("item-w+dinner"));
+    assert!(file.contains("item-w+day"));
+    let file = server.get(&bob_path, None).await.text().await.unwrap();
+    assert!(file.contains("item-w+dinner"));
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn the_calendar_route_is_limited_per_client() {
+    let rig = start(calendar_on).await;
+    let server = &rig.server;
+    let cookie = server.user("alice").await;
+    let path = make_address(server, &cookie).await;
+    let wrong = format!("/calendar/{}.ics", "B".repeat(43));
+    // Thirty requests in ten minutes, right or wrong.
+    for round in 0..15 {
+        assert_eq!(server.get(&path, None).await.status(), 200, "{round}");
+        assert_eq!(server.get(&wrong, None).await.status(), 404, "{round}");
+    }
+    for limited in [&path, &wrong] {
+        let response = server.get(limited, None).await;
+        assert_eq!(response.status(), 429);
+        let wait: u64 = response.headers()["retry-after"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((1..=600).contains(&wait), "{wait}");
+    }
+    // The routes of the signed-in account are not counted.
+    assert_eq!(
+        server
+            .get("/calendar/address", Some(&cookie))
+            .await
+            .status(),
+        200
+    );
+    rig.clock.advance(10 * MINUTE);
+    assert_eq!(server.get(&path, None).await.status(), 200);
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn on_a_device_the_calendar_file_is_for_loopback_only() {
+    // The test's requests come from loopback. With loopback as a trusted
+    // proxy, a forwarded address makes one come from elsewhere.
+    let token = "C".repeat(43);
+    let path = format!("/calendar/{token}.ics");
+    for allow_remote in [false, true] {
+        let rig = start(|config| {
+            config.mode = Mode::Device;
+            config.device.allow_remote = allow_remote;
+            config.trusted_proxies = vec!["127.0.0.1".to_owned()];
+            calendar_on(config);
+        })
+        .await;
+        let me = user("me");
+        item(&rig.waves(), &me, "w+dev", &[], "Dinner", dinner()).await;
+        rig.planner().flush().await;
+        let hash = Sha256::digest(token.as_bytes()).to_vec();
+        let store = rig.planner().store();
+        store
+            .set_calendar_address(me.address(), hash, NOW)
+            .await
+            .unwrap();
+        let local = rig.server.get(&path, None).await;
+        assert_eq!(local.status(), 200);
+        assert!(local.text().await.unwrap().contains("SUMMARY:Dinner"));
+        let remote = rig
+            .server
+            .http
+            .get(rig.server.url(&path))
+            .header("X-Forwarded-For", "203.0.113.9")
+            .send()
+            .await
+            .unwrap();
+        let expected = if allow_remote { 200 } else { 403 };
+        assert_eq!(remote.status(), expected, "allow_remote = {allow_remote}");
+        rig.stop().await;
+    }
 }

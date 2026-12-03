@@ -9,6 +9,7 @@
 
 import SwiftUI
 import UIKit
+import UserNotifications
 
 @main
 struct ResonatorApp: App {
@@ -31,10 +32,15 @@ struct ResonatorApp: App {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// Taps on local notifications (the center keeps no strong reference).
+    private let notifications = NotificationDelegate()
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        // Before the launch ends, so that the tap that started the app is heard.
+        UNUserNotificationCenter.current().delegate = notifications
         NodeHost.shared.start()
         // Silent pushes need no permission prompt.
         application.registerForRemoteNotifications()
@@ -55,6 +61,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        NodeHost.shared.wake { changed in completionHandler(changed ? .newData : .noData) }
+        NodeHost.shared.wake { changed in
+            let result: UIBackgroundFetchResult = changed ? .newData : .noData
+            // The page, if it runs, hands over its next reminders
+            // (docs/native-bridge.md); give it a moment to do so.
+            if NativeBridge.shared.woke() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { completionHandler(result) }
+            } else {
+                completionHandler(result)
+            }
+        }
     }
 }

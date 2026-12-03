@@ -6,6 +6,7 @@
 // recovery phrase (admin devices, behind a confirmation) and recovering
 // from one, co-hosts, and contacts.
 
+import type { NativeLink } from "../nativeLink";
 import type { NotificationApi } from "../notifier";
 import { CHOICES, type Prefs, type PrefsStore } from "../prefs";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -21,6 +22,7 @@ import type { PushStore } from "../../platform/push/pushStore";
 import { BackIcon } from "../../shared/wave/icons";
 import { LedgerBalance, LedgerSwitch, useLedger } from "./LedgerSettings";
 import type { LedgerStore } from "./ledgerStore";
+import { NativeSettings, nativeShown } from "./NativeSettings";
 import { PushSettings, pushShown } from "./PushSettings";
 import {
   type SettingsApi,
@@ -62,6 +64,8 @@ export interface SettingsPageProps {
   readonly notifications?: NotificationApi | null;
   /** Web Push of this browser; its part shows while the server has it. */
   readonly push?: PushStore | null;
+  /** The Resonator app around the page; its part shows inside an app with the bridge. */
+  readonly native?: NativeLink | null;
   /** The ledger; the balance shows while the server keeps one. */
   readonly ledger?: LedgerStore;
   /** For tests. */
@@ -965,6 +969,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const balance = props.ledger !== undefined ? <LedgerBalance store={props.ledger} /> : null;
   const tabNotifications = props.prefs !== undefined && props.notifications != null;
   const push = pushShown(props.push);
+  const native = nativeShown(props.native);
 
   let body;
   if (!device) {
@@ -1103,8 +1108,9 @@ export function SettingsPage(props: SettingsPageProps) {
               <Accessibility prefs={props.prefs} onShortcuts={props.onShortcuts} />
             </Section>
           ) : null}
-          {tabNotifications || push ? (
+          {tabNotifications || push || native ? (
             <Section title="Notifications" id="notifications">
+              {nativeShown(props.native) ? <NativeSettings link={props.native} /> : null}
               {props.prefs !== undefined && props.notifications != null ? (
                 <Notifications prefs={props.prefs} api={props.notifications} />
               ) : null}

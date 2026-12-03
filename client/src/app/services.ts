@@ -7,10 +7,12 @@ import { type Signal, effect, signal, untracked } from "@preact/signals";
 import type { WaveClient } from "../client";
 import { PlannerServices, type PlannerServicesOptions } from "../planner/stores/services";
 import type { PlannerStorage } from "../planner/stores/ui";
+import type { NativeBridge } from "../platform/native";
 import type { PushStore } from "../platform/push/pushStore";
 import type { ProfileStore } from "../shared/profiles/profileStore";
 import { type SharedWaves, sharedWaves } from "../shared/wave/sharedWaves";
 import { ChangesFeed, type ChangesRequest } from "./changesFeed";
+import { NativeLink } from "./nativeLink";
 import { type BrowserLocation, Navigation } from "./navigation";
 import { type NotificationApi, Notifier } from "./notifier";
 import type { PrefsStore } from "./prefs";
@@ -70,6 +72,8 @@ export interface AppServices {
   readonly update: UpdateCheck | null;
   /** Web Push of this browser; null where there is none (tests, no browser). */
   readonly push: PushStore | null;
+  /** The Resonator app around the page; null where none was handed in (tests). */
+  readonly native: NativeLink | null;
   /** The problem line, notes and the shortcuts dialog. */
   readonly shell: ShellState;
   /** Tells when the account's waves changed; see `changesFeed.ts`. */
@@ -104,6 +108,8 @@ export interface ServicesOptions {
   plannerSync?: PlannerServicesOptions["makeSync"];
   /** Web Push of this browser; see `platform/push/pushStore.ts`. */
   push?: PushStore | null;
+  /** The bridge to the Resonator apps; see `nativeLink.ts`. */
+  native?: NativeBridge | null;
 }
 
 export function createServices(options: ServicesOptions): AppServices {
@@ -174,6 +180,8 @@ export function createServices(options: ServicesOptions): AppServices {
     ...(options.timers !== undefined ? { timers: options.timers } : {}),
     ...(options.plannerSync !== undefined ? { makeSync: options.plannerSync } : {}),
   });
+  // In the apps the phone rings for reminders: see `nativeLink.ts`.
+  const native = options.native != null ? new NativeLink({ bridge: options.native, session, planner }) : null;
   // Push follows the session: checked at each sign-in, ended with it.
   const stopPush =
     push === null
@@ -200,11 +208,13 @@ export function createServices(options: ServicesOptions): AppServices {
     projections,
     update,
     push,
+    native,
     shell,
     changes,
     waves,
     planner,
     dispose: () => {
+      native?.dispose();
       planner.dispose();
       stopFeed();
       changes.stop();

@@ -40,6 +40,7 @@ export function SettingsPlace({ services }: { services: AppServices }) {
         prefs={services.prefs ?? undefined}
         notifications={services.notifications}
         push={services.push}
+        native={services.native}
         ledger={ledger}
         onShortcuts={() => (shell.shortcutsOpen.value = true)}
         profile={client.api}

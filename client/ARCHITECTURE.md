@@ -34,8 +34,10 @@ Rules:
 - `planner/model` and `planner/sync` import no Preact and no signals.
 - A projection never imports another projection. Move what two of them
   need to `shared/` or `planner/`.
-- Only `app/start.tsx` imports `platform/` from the shell. It wires the
-  platform to the services.
+- Only `app/start.tsx` makes the objects of `platform/`. It hands them to
+  `createServices` (`push`, `native`). `app/services.ts` and the settings
+  page import their types. One more file of the shell calls into
+  `platform/`: `app/nativeLink.ts` starts the reminder scheduler.
 
 Files in `app/`:
 
@@ -56,6 +58,7 @@ Files in `app/`:
 | `auth/` | Sign-in and registration screen. |
 | `settings/` | The settings page. `SettingsPlace.tsx` binds it to the services. |
 | `changesFeed.ts` | `ChangesFeed`: the long poll of `/search/changes`, as a service. |
+| `nativeLink.ts` | `NativeLink`, `services.native`: the Resonator app around the page. See "Platform". |
 | `notifier.ts`, `prefs.ts`, `updateCheck.ts`, `viewport.ts`, `appShell.ts`, `clipboard.ts`, `typeAhead.ts` | Small services and helpers of the shell. |
 | `testing.tsx` | Fakes for unit tests. Not in the build. |
 
@@ -129,6 +132,7 @@ export interface AppServices {
   readonly nav: Navigation;               // the route and how to change it
   readonly projections: ProjectionRegistry;
   readonly update: UpdateCheck | null;
+  readonly native: NativeLink | null;     // the app around the page; see "Platform"
   readonly shell: ShellState;             // problem line, notes, shortcuts dialog
   readonly changes: ChangesFeed;          // tells when the account's waves changed
   readonly waves: SharedWaves;            // who holds which wave open
@@ -475,7 +479,8 @@ Facts:
   so a reload does not ring it again. A reminder that passed while the
   client was closed rings at the next start if it is under 12 hours late.
 - `reminders.nextReminders(n)` is the seam for ringing while the client
-  is closed. The native bridge schedules local notifications from it.
+  is closed. In the apps `services.native` schedules local notifications
+  from it (see "Platform").
   `routeOf(reminder.waveId)` is where a tap leads; `formatFragment`
   (`app/route.ts`) makes the fragment. `tag` is `<waveId>|<ms>`, the same
   on every path a reminder arrives by.
@@ -656,13 +661,31 @@ knows a projection or the planner.
   app's local notifications topped up from a function that returns the
   reminders to come. Signals that function reads are followed.
 - `app/start.tsx` wires `onOpened` to `nav.go(parseFragment(fragment))`:
-  a tapped notification opens its route.
+  a tapped notification opens its route. It hands the bridge to
+  `createServices` as `native`.
+- `app/nativeLink.ts`: `NativeLink`, `services.native`. It joins the
+  bridge and the planner, which do not know each other:
+  - One scheduler per signed-in session. It starts when
+    `planner.store.ready` is true and is disposed when the session ends.
+    Its source is `planner.reminders.nextReminders(n)`, mapped by
+    `nativeReminders`: the id is `<itemId>/<at>`, the route is
+    `formatFragment(planner.routeOf(waveId))`.
+  - At sign-out the app's schedule is emptied, so nobody's reminders ring
+    on a phone they signed out of. Before the list of items is whole, the
+    schedule of the last run stays.
+  - `available` and `permission` are signals. `ask()` shows the system's
+    question; only the "Allow" button of Settings, Notifications calls it
+    (`app/settings/NativeSettings.tsx`). `rings()` says whether the app is
+    there and may show notifications.
+  - In a browser the bridge is not available: the row in Settings is not
+    drawn and nothing is scheduled.
 
 A `Reminder` is `{ id, at, title, body, route }`: `at` in milliseconds
 since the epoch, `route` a fragment as `formatFragment` writes it.
 
-Tests use a fake `NativePort` (`platform/native.test.ts`); no app is
-needed.
+Tests use a fake `NativePort`; no app is needed. `platform/fakeApp.ts`
+has one that answers the whole protocol (`app/nativeLink.test.ts`,
+`app/settings/nativeSettings.test.tsx`).
 
 ## Testing
 

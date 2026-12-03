@@ -18,7 +18,9 @@ Code:
 |---|---|
 | `client/src/platform/native.ts` | The client's side: `NativeBridge`, `nativeBridge(window)`. |
 | `client/src/platform/reminderScheduler.ts` | Keeps the app's schedule topped up: `startReminderScheduler`. |
-| `client/src/app/start.tsx` | Opens the route of a tapped notification. |
+| `client/src/app/start.tsx` | Opens the route of a tapped notification. Hands the bridge to the services. |
+| `client/src/app/nativeLink.ts` | `services.native`: starts the scheduler per session from the planner's reminders; the permission state. |
+| `client/src/app/settings/NativeSettings.tsx` | Settings, Notifications: "Notifications on this phone" and the button that asks. |
 | `apps/ios/Resonator/NativeBridge.swift` | iOS: the message handler and the notification delegate. |
 | `apps/android/.../NativeBridge.kt` | Android: the message listener. |
 | `apps/android/.../Notifications.kt`, `Reminders.kt` | Android: channels, alarms, the stored schedule. |
@@ -68,8 +70,25 @@ startReminderScheduler(
 
 ### Wiring the reminders
 
-The planner (or anything else) gives one function that returns the
-reminders to come. Call this once per signed-in session:
+`NativeLink` (`client/src/app/nativeLink.ts`) does this for the planner:
+
+- It starts one scheduler when someone is signed in and the planner's list
+  of items is whole, and disposes it when the session ends.
+- A reminder's `id` is `<item id>/<time in ms>`. Its `route` is the item
+  in the Agenda, `~agenda:<waveId>`. `title` and `body` are the planner's.
+- At sign-out it sends an empty schedule. Nothing rings for an account
+  that signed out of the phone.
+- It never asks for the permission. Settings, Notifications has the row
+  "Notifications on this phone" with the state (Allowed, Not allowed, Not
+  asked yet). While the state is "Not asked yet" the row has the button
+  "Allow", which calls `requestPermission()`. The line under it says what
+  the notifications are for. When the phone refuses, a second line points
+  to the system settings. The row is drawn only where `available()` is
+  true.
+
+The scheduler itself knows no planner. Anything can give it one function
+that returns the reminders to come. It is called once per signed-in
+session:
 
 ```ts
 import { nativeBridge } from "../platform/native";
@@ -283,9 +302,11 @@ out "a silent push wakes it": the Android app has no push wake yet.
 
 ## Manual test checklist
 
-Use a real iPhone and a real Android phone. Until the planner calls the
-scheduler, drive the bridge from the Web Inspector (Safari, or
-`chrome://inspect`) of a debug build:
+Use a real iPhone and a real Android phone. The planner calls the
+scheduler now: make an item with a reminder a minute ahead, allow
+notifications in Settings, and put the app in the background. To drive
+the bridge by hand, use the Web Inspector (Safari, or `chrome://inspect`)
+of a debug build:
 
 ```js
 const { nativeBridge } = await import("/src/platform/native.ts"); // dev server

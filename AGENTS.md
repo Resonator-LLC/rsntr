@@ -26,7 +26,7 @@ Ported from Apache Wave; see NOTICE.
 | `crates/resonator-push` | The push relay binary (APNs, FCM). |
 | `crates/resonator` | The `resonator` CLI and server binary. |
 | `crates/rsntr` | `rsntr`, the terminal client: sign-in, then the server's MCP tools. Depends on no workspace crate (builds on Windows). |
-| `client/` | Web client: Preact + signals, Vite, Vitest, Playwright. A shell and projections; read `client/ARCHITECTURE.md` first. |
+| `client/` | Web client: Preact + signals, Vite, Vitest, Playwright. A shell and five projections (Conversations, Agenda, Calendar, Notes, Map; `client/src/projections/`), the planner they share (`client/src/planner/`), looks and tokens (`client/src/shared/styles/`). Read `client/ARCHITECTURE.md` first. |
 | `apps/ios`, `apps/android`, `apps/desktop` | WebView wrappers around the embedded node. `apps/desktop` (Tauri) is its own Cargo workspace: build and test it inside that directory. `apps/macos` is a development window on a local server. |
 | `examples/wave-apps/` | Example wave apps (Rust and JavaScript), each its own build; `bundle.sh` packs one. |
 | `deploy/` | Provisioning and deploy scripts of the official servers. |
@@ -44,9 +44,27 @@ cargo test --workspace
 cd client && npm ci && npm run typecheck && npm test && npm run build
 cargo build -p resonator -p resonator-server -p rsntr
 cd client && npx playwright install chromium webkit && \
-  RESONATOR_BINARY=../target/debug/resonator-server \
-  RESONATOR_NODE_BINARY=../target/debug/resonator npm run test:e2e
+  RESONATOR_BINARY="$PWD/../target/debug/resonator-server" \
+  RESONATOR_NODE_BINARY="$PWD/../target/debug/resonator" npm run test:e2e
 ```
+
+- The two binary paths of the e2e tests must be absolute, as above. The
+  tests start the servers from other directories; a relative path is not
+  found there.
+- Screenshot tests (CI runs them; they need Docker, the browsers run in
+  the Playwright image so pixels match on every machine):
+  `cd client && RESONATOR_BINARY=... RESONATOR_NODE_BINARY=... npm run
+  test:visual`, with the same absolute paths. `DOCKER="sudo -n docker"`
+  where docker needs sudo; `PW_VISUAL_PORT` picks the port. After a wanted
+  change `npm run test:visual:update`, then look at the changed images
+  in `client/e2e/visual/screens/` before committing them.
+- The client's tests against a real server:
+  `cd client && RESONATOR_INTEGRATION=require npx vitest run src/planner
+  src/integration`. They need the built binaries (`RESONATOR_BIN` names
+  the server binary if it is not in `target/release`).
+- `client/e2e/shell/bars.spec.ts` measures the top bar and the tab bar at
+  many widths. Run it after adding a projection or anything to the top
+  bar.
 
 - Build `client/dist` before building the binary or the apps; it is
   embedded at compile time (without it a placeholder page is served).

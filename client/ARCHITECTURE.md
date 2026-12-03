@@ -207,6 +207,7 @@ Examples:
 | `#settings` | `{ place: "settings", path: [], wave: null }` |
 | `#~agenda` | `{ place: "agenda", path: [], wave: null }` |
 | `#~calendar/week/2026-12-03` | `{ place: "calendar", path: ["week", "2026-12-03"], wave: null }` |
+| `#~calendar` | `{ place: "calendar", path: [], wave: null }`: the Calendar shows the span it last showed (`PlannerUi.calendarSpan`) |
 | `#~notes:example.com/w+abc` | `{ place: "notes", path: [], wave: { waveId: "example.com/w+abc", ... } }` |
 
 Facts:
@@ -371,7 +372,7 @@ planner projection is built. Agenda (`projections/agenda/`) is the example.
 | `planner/stores/services.ts` | `PlannerServices`: `services.planner`. |
 | `planner/stores/plannerStore.ts` | `PlannerStore`: the items as signals, and every change. |
 | `planner/stores/reminders.ts` | `Reminders`: ringing while open, `nextReminders(n)`. |
-| `planner/stores/ui.ts` | `PlannerUi`: filter words and folds. |
+| `planner/stores/ui.ts` | `PlannerUi`: filter words, folds, the Calendar's span. |
 | `planner/stores/testing.ts` | `FakeSync`: items in memory, for unit tests. |
 | `planner/ui/` | The UI kit. Import from `planner/ui` (its `index.ts`). |
 | `planner/ui/planner.css` | Colour tokens and the shared classes. |
@@ -470,6 +471,8 @@ class PlannerUi {
   fold(id: string, closed: boolean): void;
   readonly folded: ReadonlySignal<ReadonlySet<string>>;  // folded sections, "agenda.todos"
   foldSection(name: string, folded: boolean): void;
+  readonly calendarSpan: ReadonlySignal<string | null>;  // how much the Calendar last showed
+  keepCalendarSpan(span: string): void;
 }
 ```
 
@@ -573,17 +576,29 @@ from "../../planner"`.
 - `planner/ui/planner.css` holds the tokens `--pl-bg`, `--pl-card`,
   `--pl-tint`, `--pl-line`, `--pl-text`, `--pl-dim`, `--pl-accent`,
   `--pl-accent-text`, `--pl-fill`, `--pl-on-accent`, `--pl-danger`,
-  `--pl-ok`, `--pl-shadow`. They are planator's colours, set for the
-  light and the dark theme and for more contrast. Use them, not hex
-  values.
+  `--pl-ok`, `--pl-shadow`. Use them, not hex values.
+- The tokens take the colours of the look chosen in Settings (`--c-*`
+  of `shared/styles/tokens.css` and `looks.css`), so a planner view looks
+  like the rest of the client in every look, in light and dark and in
+  high contrast. A look needs nothing for the planner.
+- The look "Ember" (`data-look="ember"`) is the palette of the planner
+  the views were ported from, for the whole client. Its `--c-*` side is
+  in `looks.css`, its `--pl-*` side in `planner.css`; keep the two in
+  step. Only there the three accent tokens differ, and only there the
+  class `pl` maps the client's `--c-*` tokens to the planner's inside a
+  planner view. Ember also draws reply threads with the lines of a tree
+  (`looks.css`); no other look does.
 - The accent has three tokens, so that text passes WCAG AA (the a11y
   spec checks it): `--pl-accent` for lines, borders and marks without
   text; `--pl-accent-text` for text in the accent colour; `--pl-fill`
   for a background that carries `--pl-on-accent` text.
 - The class `pl` on a root gives it the planner's background and text
-  colour, and maps the client's `--c-*` tokens to the planner's inside
-  it. `PlannerLayout` and the editor set it. Outside `pl` nothing
-  changes: Conversations and Settings keep their look.
+  colour. `PlannerLayout` and the editor set it.
+- A new look: add its two blocks to `looks.css`, its name to `prefs.ts`
+  and to the labels in `SettingsPage.tsx`, and to the list in
+  `shared/styles/contrast.test.ts`, which checks every pair of its
+  colours. Then add screenshots and an axe run for it (see "Ember" in
+  `e2e/visual/` and `e2e/app/a11y.spec.ts`).
 - Shared classes start with `pl-`: `pl-view-inner`, `pl-row`, `pl-label`,
   `pl-hint`, `pl-line`, `pl-input`, `pl-select`, `pl-small`, `pl-chip`,
   `pl-add`, `pl-link`, `pl-icon`. A projection's own classes start with

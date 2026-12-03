@@ -56,7 +56,7 @@ search long poll, `GET /search/changes` (see [search.md](search.md)), as
 `blipId` is null for an `added` notice without a message. The snippet is
 the message's text without the wave title, at most 140 characters.
 
-The web client (`client/src/ui/app/notifier.ts`) shows them with the
+The web client (`client/src/app/notifier.ts`) shows them with the
 browser's `Notification`, titled with the wave's title, as "Alice: Noon at
 the square" or "Alice added you". It skips its own person's, kinds that are
 turned off, and the wave the person is looking at right now (window

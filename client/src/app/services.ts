@@ -1,0 +1,129 @@
+// The services of the application: one object, made once at start, given
+// to the shell and to every projection. What several projections share
+// lives here; what one projection alone needs lives in its own folder.
+
+import { type Signal, signal } from "@preact/signals";
+
+import type { WaveClient } from "../client";
+import type { ProfileStore } from "../shared/profiles/profileStore";
+import { type BrowserLocation, Navigation } from "./navigation";
+import { type NotificationApi, Notifier } from "./notifier";
+import type { PrefsStore } from "./prefs";
+import type { Projection } from "./projection";
+import { ProjectionRegistry } from "./registry";
+import { type AppTimers, SessionStore } from "./session";
+import type { UpdateCheck } from "./updateCheck";
+
+/** What the shell itself shows over or around the places. */
+export class ShellState {
+  /** A problem to tell the user about, above the place. */
+  readonly problem: Signal<string | null> = signal<string | null>(null);
+  /** The keyboard shortcuts dialog ("?"). */
+  readonly shortcutsOpen: Signal<boolean> = signal(false);
+
+  /** Shows a problem above the place until it is dismissed; null clears it. */
+  report = (problem: string | null): void => {
+    this.problem.value = problem;
+  };
+
+  dismissProblem = (): void => {
+    this.problem.value = null;
+  };
+}
+
+export interface AppServices {
+  /** The one connection to the server. Never make a second `WaveClient`. */
+  readonly client: WaveClient;
+  /** Who is signed in, the connection, the saved state. */
+  readonly session: SessionStore;
+  /** Names and avatars by address. */
+  readonly profiles: ProfileStore;
+  /** Display and accessibility preferences of this device, if kept. */
+  readonly prefs: PrefsStore | null;
+  /** Shows the notices of `/search/changes`; see `notifier.ts`. */
+  readonly notifier: Notifier;
+  /** The Notification API, or null where there is none. */
+  readonly notifications: NotificationApi | null;
+  /** The route and the ways to change it. */
+  readonly nav: Navigation;
+  /** The projections of this build. */
+  readonly projections: ProjectionRegistry;
+  /** Asks the server for a newer client build, if it is checked. */
+  readonly update: UpdateCheck | null;
+  /** The problem line and the shortcuts dialog. */
+  readonly shell: ShellState;
+  /** Stops timers and subscriptions (tests). */
+  dispose(): void;
+}
+
+export interface ServicesOptions {
+  client: WaveClient;
+  profiles: ProfileStore;
+  location: BrowserLocation;
+  /** In the order of the switcher; the first is home. */
+  projections: readonly Projection[];
+  timers?: AppTimers;
+  clock?: () => number;
+  update?: UpdateCheck;
+  prefs?: PrefsStore;
+  /** The Notification API for desktop notifications; none if absent. */
+  notifications?: NotificationApi | null;
+  /** Whether the page is shown and has the focus (for notifications). */
+  attended?: () => boolean;
+}
+
+export function createServices(options: ServicesOptions): AppServices {
+  const { client, profiles, location } = options;
+  const projections = new ProjectionRegistry(options.projections);
+  const nav = new Navigation(location, projections);
+  const shell = new ShellState();
+  const prefs = options.prefs ?? null;
+  const update = options.update ?? null;
+  const notifications = options.notifications ?? null;
+  const attended = options.attended ?? (() => false);
+  const session = new SessionStore({
+    client,
+    profiles,
+    update,
+    href: () => location.href(),
+    // The fragment may have been there before the sign-in: a deep link.
+    onEnter: nav.sync,
+    onLeave: () => shell.report(null),
+    timers: options.timers,
+    clock: options.clock,
+  });
+  const notifier = new Notifier({
+    api: notifications,
+    viewer: () => session.address,
+    wanted: (kind) => {
+      const now = prefs?.prefs.value;
+      return kind === "added" ? now?.notifyAdded === true : now?.notifyMessages === true;
+    },
+    watching: (waveId) => attended() && nav.route.value.wave?.waveId === waveId,
+    name: (address) => profiles.get(address).name,
+    open: (notice) => nav.openWave({ waveId: notice.waveId, waveletId: notice.waveletId, blipId: notice.blipId }),
+    focus: () => {
+      try {
+        window.focus();
+      } catch {
+        // Not in a browser.
+      }
+    },
+  });
+  return {
+    client,
+    session,
+    profiles,
+    prefs,
+    notifier,
+    notifications,
+    nav,
+    projections,
+    update,
+    shell,
+    dispose: () => {
+      session.dispose();
+      nav.dispose();
+    },
+  };
+}

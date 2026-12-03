@@ -26,7 +26,7 @@ Ported from Apache Wave; see NOTICE.
 | `crates/resonator-push` | The push relay binary (APNs, FCM). |
 | `crates/resonator` | The `resonator` CLI and server binary. |
 | `crates/rsntr` | `rsntr`, the terminal client: sign-in, then the server's MCP tools. Depends on no workspace crate (builds on Windows). |
-| `client/` | Web client: Preact + signals, Vite, Vitest, Playwright. |
+| `client/` | Web client: Preact + signals, Vite, Vitest, Playwright. A shell and projections; read `client/ARCHITECTURE.md` first. |
 | `apps/ios`, `apps/android`, `apps/desktop` | WebView wrappers around the embedded node. `apps/desktop` (Tauri) is its own Cargo workspace: build and test it inside that directory. `apps/macos` is a development window on a local server. |
 | `examples/wave-apps/` | Example wave apps (Rust and JavaScript), each its own build; `bundle.sh` packs one. |
 | `deploy/` | Provisioning and deploy scripts of the official servers. |

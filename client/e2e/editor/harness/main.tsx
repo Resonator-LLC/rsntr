@@ -4,17 +4,17 @@
 // relays operations with an adjustable delay. Driven by e2e/editor/*.spec.ts
 // through `window.harness`.
 
-import "../../../src/ui/styles/tokens.css";
-import "../../../src/ui/styles/base.css";
-import "../../../src/ui/styles/editor.css";
+import "../../../src/shared/styles/tokens.css";
+import "../../../src/shared/styles/base.css";
+import "../../../src/shared/styles/editor.css";
 
 import { render } from "preact";
 
 import { MutableDocument } from "../../../src/model/doc";
 import { type DocOp, compose, transform } from "../../../src/model/docop";
-import { EditToolbar, createBlipView } from "../../../src/ui/editor";
-import type { BlipView } from "../../../src/ui/editor/api";
-import { type FakeDocument, createFakeDocument } from "../../../src/ui/editor/fakeDocument";
+import { EditToolbar, createBlipView } from "../../../src/shared/editor";
+import type { BlipView } from "../../../src/shared/editor/api";
+import { type FakeDocument, createFakeDocument } from "../../../src/shared/editor/fakeDocument";
 
 const initial = new URLSearchParams(location.search).get("xml") ?? "<body><line/></body>";
 

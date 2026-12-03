@@ -17,6 +17,8 @@
 //! - [`search`]: the search index, the query language and the inbox.
 //! - [`attachment`]: attachment files, their metadata and thumbnails.
 //! - [`web_push`]: notifications to browsers through their push services.
+//! - [`planner`]: planner items in the node: due reminders and the
+//!   calendar address; off by default.
 //! - [`welcome`]: the welcome wave for new accounts.
 //! - [`http`]: the HTTP server and its endpoints.
 //! - [`ledger`]: the balances accounts hold here; off by default.
@@ -37,6 +39,7 @@ pub mod frontend;
 pub mod http;
 pub mod ledger;
 pub mod metrics;
+pub mod planner;
 pub mod profile;
 pub mod public_address;
 pub mod rpc;

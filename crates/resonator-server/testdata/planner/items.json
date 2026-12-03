@@ -1,0 +1,2503 @@
+{
+  "about": [
+    "Shared test file of the planner: stored items and what must be read from them.",
+    "Read by crates/resonator-server/src/planner/tests.rs (Rust, the node) and by",
+    "client/src/planner/fixtures.test.ts (TypeScript, the client). See docs/reminders.md.",
+    "A document is a list of nodes: a string is text, an object is an element (tag, attrs, children).",
+    "The expectations are written by the TypeScript side: UPDATE_PLANNER_FIXTURES=1 npx vitest run src/planner/fixtures.test.ts"
+  ],
+  "cases": [
+    {
+      "name": "timed event",
+      "about": "A dated item with a length, a place, people and three reminders.",
+      "waveId": "example.com/w+f01",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoov8bs01abc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "card",
+            "j": "\"b+card\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Asia/Yerevan\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "duration",
+            "j": "60",
+            "t": "1795161660001"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "location",
+            "j": "{\"text\": \"Cafe X\", \"lat\": 40.18, \"lon\": 44.51}",
+            "t": "1795161660002"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "todo",
+            "j": "true",
+            "t": "1795161660003"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[30, 0, \"2026-11-27T09:00\"]",
+            "t": "1795161660004"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "participants",
+            "j": "[{\"text\": \"Anna\"}, {\"text\": \"bob@example.com\", \"address\": \"bob@example.com\"}]",
+            "t": "1795161660005"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Dinner",
+            {
+              "tag": "line"
+            },
+            "Bring wine"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoov8bs01abc",
+        "title": "Dinner",
+        "note": "Bring wine",
+        "start": "2026-11-27T18:00",
+        "tz": "Asia/Yerevan",
+        "duration": 60,
+        "location": "Cafe X",
+        "startInstant": 1795788000000,
+        "reminders": [
+          {
+            "id": "m30",
+            "at": 1795786200000
+          },
+          {
+            "id": "m0",
+            "at": 1795788000000
+          },
+          {
+            "id": "w2026-11-27T09:00",
+            "at": 1795755600000
+          }
+        ],
+        "line": "Fri 2026-11-27 18:00, 1 h (Asia/Yerevan) · Cafe X",
+        "changed": 1795161660005
+      }
+    },
+    {
+      "name": "whole day",
+      "about": "A whole day: reminders count from its midnight in the item's zone.",
+      "waveId": "example.com/w+f02",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoov93k02abc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Asia/Yerevan\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[-540, 1440, 0]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Birthday"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoov93k02abc",
+        "title": "Birthday",
+        "note": "",
+        "start": "2026-11-27",
+        "tz": "Asia/Yerevan",
+        "duration": null,
+        "location": null,
+        "startInstant": 1795723200000,
+        "reminders": [
+          {
+            "id": "m-540",
+            "at": 1795755600000
+          },
+          {
+            "id": "m1440",
+            "at": 1795636800000
+          },
+          {
+            "id": "m0",
+            "at": 1795723200000
+          }
+        ],
+        "line": "Fri 2026-11-27",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "note",
+      "about": "No date and no reminders: a note.",
+      "waveId": "example.com/w+f03",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoov9vc03abc\""
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Shopping list",
+            {
+              "tag": "line"
+            },
+            "milk",
+            {
+              "tag": "line"
+            },
+            "bread"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoov9vc03abc",
+        "title": "Shopping list",
+        "note": "milk\nbread",
+        "start": null,
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": null,
+        "reminders": [],
+        "line": "",
+        "changed": 1795161605000
+      }
+    },
+    {
+      "name": "undated with a reminder",
+      "about": "A reminder with a time of its own; the item names no zone, so the fallback zone counts.",
+      "waveId": "example.com/w+f04",
+      "zone": "Europe/Berlin",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovan404abc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[\"2026-12-05T09:00\"]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Call the bank"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovan404abc",
+        "title": "Call the bank",
+        "note": "",
+        "start": null,
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": null,
+        "reminders": [
+          {
+            "id": "w2026-12-05T09:00",
+            "at": 1796457600000
+          }
+        ],
+        "line": "",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "clocks go forward",
+      "about": "Berlin, 2026-03-29: 02:30 does not exist.",
+      "waveId": "example.com/w+f05",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovbew05abc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-03-29T02:30\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Europe/Berlin\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[0, 60, \"2026-03-29T02:10\", \"2026-03-29T01:59\", \"2026-03-29T03:00\"]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Night train"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovbew05abc",
+        "title": "Night train",
+        "note": "",
+        "start": "2026-03-29T02:30",
+        "tz": "Europe/Berlin",
+        "duration": null,
+        "location": null,
+        "startInstant": 1774747800000,
+        "reminders": [
+          {
+            "id": "m0",
+            "at": 1774747800000
+          },
+          {
+            "id": "m60",
+            "at": 1774744200000
+          },
+          {
+            "id": "w2026-03-29T02:10",
+            "at": 1774746600000
+          },
+          {
+            "id": "w2026-03-29T01:59",
+            "at": 1774745940000
+          },
+          {
+            "id": "w2026-03-29T03:00",
+            "at": 1774746000000
+          }
+        ],
+        "line": "Sun 2026-03-29 02:30 (Europe/Berlin)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "clocks go back",
+      "about": "Berlin, 2026-10-25: 02:30 comes twice.",
+      "waveId": "example.com/w+f06",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovc6o06abc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-10-25T02:30\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Europe/Berlin\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "duration",
+            "j": "90",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[0, 30, 120, \"2026-10-25T01:59\", \"2026-10-25T02:00\", \"2026-10-25T03:00\"]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Night shift"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovc6o06abc",
+        "title": "Night shift",
+        "note": "",
+        "start": "2026-10-25T02:30",
+        "tz": "Europe/Berlin",
+        "duration": 90,
+        "location": null,
+        "startInstant": 1792891800000,
+        "reminders": [
+          {
+            "id": "m0",
+            "at": 1792891800000
+          },
+          {
+            "id": "m30",
+            "at": 1792890000000
+          },
+          {
+            "id": "m120",
+            "at": 1792884600000
+          },
+          {
+            "id": "w2026-10-25T01:59",
+            "at": 1792886340000
+          },
+          {
+            "id": "w2026-10-25T02:00",
+            "at": 1792890000000
+          },
+          {
+            "id": "w2026-10-25T03:00",
+            "at": 1792893600000
+          }
+        ],
+        "line": "Sun 2026-10-25 02:30, 1 h 30 min (Europe/Berlin)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "whole day when clocks change",
+      "about": "A day of 23 hours: nine hours after its midnight is 10:00 on the wall.",
+      "waveId": "example.com/w+f07",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovcyg07abc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-03-29\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Europe/Berlin\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[-540, 0, 1440]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Spring walk"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovcyg07abc",
+        "title": "Spring walk",
+        "note": "",
+        "start": "2026-03-29",
+        "tz": "Europe/Berlin",
+        "duration": null,
+        "location": null,
+        "startInstant": 1774738800000,
+        "reminders": [
+          {
+            "id": "m-540",
+            "at": 1774771200000
+          },
+          {
+            "id": "m0",
+            "at": 1774738800000
+          },
+          {
+            "id": "m1440",
+            "at": 1774652400000
+          }
+        ],
+        "line": "Sun 2026-03-29",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "new york",
+      "about": "A zone west of UTC, on the days its clocks change.",
+      "waveId": "example.com/w+f08",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovdq808abc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-03-08T02:30\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"America/New_York\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[0, \"2026-11-01T01:30\", \"2026-11-01T00:59\", \"2026-07-04T12:00\"]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Call NY"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovdq808abc",
+        "title": "Call NY",
+        "note": "",
+        "start": "2026-03-08T02:30",
+        "tz": "America/New_York",
+        "duration": null,
+        "location": null,
+        "startInstant": 1772951400000,
+        "reminders": [
+          {
+            "id": "m0",
+            "at": 1772951400000
+          },
+          {
+            "id": "w2026-11-01T01:30",
+            "at": 1793511000000
+          },
+          {
+            "id": "w2026-11-01T00:59",
+            "at": 1793509140000
+          },
+          {
+            "id": "w2026-07-04T12:00",
+            "at": 1783180800000
+          }
+        ],
+        "line": "Sun 2026-03-08 02:30 (America/New_York)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "unknown zone",
+      "about": "A zone nobody knows counts as UTC.",
+      "waveId": "example.com/w+f09",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovei009abc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Mars/Phobos\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[15]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Far away"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovei009abc",
+        "title": "Far away",
+        "note": "",
+        "start": "2026-11-27T18:00",
+        "tz": "Mars/Phobos",
+        "duration": null,
+        "location": null,
+        "startInstant": 1795802400000,
+        "reminders": [
+          {
+            "id": "m15",
+            "at": 1795801500000
+          }
+        ],
+        "line": "Fri 2026-11-27 18:00 (Mars/Phobos)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "start that is no date",
+      "about": "February has no 30th: the item has no start for the node, its own-time reminder still rings.",
+      "waveId": "example.com/w+f10",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovf9s0aabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-02-30T10:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Europe/Berlin\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[10, \"2026-03-01T08:00\"]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Odd date"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovf9s0aabc",
+        "title": "Odd date",
+        "note": "",
+        "start": null,
+        "tz": "Europe/Berlin",
+        "duration": null,
+        "location": null,
+        "startInstant": null,
+        "reminders": [
+          {
+            "id": "m10",
+            "at": null
+          },
+          {
+            "id": "w2026-03-01T08:00",
+            "at": 1772348400000
+          }
+        ],
+        "line": "",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "reminders of every shape",
+      "about": "Only numbers and wall-clock times ring.",
+      "waveId": "example.com/w+f11",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovg1k0babc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"UTC\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[\"soon\", \"2026-13-01T00:00\", 15, null, {}, true, [5], \"2026-11-27T09:00\", \"2026-11-27T24:00\", \"2026-11-27 10:00\", \"\"]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Mixed"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovg1k0babc",
+        "title": "Mixed",
+        "note": "",
+        "start": "2026-11-27T18:00",
+        "tz": "UTC",
+        "duration": null,
+        "location": null,
+        "startInstant": 1795802400000,
+        "reminders": [
+          {
+            "id": "wsoon",
+            "at": null
+          },
+          {
+            "id": "w2026-13-01T00:00",
+            "at": null
+          },
+          {
+            "id": "m15",
+            "at": 1795801500000
+          },
+          {
+            "id": "w2026-11-27T09:00",
+            "at": 1795770000000
+          },
+          {
+            "id": "w2026-11-27T24:00",
+            "at": null
+          },
+          {
+            "id": "w2026-11-27 10:00",
+            "at": null
+          },
+          {
+            "id": "w",
+            "at": null
+          }
+        ],
+        "line": "Fri 2026-11-27 18:00 (UTC)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "the same reminder twice",
+      "about": "The second of two equal reminders is left out.",
+      "waveId": "example.com/w+f12",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovgtc0cabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"UTC\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[30, 30, 0, \"2026-11-27T17:30\", \"2026-11-27T17:30\", 30]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Twice"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovgtc0cabc",
+        "title": "Twice",
+        "note": "",
+        "start": "2026-11-27T18:00",
+        "tz": "UTC",
+        "duration": null,
+        "location": null,
+        "startInstant": 1795802400000,
+        "reminders": [
+          {
+            "id": "m30",
+            "at": 1795800600000
+          },
+          {
+            "id": "m0",
+            "at": 1795802400000
+          },
+          {
+            "id": "w2026-11-27T17:30",
+            "at": 1795800600000
+          }
+        ],
+        "line": "Fri 2026-11-27 18:00 (UTC)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "fields written twice",
+      "about": "The later element of a field counts; what is not a field is skipped.",
+      "waveId": "example.com/w+f13",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"zzzzzzzz00old\""
+          }
+        },
+        {
+          "tag": "x",
+          "attrs": {
+            "k": "start",
+            "j": "\"2020-01-01\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-01-01\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "color",
+            "j": "\"red\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "{",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "duration"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "j": "\"2026-05-05\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Europe/Berlin\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660009"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "duration",
+            "j": "45",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovhl40dabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[10]",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[20]",
+            "t": "1795161660001"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Twice written"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovhl40dabc",
+        "title": "Twice written",
+        "note": "",
+        "start": "2026-11-27T18:00",
+        "tz": "Europe/Berlin",
+        "duration": 45,
+        "location": null,
+        "startInstant": 1795798800000,
+        "reminders": [
+          {
+            "id": "m20",
+            "at": 1795797600000
+          }
+        ],
+        "line": "Fri 2026-11-27 18:00, 45 min (Europe/Berlin)",
+        "changed": 1795161660009
+      }
+    },
+    {
+      "name": "no id",
+      "about": "Fields without an id: not an item.",
+      "waveId": "example.com/w+f14",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[10]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Just a wave"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": null
+    },
+    {
+      "name": "empty id",
+      "about": "An empty id written after a real one: not an item.",
+      "waveId": "example.com/w+f15",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovicw0eabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"\""
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Emptied"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": null
+    },
+    {
+      "name": "id that is no string",
+      "about": "The id must be a string.",
+      "waveId": "example.com/w+f16",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "12345"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Numbered"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": null
+    },
+    {
+      "name": "no text",
+      "about": "No root blip: not an item.",
+      "waveId": "example.com/w+f17",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovj4o0fabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": null,
+      "textTime": 1795161605000,
+      "expect": null
+    },
+    {
+      "name": "no fields document",
+      "about": "No planator document: not an item.",
+      "waveId": "example.com/w+f18",
+      "zone": "UTC",
+      "fields": null,
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Plain wave"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": null
+    },
+    {
+      "name": "text with more in it",
+      "about": "Lines, empty lines at the end, a picture and formatting: only the text right in the body is read.",
+      "waveId": "example.com/w+f19",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovjwg0gabc\""
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            "before the first line ",
+            {
+              "tag": "line",
+              "attrs": {
+                "t": "h1"
+              }
+            },
+            "  Title with spaces  ",
+            {
+              "tag": "line"
+            },
+            "first ",
+            {
+              "tag": "b",
+              "children": [
+                "bold"
+              ]
+            },
+            "second",
+            {
+              "tag": "image",
+              "attrs": {
+                "attachment": "att+1"
+              },
+              "children": [
+                {
+                  "tag": "caption",
+                  "children": [
+                    "a picture"
+                  ]
+                }
+              ]
+            },
+            {
+              "tag": "line"
+            },
+            {
+              "tag": "line"
+            },
+            "last",
+            {
+              "tag": "line"
+            },
+            "   ",
+            {
+              "tag": "line"
+            }
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovjwg0gabc",
+        "title": "before the first line ",
+        "note": "  Title with spaces  \nfirst second\n\nlast",
+        "start": null,
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": null,
+        "reminders": [],
+        "line": "",
+        "changed": 1795161616000
+      }
+    },
+    {
+      "name": "empty text",
+      "about": "A body with nothing in it: an item with no title.",
+      "waveId": "example.com/w+f20",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovko80habc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"UTC\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[5]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body"
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovko80habc",
+        "title": "",
+        "note": "",
+        "start": "2026-11-27T18:00",
+        "tz": "UTC",
+        "duration": null,
+        "location": null,
+        "startInstant": 1795802400000,
+        "reminders": [
+          {
+            "id": "m5",
+            "at": 1795802100000
+          }
+        ],
+        "line": "Fri 2026-11-27 18:00 (UTC)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "place with no text",
+      "about": "A place needs a text to show.",
+      "waveId": "example.com/w+f21",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovlg00iabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "location",
+            "j": "{\"text\": \"\"}",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Nowhere"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovlg00iabc",
+        "title": "Nowhere",
+        "note": "",
+        "start": "2026-11-27",
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": 1795737600000,
+        "reminders": [],
+        "line": "Fri 2026-11-27",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "place that is a string",
+      "about": "A place must be an object.",
+      "waveId": "example.com/w+f22",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovm7s0jabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "location",
+            "j": "\"Cafe X\"",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Somewhere"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovm7s0jabc",
+        "title": "Somewhere",
+        "note": "",
+        "start": "2026-11-27",
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": 1795737600000,
+        "reminders": [],
+        "line": "Fri 2026-11-27",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "lengths",
+      "about": "A length of zero shows nothing; in the calendar the event then ends when it starts.",
+      "waveId": "example.com/w+f23",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovmzk0kabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"UTC\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "duration",
+            "j": "0",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Moment"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovmzk0kabc",
+        "title": "Moment",
+        "note": "",
+        "start": "2026-11-27T18:00",
+        "tz": "UTC",
+        "duration": 0,
+        "location": null,
+        "startInstant": 1795802400000,
+        "reminders": [],
+        "line": "Fri 2026-11-27 18:00 (UTC)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "a long length",
+      "about": "Days, hours and minutes.",
+      "waveId": "example.com/w+f24",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovnrc0labc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"UTC\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "duration",
+            "j": "1530",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Trip"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovnrc0labc",
+        "title": "Trip",
+        "note": "",
+        "start": "2026-11-27T18:00",
+        "tz": "UTC",
+        "duration": 1530,
+        "location": null,
+        "startInstant": 1795802400000,
+        "reminders": [],
+        "line": "Fri 2026-11-27 18:00, 1 d 1 h 30 min (UTC)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "length that is no number",
+      "about": "A length must be a number.",
+      "waveId": "example.com/w+f25",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovoj40mabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"UTC\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "duration",
+            "j": "\"60\"",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Wordy length"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovoj40mabc",
+        "title": "Wordy length",
+        "note": "",
+        "start": "2026-11-27T18:00",
+        "tz": "UTC",
+        "duration": null,
+        "location": null,
+        "startInstant": 1795802400000,
+        "reminders": [],
+        "line": "Fri 2026-11-27 18:00 (UTC)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "times of every shape",
+      "about": "When a field was written: a number over zero, anything else is not a time.",
+      "waveId": "example.com/w+f26",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"abc-def\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27\"",
+            "t": "abc"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"UTC\"",
+            "t": ""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "duration",
+            "j": "30",
+            "t": " 1795161999000 "
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "todo",
+            "j": "true",
+            "t": "-5"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "location",
+            "j": "{\"text\": \"X\"}",
+            "t": "1.7951617e12"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[]",
+            "t": "0"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "participants",
+            "j": "[]",
+            "t": "1795161660077"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Timed"
+          ]
+        }
+      ],
+      "textTime": 0,
+      "expect": {
+        "id": "abc-def",
+        "title": "Timed",
+        "note": "",
+        "start": "2026-11-27",
+        "tz": "UTC",
+        "duration": 30,
+        "location": "X",
+        "startInstant": 1795737600000,
+        "reminders": [],
+        "line": "Fri 2026-11-27, 30 min · X",
+        "changed": 1795161999000
+      }
+    },
+    {
+      "name": "the text is the last change",
+      "about": "The item last changed when its text did.",
+      "waveId": "example.com/w+f27",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovpaw0nabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27\"",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Fresh text"
+          ]
+        }
+      ],
+      "textTime": 1795162160000,
+      "expect": {
+        "id": "mwoovpaw0nabc",
+        "title": "Fresh text",
+        "note": "",
+        "start": "2026-11-27",
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": 1795737600000,
+        "reminders": [],
+        "line": "Fri 2026-11-27",
+        "changed": 1795162160000
+      }
+    },
+    {
+      "name": "reminders that are no whole minutes",
+      "about": "Half a minute before, a quarter of an hour after, ten weeks before.",
+      "waveId": "example.com/w+f28",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovq2o0oabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Asia/Kolkata\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[0.5, -15, 100800, 1000.0]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Fractions"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovq2o0oabc",
+        "title": "Fractions",
+        "note": "",
+        "start": "2026-11-27T18:00",
+        "tz": "Asia/Kolkata",
+        "duration": null,
+        "location": null,
+        "startInstant": 1795782600000,
+        "reminders": [
+          {
+            "id": "m0.5",
+            "at": 1795782570000
+          },
+          {
+            "id": "m-15",
+            "at": 1795783500000
+          },
+          {
+            "id": "m100800",
+            "at": 1789734600000
+          },
+          {
+            "id": "m1000",
+            "at": 1795722600000
+          }
+        ],
+        "line": "Fri 2026-11-27 18:00 (Asia/Kolkata)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "zone in small letters",
+      "about": "Zone names are matched without regard to case.",
+      "waveId": "example.com/w+f29",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovqug0pabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-07-01T12:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"europe/berlin\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[0]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Small letters"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovqug0pabc",
+        "title": "Small letters",
+        "note": "",
+        "start": "2026-07-01T12:00",
+        "tz": "europe/berlin",
+        "duration": null,
+        "location": null,
+        "startInstant": 1782900000000,
+        "reminders": [
+          {
+            "id": "m0",
+            "at": 1782900000000
+          }
+        ],
+        "line": "Wed 2026-07-01 12:00 (europe/berlin)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "half hour clock change",
+      "about": "Lord Howe Island moves its clocks by half an hour.",
+      "waveId": "example.com/w+f30",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovrm80qabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-10-04T02:15\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Australia/Lord_Howe\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[0, \"2026-04-05T01:45\"]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Island"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovrm80qabc",
+        "title": "Island",
+        "note": "",
+        "start": "2026-10-04T02:15",
+        "tz": "Australia/Lord_Howe",
+        "duration": null,
+        "location": null,
+        "startInstant": 1791042300000,
+        "reminders": [
+          {
+            "id": "m0",
+            "at": 1791042300000
+          },
+          {
+            "id": "w2026-04-05T01:45",
+            "at": 1775315700000
+          }
+        ],
+        "line": "Sun 2026-10-04 02:15 (Australia/Lord_Howe)",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "text the calendar must escape",
+      "about": "Commas, backslashes, semicolons and line breaks, and a long note in Armenian.",
+      "waveId": "example.com/w+f31",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovse00rabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-28T10:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Asia/Yerevan\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "location",
+            "j": "{\"text\": \"Yerevan, Abovyan 1; back room\"}",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Wine; bread, cheese \\ more",
+            {
+              "tag": "line"
+            },
+            "Երեկոյան ընթրիք Աննայի հետ, բերել գինի և հաց, հանդիպում կայարանում ժամը վեցին",
+            {
+              "tag": "line"
+            },
+            "second line"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovse00rabc",
+        "title": "Wine; bread, cheese \\ more",
+        "note": "Երեկոյան ընթրիք Աննայի հետ, բերել գինի և հաց, հանդիպում կայարանում ժամը վեցին\nsecond line",
+        "start": "2026-11-28T10:00",
+        "tz": "Asia/Yerevan",
+        "duration": null,
+        "location": "Yerevan, Abovyan 1; back room",
+        "startInstant": 1795845600000,
+        "reminders": [],
+        "line": "Sat 2026-11-28 10:00 (Asia/Yerevan) · Yerevan, Abovyan 1; back room",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "empty zone",
+      "about": "An empty zone is no zone: the fallback zone counts.",
+      "waveId": "example.com/w+f32",
+      "zone": "America/New_York",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovt5s0sabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-11-27T18:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[10]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "No zone"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovt5s0sabc",
+        "title": "No zone",
+        "note": "",
+        "start": "2026-11-27T18:00",
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": 1795820400000,
+        "reminders": [
+          {
+            "id": "m10",
+            "at": 1795819800000
+          }
+        ],
+        "line": "Fri 2026-11-27 18:00",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "no zone at all",
+      "about": "A timed item that names no zone is in the fallback zone, for reminders and in the calendar.",
+      "waveId": "example.com/w+f33",
+      "zone": "Asia/Kathmandu",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovtxk0tabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-07-01T08:00\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "reminders",
+            "j": "[10, \"2026-07-01T07:00\"]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Fallback"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovtxk0tabc",
+        "title": "Fallback",
+        "note": "",
+        "start": "2026-07-01T08:00",
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": 1782872100000,
+        "reminders": [
+          {
+            "id": "m10",
+            "at": 1782871500000
+          },
+          {
+            "id": "w2026-07-01T07:00",
+            "at": 1782868500000
+          }
+        ],
+        "line": "Wed 2026-07-01 08:00",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "to do with people",
+      "about": "Nothing to say about when or where.",
+      "waveId": "example.com/w+f34",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovupc0uabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "todo",
+            "j": "true",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "participants",
+            "j": "[{\"text\": \"Anna\"}]",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Ask Anna"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovupc0uabc",
+        "title": "Ask Anna",
+        "note": "",
+        "start": null,
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": null,
+        "reminders": [],
+        "line": "",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "untitled",
+      "about": "A dated item whose title is empty.",
+      "waveId": "example.com/w+f35",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovvh40vabc\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-12-31\"",
+            "t": "1795161660000"
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "tz",
+            "j": "\"Asia/Yerevan\"",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            {
+              "tag": "line"
+            },
+            "only a note"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovvh40vabc",
+        "title": "",
+        "note": "only a note",
+        "start": "2026-12-31",
+        "tz": "Asia/Yerevan",
+        "duration": null,
+        "location": null,
+        "startInstant": 1798660800000,
+        "reminders": [],
+        "line": "Thu 2026-12-31",
+        "changed": 1795161660000
+      }
+    },
+    {
+      "name": "same start, other id",
+      "about": "Two items at the same start are ordered by id.",
+      "waveId": "example.com/w+f36",
+      "zone": "UTC",
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"0aaaaaaa00aaa\""
+          }
+        },
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "start",
+            "j": "\"2026-12-31\"",
+            "t": "1795161660000"
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "First by id"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "0aaaaaaa00aaa",
+        "title": "First by id",
+        "note": "",
+        "start": "2026-12-31",
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": 1798675200000,
+        "reminders": [],
+        "line": "Thu 2026-12-31",
+        "changed": 1795161660000
+      }
+    }
+  ],
+  "calendars": [
+    {
+      "name": "every dated item",
+      "calendarName": "Resonator",
+      "now": 1795773600000,
+      "origin": "https://example.com",
+      "cases": [
+        "timed event",
+        "whole day",
+        "note",
+        "undated with a reminder",
+        "clocks go forward",
+        "clocks go back",
+        "whole day when clocks change",
+        "new york",
+        "unknown zone",
+        "start that is no date",
+        "reminders of every shape",
+        "the same reminder twice",
+        "fields written twice",
+        "no id",
+        "empty id",
+        "id that is no string",
+        "no text",
+        "no fields document",
+        "text with more in it",
+        "empty text",
+        "place with no text",
+        "place that is a string",
+        "lengths",
+        "a long length",
+        "length that is no number",
+        "times of every shape",
+        "the text is the last change",
+        "reminders that are no whole minutes",
+        "zone in small letters",
+        "half hour clock change",
+        "text the calendar must escape",
+        "empty zone",
+        "no zone at all",
+        "to do with people",
+        "untitled",
+        "same start, other id"
+      ],
+      "ics": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Resonator//Planator//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:Resonator\r\nBEGIN:VEVENT\r\nUID:mwoovdq808abc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20260308T063000Z\r\nDTEND:20260308T070000Z\r\nSUMMARY:Call NY\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f08\r\nURL:https://example.com/waveref/example.com/w+f08\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovcyg07abc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART;VALUE=DATE:20260329\r\nDTEND;VALUE=DATE:20260330\r\nSUMMARY:Spring walk\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f07\r\nURL:https://example.com/waveref/example.com/w+f07\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovbew05abc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20260329T013000Z\r\nDTEND:20260329T020000Z\r\nSUMMARY:Night train\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f05\r\nURL:https://example.com/waveref/example.com/w+f05\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovtxk0tabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20260701T021500Z\r\nDTEND:20260701T024500Z\r\nSUMMARY:Fallback\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f33\r\nURL:https://example.com/waveref/example.com/w+f33\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovqug0pabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20260701T100000Z\r\nDTEND:20260701T103000Z\r\nSUMMARY:Small letters\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f29\r\nURL:https://example.com/waveref/example.com/w+f29\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovrm80qabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261003T154500Z\r\nDTEND:20261003T161500Z\r\nSUMMARY:Island\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f30\r\nURL:https://example.com/waveref/example.com/w+f30\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovc6o06abc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261025T013000Z\r\nDTEND:20261025T030000Z\r\nSUMMARY:Night shift\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f06\r\nURL:https://example.com/waveref/example.com/w+f06\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:abc-def@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080639Z\r\nDTSTART;VALUE=DATE:20261127\r\nDTEND;VALUE=DATE:20261128\r\nSUMMARY:Timed\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f26\r\nLOCATION:X\r\nURL:https://example.com/waveref/example.com/w+f26\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoov93k02abc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART;VALUE=DATE:20261127\r\nDTEND;VALUE=DATE:20261128\r\nSUMMARY:Birthday\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f02\r\nURL:https://example.com/waveref/example.com/w+f02\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovlg00iabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART;VALUE=DATE:20261127\r\nDTEND;VALUE=DATE:20261128\r\nSUMMARY:Nowhere\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f21\r\nURL:https://example.com/waveref/example.com/w+f21\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovm7s0jabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART;VALUE=DATE:20261127\r\nDTEND;VALUE=DATE:20261128\r\nSUMMARY:Somewhere\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f22\r\nURL:https://example.com/waveref/example.com/w+f22\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovpaw0nabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080920Z\r\nDTSTART;VALUE=DATE:20261127\r\nDTEND;VALUE=DATE:20261128\r\nSUMMARY:Fresh text\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f27\r\nURL:https://example.com/waveref/example.com/w+f27\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoov8bs01abc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261127T140000Z\r\nDTEND:20261127T150000Z\r\nSUMMARY:Dinner\r\nDESCRIPTION:Bring wine\\n\\nhttps://example.com/waveref/example.com/w+f01\r\nLOCATION:Cafe X\r\nURL:https://example.com/waveref/example.com/w+f01\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovei009abc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261127T180000Z\r\nDTEND:20261127T183000Z\r\nSUMMARY:Far away\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f09\r\nURL:https://example.com/waveref/example.com/w+f09\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovg1k0babc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261127T180000Z\r\nDTEND:20261127T183000Z\r\nSUMMARY:Mixed\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f11\r\nURL:https://example.com/waveref/example.com/w+f11\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovgtc0cabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261127T180000Z\r\nDTEND:20261127T183000Z\r\nSUMMARY:Twice\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f12\r\nURL:https://example.com/waveref/example.com/w+f12\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovhl40dabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261127T170000Z\r\nDTEND:20261127T174500Z\r\nSUMMARY:Twice written\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f13\r\nURL:https://example.com/waveref/example.com/w+f13\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovko80habc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261127T180000Z\r\nDTEND:20261127T183000Z\r\nSUMMARY:Untitled\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f20\r\nURL:https://example.com/waveref/example.com/w+f20\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovmzk0kabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261127T180000Z\r\nDTEND:20261127T180000Z\r\nSUMMARY:Moment\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f23\r\nURL:https://example.com/waveref/example.com/w+f23\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovnrc0labc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261127T180000Z\r\nDTEND:20261128T193000Z\r\nSUMMARY:Trip\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f24\r\nURL:https://example.com/waveref/example.com/w+f24\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovoj40mabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261127T180000Z\r\nDTEND:20261127T183000Z\r\nSUMMARY:Wordy length\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f25\r\nURL:https://example.com/waveref/example.com/w+f25\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovq2o0oabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261127T123000Z\r\nDTEND:20261127T130000Z\r\nSUMMARY:Fractions\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f28\r\nURL:https://example.com/waveref/example.com/w+f28\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovt5s0sabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261127T230000Z\r\nDTEND:20261127T233000Z\r\nSUMMARY:No zone\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f32\r\nURL:https://example.com/waveref/example.com/w+f32\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovse00rabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART:20261128T060000Z\r\nDTEND:20261128T063000Z\r\nSUMMARY:Wine; bread\\, cheese \\\\ more\r\nDESCRIPTION:Երեկոյան ընթրիք Աննայի հետ\\, բերել \r\n գինի և հաց\\, հանդիպում կայարանում ժամը վե\r\n ցին\\nsecond line\\n\\nhttps://example.com/waveref/example.com/w+f31\r\nLOCATION:Yerevan\\, Abovyan 1; back room\r\nURL:https://example.com/waveref/example.com/w+f31\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:0aaaaaaa00aaa@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101\r\nSUMMARY:First by id\r\nDESCRIPTION:https://example.com/waveref/example.com/w+f36\r\nURL:https://example.com/waveref/example.com/w+f36\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:mwoovvh40vabc@planator\r\nDTSTAMP:20261127T100000Z\r\nLAST-MODIFIED:20261120T080100Z\r\nDTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101\r\nSUMMARY:Untitled\r\nDESCRIPTION:only a note\\n\\nhttps://example.com/waveref/example.com/w+f35\r\nURL:https://example.com/waveref/example.com/w+f35\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "nothing dated",
+      "calendarName": "Notes, only",
+      "now": 1795773600000,
+      "origin": "http://127.0.0.1:9898",
+      "cases": [
+        "note",
+        "to do with people",
+        "start that is no date"
+      ],
+      "ics": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Resonator//Planator//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:Notes\\, only\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

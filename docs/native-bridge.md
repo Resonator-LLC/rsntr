@@ -86,6 +86,14 @@ startReminderScheduler(
   to the system settings. The row is drawn only where `available()` is
   true.
 
+Notices: the client's notifier (`client/src/app/notifier.ts`) hands
+finished messages and "added you" to `notify` when the page has no
+`Notification` API and the phone allows notifications. The id is the
+notice's tag, the route the wave at the message. The switches of
+Settings, Notifications decide per kind
+([notifications.md](notifications.md), "Phone apps"). Reminders never go
+through `notify`.
+
 One ring per reminder: while the phone may show notifications
 (`permissionStatus()` is `granted`), the open client does not ring for a
 reminder by itself. It shows no note in the page and no notification of

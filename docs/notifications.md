@@ -5,7 +5,7 @@ A person can be told, by a desktop notification, when someone else
 wave**. Never while the other person is still typing, and never for edits
 of messages that were already there. Both are off until turned on in
 Settings, Notifications (each asks the browser's permission when it is
-turned on).
+turned on; in the phone apps, the phone's).
 
 ## When a message counts as finished
 
@@ -64,10 +64,38 @@ visible and focused). Other tabs' copies of a notice replace each other
 (the tag is the wave and blip). A click brings the window forward and opens
 the wave at the message.
 
-Limits: notices are only collected while the wave list is shown (not on the
-Settings page), and only while a tab or the app is open. Phones are not
-covered yet: their webviews have no `Notification`, and the toggle hides
-itself there.
+Limits: notices reach a client only while a tab or the app is open and
+asks `/search/changes` (it does so whatever is shown, Settings included).
+
+## Phone apps
+
+The webviews of the iOS and Android apps have no `Notification`. There
+the client hands the same notices to the app through the native bridge
+([native-bridge.md](native-bridge.md), `notify`), and the app shows a
+local notification. Nothing leaves the phone for this.
+
+- The same two switches decide (Settings, Notifications: "When someone
+  finishes a new message", "When someone adds me to a wave"). They show
+  in an app that has the bridge. Turning one on asks the phone's
+  permission if it was not asked yet. The row "Notifications on this
+  phone" above them says what the phone allows.
+- The same rules hold: never one's own, never a kind that is switched
+  off, never the wave the person is looking at, never twice.
+- The app shows a notice only while it is not in front. The notice's id
+  is the tag, so a later notice of the same message replaces the earlier
+  one. A tap opens the wave at the message.
+- Reminders are not sent this way. The phone rings for them with
+  notifications scheduled ahead, which also work with the app closed.
+- The limit: the page must be running to hear of a notice. A phone
+  suspends an app in the background soon (iOS within seconds, Android
+  later), and nothing is shown then. So on a phone this covers the time
+  just after leaving the app, and an app kept awake. Telling a sleeping
+  phone about a message needs a push with content, which the apps do not
+  have (the push of [push-relay.md](push-relay.md) is a silent wake). A
+  person who wants message notifications on a phone with the app closed
+  can add the server to the Home Screen and use Web Push instead.
+- Not tried on a real phone: this was written and tested with a fake app
+  (`client/src/platform/fakeApp.ts`).
 
 A server with `[planner] reminders` on also gives notices of a third kind,
 `reminder`, when a reminder of a planner item is due. They have three more

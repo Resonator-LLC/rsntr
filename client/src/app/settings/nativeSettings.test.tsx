@@ -9,6 +9,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { FakeApp } from "../../platform/fakeApp";
 import { NativeBridge } from "../../platform/native";
 import { NativeLink } from "../nativeLink";
+import { PrefsStore } from "../prefs";
 import type { SettingsApi } from "./settingsStore";
 import { SettingsPage } from "./SettingsPage";
 
@@ -35,11 +36,11 @@ function linkTo(app: FakeApp | null): NativeLink {
 
 let root: HTMLElement | null = null;
 
-async function show(link: NativeLink): Promise<HTMLElement> {
+async function show(link: NativeLink, prefs?: PrefsStore): Promise<HTMLElement> {
   root = document.createElement("div");
   document.body.append(root);
   await act(async () => {
-    render(<SettingsPage api={NO_NODE} device={false} onClose={() => {}} native={link} />, root!);
+    render(<SettingsPage api={NO_NODE} device={false} onClose={() => {}} native={link} prefs={prefs} notifications={null} />, root!);
     await flush();
   });
   return root;
@@ -76,6 +77,42 @@ describe("notifications of the app in Settings", () => {
     expect(app.asked).toBe(1);
     expect(text(el, "native-permission")).toBe("Allowed");
     expect(el.querySelector('[data-action="native-allow"]')).toBeNull();
+  });
+
+  test("has the switches for messages and for being added, and asks the phone when one is turned on", async () => {
+    const app = new FakeApp();
+    const prefs = new PrefsStore(null, null);
+    const el = await show(linkTo(app), prefs);
+    const section = el.querySelector('[data-section="notifications"]')!;
+    const messages = section.querySelector<HTMLInputElement>("input[data-pref=notifyMessages]")!;
+    expect(messages.checked).toBe(false);
+    expect(section.querySelector("input[data-pref=notifyAdded]")).not.toBeNull();
+    // reminders follow the permission alone
+    expect(section.querySelector("input[data-pref=notifyReminders]")).toBeNull();
+    expect(text(el, "notifications-app-help")).toContain("in the background");
+    await act(async () => {
+      messages.click();
+      await flush();
+    });
+    expect(app.asked).toBe(1);
+    expect(prefs.prefs.value.notifyMessages).toBe(true);
+    expect(messages.checked).toBe(true);
+    expect(text(el, "native-permission")).toBe("Allowed");
+  });
+
+  test("a switch stays off when the phone refuses", async () => {
+    const app = new FakeApp();
+    app.afterAsk = "denied";
+    const prefs = new PrefsStore(null, null);
+    const el = await show(linkTo(app), prefs);
+    const messages = el.querySelector<HTMLInputElement>("input[data-pref=notifyMessages]")!;
+    await act(async () => {
+      messages.click();
+      await flush();
+    });
+    expect(prefs.prefs.value.notifyMessages).toBe(false);
+    expect(messages.checked).toBe(false);
+    expect(text(el, "native-denied")).toContain("settings of this phone");
   });
 
   test("points to the system settings when the phone refuses", async () => {

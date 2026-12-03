@@ -11,6 +11,10 @@
 // about a time, not about news in the wave: it is shown also while the
 // viewer looks at its wave.
 //
+// The Resonator apps have no Notification API. There the notices of
+// messages and of being added go to the app (`elsewhere`), under the same
+// switches; the app shows them while it is not in front.
+//
 // One reminder can arrive three ways: the client rings by itself (`show`),
 // the server sends a notice (`add`), and the service worker shows a push.
 // All three use the tag `<waveId>/reminder/<due ms>` (`reminderTag`), so
@@ -121,6 +125,22 @@ export interface NotifierOptions {
   readonly open: (notice: FinishedNotice) => void;
   /** Brings the window to the front. */
   readonly focus: () => void;
+  /**
+   * Shows a notice where there is no Notification API to show it with:
+   * the Resonator apps, through their bridge. Returns whether it took the
+   * notice. A reminder is never given to it: the phone rings for those
+   * with a notification scheduled ahead.
+   */
+  readonly elsewhere?: (note: OutsideNote) => boolean;
+}
+
+/** A notice as it is handed to `elsewhere`. */
+export interface OutsideNote {
+  readonly title: string;
+  readonly body: string;
+  /** Copies with the same tag replace each other. */
+  readonly tag: string;
+  readonly notice: FinishedNotice;
 }
 
 /** A notification that is not a notice of the server (a reminder). */
@@ -175,8 +195,9 @@ export class Notifier {
   }
 
   add = (notices: readonly FinishedNotice[]): void => {
-    const { api } = this.options;
-    if (api === null || api.permission !== "granted") {
+    const { api, elsewhere } = this.options;
+    const here = api !== null && api.permission === "granted";
+    if (!here && elsewhere === undefined) {
       return;
     }
     for (const notice of notices) {
@@ -190,8 +211,14 @@ export class Notifier {
       ) {
         continue;
       }
-      this.remember(key);
       const { title, body } = Notifier.text(notice, notice.author === null ? "" : this.options.name(notice.author));
+      if (!here) {
+        if (!reminder && elsewhere?.({ title, body, tag: Notifier.tag(notice), notice }) === true) {
+          this.remember(key);
+        }
+        continue;
+      }
+      this.remember(key);
       let shown: ShownNotification;
       try {
         shown = new api(title, { body, tag: Notifier.tag(notice) });

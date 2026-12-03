@@ -683,6 +683,10 @@ knows a projection or the planner.
     question; only the "Allow" button of Settings, Notifications calls it
     (`app/settings/NativeSettings.tsx`). `rings()` says whether the app is
     there and may show notifications.
+  - `notify(notice)` shows a notice through the app. The notifier calls
+    it (`elsewhere` of `NotifierOptions`) for messages and for being
+    added where the page has no `Notification` API, under the same
+    switches. Reminders never go this way.
   - In a browser the bridge is not available: the row in Settings is not
     drawn and nothing is scheduled.
 

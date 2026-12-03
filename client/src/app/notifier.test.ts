@@ -164,6 +164,50 @@ describe("notifier", () => {
     ]);
   });
 
+  it("hands messages and additions to the app where there is no API, under the same switches", () => {
+    const taken: { title: string; body: string; tag: string }[] = [];
+    let rings = true;
+    const { n } = notifier(null, {
+      viewer: () => "carol@example.com",
+      wanted: (kind) => kind !== "added",
+      watching: (waveId) => waveId === "example.com/w+3",
+      elsewhere: (note) => {
+        if (rings) {
+          taken.push({ title: note.title, body: note.body, tag: note.tag });
+        }
+        return rings;
+      },
+    });
+    n.add([
+      message,
+      added,
+      { ...message, waveId: "example.com/w+3" },
+      { ...message, author: "carol@example.com", blipId: "b+own" },
+      reminder,
+    ]);
+    // not the unwanted kind, the watched wave, one's own, or a reminder: the phone rings for those itself
+    expect(taken).toEqual([{ title: "Plans", body: "Alice: Lunch at noon?", tag: "example.com/w+1/b+2" }]);
+    // once
+    n.add([message]);
+    expect(taken).toHaveLength(1);
+    // a notice the app did not take is offered again
+    rings = false;
+    const later = { ...message, blipId: "b+later" };
+    n.add([later]);
+    rings = true;
+    n.add([later]);
+    expect(taken.map((t) => t.tag)).toEqual(["example.com/w+1/b+2", "example.com/w+1/b+later"]);
+  });
+
+  it("prefers the browser's own notifications where it has them", () => {
+    const { api, shown } = fakeApi();
+    let asked = 0;
+    const { n } = notifier(api, { elsewhere: () => (asked++, true) });
+    n.add([message]);
+    expect(shown).toHaveLength(1);
+    expect(asked).toBe(0);
+  });
+
   it("shows nothing without the API or the permission", () => {
     notifier(null).n.add([message]);
     const { api, shown } = fakeApi("default");

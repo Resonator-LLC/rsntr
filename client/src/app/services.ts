@@ -18,6 +18,7 @@ import { type NotificationApi, Notifier } from "./notifier";
 import type { PrefsStore } from "./prefs";
 import type { Projection } from "./projection";
 import { ProjectionRegistry } from "./registry";
+import { DEFAULT_ROUTE, formatFragment, withWave } from "./route";
 import { type AppTimers, SessionStore } from "./session";
 import type { UpdateCheck } from "./updateCheck";
 
@@ -141,6 +142,8 @@ export function createServices(options: ServicesOptions): AppServices {
     timers: options.timers,
     clock: options.clock,
   });
+  // Made after the planner; the notifier and the planner ask it later.
+  let native: NativeLink | null = null;
   const notifier = new Notifier({
     api: notifications,
     viewer: () => session.address,
@@ -176,6 +179,21 @@ export function createServices(options: ServicesOptions): AppServices {
         // Not in a browser.
       }
     },
+    // In the apps: a local notification, shown while the app is not in front.
+    elsewhere: (note) => {
+      if (native === null) {
+        return false;
+      }
+      const { waveId, waveletId, blipId } = note.notice;
+      let route: string;
+      try {
+        route = formatFragment(withWave(DEFAULT_ROUTE, { waveId, waveletId, blipId }));
+      } catch {
+        // Ids the route cannot hold: a tap opens the app at least.
+        route = "";
+      }
+      return native.notify({ id: note.tag, title: note.title, body: note.body, route });
+    },
   });
   const changes = new ChangesFeed({ request: options.changesRequest ?? null, onNotices: notifier.add });
   // The feed runs while someone is signed in, whatever is shown.
@@ -187,8 +205,6 @@ export function createServices(options: ServicesOptions): AppServices {
     }
   });
   const waves = sharedWaves(client);
-  // Made after the planner, which asks it whether the phone rings.
-  let native: NativeLink | null = null;
   const planner = new PlannerServices({
     client,
     session,

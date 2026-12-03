@@ -260,6 +260,31 @@ describe("the planner as a service", () => {
     services.dispose();
   });
 
+  test("in an app, a finished message is shown by the phone, with the route a tap opens", async () => {
+    const app = new FakeApp();
+    app.permission = "granted";
+    const { services, syncs, shown, prefs, changes } = make({ app });
+    prefs.set("notifyMessages", true);
+    // a phone's webview has no Notification
+    (services.notifications as unknown as { permission: string }).permission = "denied";
+    await services.session.start();
+    syncs[0]!.sync.ready([]);
+    await settle();
+    await settle();
+    const notice = { kind: "message", waveId: "example.com/w+1", waveletId: "example.com/conv+root", blipId: "b+2", author: "alice@example.com", title: "Plans", snippet: "Lunch?", time: 10 };
+    const reminder = { kind: "reminder", waveId: "example.com/w+1", author: null, title: "Dinner", snippet: "", time: 5 };
+    const addedNotice = { ...notice, kind: "added", blipId: null };
+    changes.answer!(JSON.stringify({ generation: "1", changed: true, finished: [notice, reminder, addedNotice] }));
+    await settle();
+    await settle();
+    expect(shown).toEqual([]);
+    // the message only: "added" is switched off, and the phone rings for reminders by its schedule
+    expect(app.notices).toEqual([
+      { id: "example.com/w+1/b+2", title: "Plans", body: "Alice: Lunch?", route: "example.com/w+1/~/conv+root/b+2" },
+    ]);
+    services.dispose();
+  });
+
   test("in an app that may not notify, the open client rings with its note", async () => {
     const zone = "Asia/Yerevan";
     let now = instant("2026-12-04T08:00", zone);

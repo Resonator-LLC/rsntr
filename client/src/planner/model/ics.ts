@@ -29,7 +29,7 @@ function utc(ms: number): string {
 }
 
 const text = (s: string) =>
-  s.replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 
 // no line longer than 75 bytes: the rest goes on lines that start with a space
 function fold(line: string): string[] {

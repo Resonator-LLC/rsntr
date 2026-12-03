@@ -459,11 +459,8 @@ the same items, byte for byte (the shared test file checks this):
 
 Reminders are not in the file (no `VALARM`), as in `ics.ts`.
 
-One thing to know: `ics.ts` does not escape a semicolon in text
-(`Wine; bread`), though RFC 5545 asks for `\;`. The node writes what
-`ics.ts` writes. Calendars read it without trouble in summaries and
-descriptions. Fix it in `ics.ts` and in `planner/ics.rs` together, then
-write the shared test file again.
+Text is escaped as RFC 5545 asks: backslash, semicolon, comma and line
+break (`Wine; bread` is written `Wine\; bread`).
 
 ### Safety
 

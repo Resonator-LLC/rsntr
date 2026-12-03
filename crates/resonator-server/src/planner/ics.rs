@@ -47,11 +47,12 @@ impl Event {
 /// minutes.
 const DEFAULT_LENGTH: f64 = 30.0;
 
-/// Text as a value of the format. As in `ics.ts`, a semicolon is left as
-/// it is.
+/// Text as a value of the format (RFC 5545, 3.3.11): backslash,
+/// semicolon, comma and line end are escaped.
 fn text(value: &str) -> String {
     value
         .replace('\\', "\\\\")
+        .replace(';', "\\;")
         .replace(',', "\\,")
         .replace("\r\n", "\\n")
         .replace('\n', "\\n")
@@ -242,7 +243,7 @@ mod tests {
             ..event()
         };
         let ics = calendar("P", &[wordy], NOW);
-        assert!(ics.contains("SUMMARY:Wine; bread\\, cheese \\\\ more\r\n"));
+        assert!(ics.contains("SUMMARY:Wine\\; bread\\, cheese \\\\ more\r\n"));
         assert!(ics.replace("\r\n ", "").contains(
             "DESCRIPTION:line one\\nline two\\nline three\\n\\nhttps://example.com/waveref/example.com/w+x\r\n"
         ));

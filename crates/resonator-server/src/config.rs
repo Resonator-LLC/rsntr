@@ -26,6 +26,7 @@ mod apps;
 mod device;
 mod federation;
 mod integrations;
+mod ledger;
 mod person;
 mod push;
 mod webrtc;
@@ -34,6 +35,10 @@ pub use apps::AppsConfig;
 pub use device::{DeviceConfig, Mode};
 pub use federation::{
     DEFAULT_PAIRING_RENDEZVOUS, FederationConfig, FederationMode, FederationPeer, RelaySetting,
+};
+pub use ledger::{
+    AgentPricing, LedgerAgentPrice, LedgerConfig, LedgerScope, LedgerServiceConfig,
+    MIN_SERVICE_TOKEN_CHARS,
 };
 pub use person::PersonConfig;
 pub use push::PushConfig;
@@ -260,6 +265,9 @@ pub struct Config {
     /// App media over WebRTC (`[webrtc]`); off by default.
     #[serde(skip_serializing_if = "WebRtcConfig::is_default")]
     pub webrtc: WebRtcConfig,
+    /// The ledger of balances (`[ledger]`); off by default.
+    #[serde(skip_serializing_if = "LedgerConfig::is_default")]
+    pub ledger: LedgerConfig,
     /// Device mode: the sign-in token to keep when the node restarts in
     /// the same process (after pairing or recovery); never in a file.
     #[serde(skip)]
@@ -425,6 +433,7 @@ impl Default for Config {
             push: PushConfig::default(),
             apps: AppsConfig::default(),
             webrtc: WebRtcConfig::default(),
+            ledger: LedgerConfig::default(),
             device_token: None,
         }
     }
@@ -1007,6 +1016,14 @@ impl Config {
             return invalid(message);
         }
         if let Err(message) = self.webrtc.validate() {
+            return invalid(message);
+        }
+        let agents: Vec<&str> = if self.ai.is_active() {
+            self.ai.agents.iter().map(|a| a.name.as_str()).collect()
+        } else {
+            Vec::new()
+        };
+        if let Err(message) = self.ledger.validate(&agents) {
             return invalid(message);
         }
         if self.person.enabled && !self.federation.enabled {

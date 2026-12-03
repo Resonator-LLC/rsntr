@@ -4374,6 +4374,7 @@ dependencies = [
  "resonator-node",
  "resonator-push",
  "resonator-server",
+ "rusqlite",
  "serde_json",
  "tempfile",
  "tokio",

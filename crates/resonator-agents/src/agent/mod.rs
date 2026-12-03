@@ -29,6 +29,7 @@
 //! Removing the agent from the wave or deleting the response blip
 //! cancels the model request.
 
+mod charge;
 pub mod context;
 pub mod markdown;
 pub mod toolset;
@@ -196,6 +197,9 @@ struct Shared {
     store: RobotStore,
     accounts: AccountStore,
     clock: Arc<dyn Clock>,
+    /// With the ledger on, answers are paid from the asker's balance
+    /// and the daily budgets are off.
+    ledger: resonator_server::ledger::Ledger,
     metrics: Arc<AgentMetrics>,
     permits: Arc<Semaphore>,
     shutdown: CancellationToken,
@@ -233,7 +237,8 @@ impl Shared {
     /// stops it.
     async fn admit(&self, user: &str) -> Result<(), &'static str> {
         let config = &self.config;
-        if config.daily_requests > 0 || config.user_daily_requests > 0 {
+        let budgets = !self.ledger.enabled();
+        if budgets && (config.daily_requests > 0 || config.user_daily_requests > 0) {
             let usage = self
                 .store
                 .usage_of_day(self.day())
@@ -1003,6 +1008,21 @@ impl Agent {
         self.finish_trigger(job, TriggerState::Pending, None).await;
     }
 
+    /// Declines a trigger the asker's balance does not cover: always with
+    /// a note, since nothing else tells them why there is no answer.
+    async fn refuse_unpaid(&self, job: &Job, reason: &str) {
+        tracing::info!(agent = %self.address, wave = %job.wave, reason, "agent trigger refused by the ledger");
+        let reactor = self.reactor(job.hop);
+        let text = format!("(I cannot answer: {reason}.)");
+        let _ = self.place_reply(&reactor, job, &text).await;
+        reactor.done_editing(&job.wave, &job.wavelet).await;
+        self.finish_trigger(job, TriggerState::Pending, None).await;
+    }
+
+    fn charge_prefix(&self, job: &Job) -> String {
+        charge::prefix(self.address.address(), &job.wave_ref(), &job.trigger)
+    }
+
     /// Creates the response blip: a reply under the message it answers
     /// (or, when that message ends a side thread, next in that thread).
     /// When added, it answers the last message of whoever added it, or
@@ -1126,6 +1146,11 @@ impl Agent {
             return;
         }
         let subject = subject.unwrap_or_else(|| fingerprint(std::iter::empty::<&str>()));
+        if let Err(reason) = charge::check(&shared.ledger, &self.config.name, &user).await {
+            shared.metrics.limited.fetch_add(1, Ordering::Relaxed);
+            self.refuse_unpaid(&job, reason).await;
+            return;
+        }
         if let Err(reason) = shared.admit(&user).await {
             shared.metrics.limited.fetch_add(1, Ordering::Relaxed);
             self.refuse(&job, reason).await;
@@ -1206,6 +1231,30 @@ impl Agent {
                 shared.now(),
             )
             .await;
+        // The ledger: the price is taken before the model is asked (see
+        // `charge`).
+        let taken = charge::take(
+            &shared.ledger,
+            &self.config.name,
+            self.address.address(),
+            &self.charge_prefix(&job),
+            &user,
+            shared.now(),
+        )
+        .await;
+        let charged = match taken {
+            Ok(charged) => charged,
+            Err(reason) => {
+                shared.metrics.limited.fetch_add(1, Ordering::Relaxed);
+                tracing::info!(agent = %self.address, wave = %job.wave, reason, "agent trigger refused by the ledger");
+                let note = format!("(I cannot answer: {reason}.)");
+                let _ = append(&reactor, &job, &blip, &note).await;
+                reactor.done_editing(&job.wave, &job.wavelet).await;
+                self.finish_trigger(&job, TriggerState::Answering, Some(&blip))
+                    .await;
+                return;
+            }
+        };
         let cancel = shared.shutdown.child_token();
         {
             let mut slots = self.lock_waves();
@@ -1220,12 +1269,22 @@ impl Agent {
         }
         shared.metrics.responses.fetch_add(1, Ordering::Relaxed);
         shared.metrics.active.fetch_add(1, Ordering::Relaxed);
-        let outcome = self
+        let (outcome, usage, wrote) = self
             .respond(
                 &job, &view, &occasion, redo, &reactor, &blip, &cancel, &user,
             )
             .await;
         shared.metrics.active.fetch_sub(1, Ordering::Relaxed);
+        if let Some(charged) = &charged {
+            let ending = match &outcome {
+                Outcome::Done => charge::Ending::Finished,
+                Outcome::Cancelled if wrote => charge::Ending::CutShort,
+                Outcome::Failed(_) | Outcome::Cancelled | Outcome::Shutdown => {
+                    charge::Ending::Nothing
+                }
+            };
+            charge::settle(&shared.ledger, charged, ending, usage).await;
+        }
         let cancelled = matches!(outcome, Outcome::Cancelled);
         match outcome {
             Outcome::Done => {}
@@ -1246,7 +1305,9 @@ impl Agent {
             .await;
     }
 
-    /// Streams the model's answer (with tool calls) into the blip.
+    /// Streams the model's answer (with tool calls) into the blip. Returns
+    /// how it ended, the tokens it used, and whether any of it was
+    /// written into the blip.
     #[allow(clippy::too_many_arguments)]
     async fn respond(
         self: &Arc<Self>,
@@ -1258,7 +1319,7 @@ impl Agent {
         blip: &str,
         cancel: &CancellationToken,
         user: &str,
-    ) -> Outcome {
+    ) -> (Outcome, AgentUsage, bool) {
         let shared = &self.shared;
         let tools_mode = self.config.tools;
         let specs = toolset::specs(tools_mode);
@@ -1417,7 +1478,8 @@ impl Agent {
             ok = result.is_ok(),
             "agent response"
         );
-        match result {
+        let wrote = !text.trim().is_empty();
+        let outcome = match result {
             Ok(()) if cancel.is_cancelled() => {
                 if shared.shutdown.is_cancelled() {
                     Outcome::Shutdown
@@ -1427,10 +1489,11 @@ impl Agent {
             }
             Ok(()) => {
                 if text.trim().is_empty() {
-                    return Outcome::Failed("The model gave no answer.".to_owned());
+                    Outcome::Failed("The model gave no answer.".to_owned())
+                } else {
+                    self.format(reactor, job, blip, &text).await;
+                    Outcome::Done
                 }
-                self.format(reactor, job, blip, &text).await;
-                Outcome::Done
             }
             Err(LlmError::Cancelled) if shared.shutdown.is_cancelled() => Outcome::Shutdown,
             Err(LlmError::Cancelled) => Outcome::Cancelled,
@@ -1440,7 +1503,8 @@ impl Agent {
                 }
                 Outcome::Failed(error_note(&error))
             }
-        }
+        };
+        (outcome, usage, wrote)
     }
 
     /// Replaces the streamed Markdown with Wave formatting, unless someone
@@ -1614,6 +1678,7 @@ impl AgentRuntime {
             store: state.server.database().robot_store(),
             accounts: accounts.clone(),
             clock: Arc::clone(state.auth.clock()),
+            ledger: state.ledger.clone(),
             metrics: Arc::new(AgentMetrics::default()),
             permits: Arc::new(Semaphore::new(config.max_concurrent_responses.max(1))),
             shutdown: CancellationToken::new(),
@@ -1682,6 +1747,13 @@ impl AgentRuntime {
                 match trigger.state {
                     TriggerState::Pending => agent.enqueue(job),
                     TriggerState::Answering => {
+                        charge::refund_interrupted(
+                            &self.shared.ledger,
+                            agent.address.address(),
+                            &agent.charge_prefix(&job),
+                            trigger.updated_at,
+                        )
+                        .await;
                         if let Some(blip) = &trigger.response_blip_id {
                             let reactor = agent.reactor(0);
                             let _ = append(

@@ -19,6 +19,11 @@
 //! device certificate before the wave server starts). The `person`
 //! commands manage the person key (`init`, `recover`, `show`), certify
 //! devices (`cert`) and revoke them (`revoke`).
+//!
+//! The `ledger` commands are the operator's side of the ledger
+//! (`docs/ledger.md`): `credit` adds to an account's balance, `balance`
+//! shows one, `verify` checks that the entries add up to the balances.
+//! They work on the database, also while the server runs.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -68,6 +73,39 @@ enum Command {
         #[command(subcommand)]
         command: PersonCommand,
     },
+    /// The ledger of balances: credit an account, check the books.
+    Ledger {
+        #[command(subcommand)]
+        command: LedgerCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum LedgerCommand {
+    /// Add AMOUNT to the balance of ACCOUNT (a grant, a test). Needs the
+    /// ledger to be on.
+    Credit {
+        /// The account: `name@domain`, or a name of this server.
+        account: String,
+        /// How much, in the server's smallest unit: a whole number above
+        /// zero.
+        amount: i64,
+        /// Names this credit. Running the command again with the same
+        /// reference changes nothing. Made up when left out.
+        #[arg(long)]
+        reference: Option<String>,
+        /// A note for the entry.
+        #[arg(long, default_value = "")]
+        note: String,
+    },
+    /// Print the balance of ACCOUNT.
+    Balance {
+        /// The account: `name@domain`, or a name of this server.
+        account: String,
+    },
+    /// Check that for every account the entries add up to the balance.
+    /// Fails, listing what is wrong, if they do not.
+    Verify,
 }
 
 #[derive(Subcommand)]
@@ -290,8 +328,110 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 .build()?;
             print!("{}", runtime.block_on(person(&config, command))?);
         }
+        Command::Ledger { command } => {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            print!("{}", runtime.block_on(ledger(&config, command))?);
+        }
     }
     Ok(())
+}
+
+/// The output of the `ledger` commands.
+async fn ledger(
+    config: &Config,
+    command: LedgerCommand,
+) -> Result<String, Box<dyn std::error::Error>> {
+    use resonator_server::ledger::{CALLER_OPERATOR, Ledger, LedgerError, display_amount};
+    config.validate()?;
+    let db = open_database(config, false).await?;
+    let ledger = Ledger::new(
+        &db,
+        config,
+        std::sync::Arc::new(resonator_server::clock::SystemClock),
+    );
+    let address = |account: &str| -> Result<String, Box<dyn std::error::Error>> {
+        resonator_server::ledger::account_address(&config.domain, account)
+            .ok_or_else(|| format!("'{account}' is not an account's address").into())
+    };
+    let off = |error: LedgerError| -> Box<dyn std::error::Error> {
+        match error {
+            LedgerError::Off => "the ledger is off: set [ledger] enabled = true (on a device, \
+                                 switch it on in the settings)"
+                .into(),
+            other => other.to_string().into(),
+        }
+    };
+    let out: Result<String, Box<dyn std::error::Error>> = async {
+        ledger.load_switch().await?;
+        match command {
+            LedgerCommand::Credit {
+                account,
+                amount,
+                reference,
+                note,
+            } => {
+                let account = address(&account)?;
+                let reference = reference
+                    .unwrap_or_else(|| format!("cli:{}:{}", now_millis(), std::process::id()));
+                let applied = ledger
+                    .credit(
+                        CALLER_OPERATOR,
+                        &account,
+                        amount,
+                        ledger.here(CALLER_OPERATOR),
+                        &reference,
+                        &note,
+                    )
+                    .await
+                    .map_err(off)?;
+                let balance = ledger.balance(&account).await.map_err(off)?;
+                let shown = |amount| display_amount(amount, &config.ledger);
+                Ok(if applied.replayed {
+                    format!(
+                        "nothing changed: the reference '{reference}' was used for this credit \
+                         before\n{account}: {}\n",
+                        shown(balance)
+                    )
+                } else {
+                    format!(
+                        "credited {} (reference '{reference}')\n{account}: {}\n",
+                        shown(amount),
+                        shown(balance)
+                    )
+                })
+            }
+            LedgerCommand::Balance { account } => {
+                let account = address(&account)?;
+                let balance = ledger.balance(&account).await.map_err(off)?;
+                Ok(format!(
+                    "{account}: {}\n",
+                    display_amount(balance, &config.ledger)
+                ))
+            }
+            LedgerCommand::Verify => {
+                let audit = ledger.audit().await?;
+                if audit.problems.is_empty() {
+                    Ok(format!(
+                        "the ledger is sound: {} accounts, {} entries\n",
+                        audit.accounts, audit.entries
+                    ))
+                } else {
+                    Err(format!(
+                        "the ledger is NOT sound ({} accounts, {} entries):\n{}",
+                        audit.accounts,
+                        audit.entries,
+                        audit.problems.join("\n")
+                    )
+                    .into())
+                }
+            }
+        }
+    }
+    .await;
+    db.close().await;
+    out
 }
 
 fn now_millis() -> i64 {

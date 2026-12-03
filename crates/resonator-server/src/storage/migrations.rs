@@ -519,6 +519,56 @@ CREATE INDEX search_labels_label ON search_labels(label);
 UPDATE search_wavelets SET version = -1 WHERE kind = 2;
 "#,
     },
+    Migration {
+        name: "ledger: balances and ledger entries",
+        sql: r#"
+-- The ledger (see docs/ledger.md): what each account holds on this
+-- server, as a whole number of the server's smallest unit. Local to this
+-- node and never federated.
+CREATE TABLE balances (
+    -- The account's address here, such as alice@example.com.
+    owner      TEXT PRIMARY KEY,
+    balance    INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+-- One row per change of a balance. Rows are only ever added: the sum of
+-- an account's amounts is its balance.
+CREATE TABLE ledger_entries (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner                TEXT NOT NULL,
+    -- Plus for a credit, minus for a debit.
+    amount               INTEGER NOT NULL CHECK (amount <> 0),
+    -- The owner's balance after this entry.
+    balance_after        INTEGER NOT NULL,
+    kind                 TEXT NOT NULL CHECK (kind IN ('credit', 'debit', 'transfer')),
+    -- The other side: the other account of a transfer, or the agent or
+    -- service that caused the entry, and the server it is on.
+    counterparty_account TEXT NOT NULL,
+    counterparty_server  TEXT NOT NULL,
+    -- Who asked for it: 'node', 'operator' or 'service:<name>'.
+    caller               TEXT NOT NULL,
+    -- Given by the caller. A caller's reference names one request: a
+    -- repeated request changes nothing.
+    reference            TEXT NOT NULL,
+    note                 TEXT NOT NULL DEFAULT '',
+    created_at           INTEGER NOT NULL
+);
+-- The two entries of a transfer share caller and reference.
+CREATE UNIQUE INDEX ledger_entries_reference
+    ON ledger_entries(caller, reference, owner);
+CREATE INDEX ledger_entries_owner ON ledger_entries(owner, id);
+
+CREATE TRIGGER ledger_entries_no_update BEFORE UPDATE ON ledger_entries
+BEGIN
+    SELECT RAISE(ABORT, 'ledger entries are never changed');
+END;
+CREATE TRIGGER ledger_entries_no_delete BEFORE DELETE ON ledger_entries
+BEGIN
+    SELECT RAISE(ABORT, 'ledger entries are never deleted');
+END;
+"#,
+    },
 ];
 
 const INITIAL: Migration = Migration {

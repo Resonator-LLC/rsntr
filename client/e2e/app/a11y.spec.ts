@@ -7,6 +7,7 @@ import { type Browser, type BrowserContextOptions, type Page, chromium, devices,
 
 import { type User, createUser, signIn } from "./support/app";
 import { editor, itemText, newItem, section, switchTo } from "./support/planner";
+import { addNote, noteNode } from "./support/planner";
 import { TestServers } from "./support/servers";
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
@@ -136,6 +137,40 @@ for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
       await editor(page).locator("[data-action=done]").click();
       await expect(section(page, "todos").locator(".agenda-card")).toContainText("Buy bread");
       expect.soft(await violations(page), "agenda, with an item").toEqual([]);
+      await context.close();
+    });
+  }
+}
+
+for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${client} ${colorScheme}: no WCAG violations in the Notes tree`, async () => {
+      const user = await createUser(servers, `notes${client}${colorScheme}`);
+      const context = await browsers[engine]!.newContext({ ...options, colorScheme });
+      const page = await context.newPage();
+      await page.goto(servers.baseUrl);
+      await signIn(page, user);
+      await switchTo(page, "notes");
+      await expect(page.locator(".notes-view")).toBeVisible();
+      await expect(page.getByText("No notes yet.")).toBeVisible();
+      expect.soft(await violations(page), "notes, empty").toEqual([]);
+
+      await addNote(page, "Home");
+      await addNote(page, "Work", "Home");
+      await addNote(page, "Plan", "Work");
+      await addNote(page, "Garden", "Home");
+      await noteNode(page, "Work").locator(".notes-fold").click();
+      await expect(noteNode(page, "Plan")).toHaveCount(0);
+      expect.soft(await violations(page), "notes, a tree").toEqual([]);
+
+      await noteNode(page, "Garden").locator(".notes-row").click();
+      await expect(itemText(page)).toContainText("Garden");
+      expect.soft(await violations(page), "notes, a note open").toEqual([]);
+      await editor(page).locator("[data-action=done]").click();
+
+      await page.locator(".notes-head input[type=search]").fill("o");
+      await expect(page.getByRole("list", { name: "Found notes" })).toBeVisible();
+      expect.soft(await violations(page), "notes, filtered").toEqual([]);
       await context.close();
     });
   }

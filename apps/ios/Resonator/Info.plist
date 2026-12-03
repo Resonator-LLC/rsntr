@@ -37,6 +37,10 @@
   <string>Resonator talks directly to your other devices on this network.</string>
   <key>NSCameraUsageDescription</key>
   <string>Resonator uses the camera to scan the pairing code of your other device and to take pictures you attach to messages.</string>
+  <!-- "Where I am" on the map and "Here" in an item. iOS asks when the
+       client's page first asks for the position. -->
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>Resonator shows where you are on the map and can add your place to an item when you ask for it.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Wave apps you allow can hear your microphone while you turn it on.</string>
   <key>NSPhotoLibraryUsageDescription</key>

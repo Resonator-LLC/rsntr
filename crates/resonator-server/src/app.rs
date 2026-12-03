@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use thiserror::Error;
 
+use crate::clock::{Clock, SystemClock};
 use crate::config::{Config, ConfigError};
 use crate::http::{AppState, HttpServer};
 use crate::storage::{self, Database, SCHEMA_VERSION, StorageError};
@@ -191,6 +192,9 @@ impl PreparedApp {
         for task in &self.maintenance {
             task.abort();
         }
+        if let Some(planner) = &self.state.planner {
+            planner.shutdown();
+        }
         self.state.frontend.shutdown();
         self.state.search.shutdown();
         shutdown(self.server).await;
@@ -217,8 +221,19 @@ impl App {
         config: &Config,
         options: WaveServerOptions,
     ) -> Result<PreparedApp, AppError> {
+        Self::prepare_with_clock(config, options, std::sync::Arc::new(SystemClock)).await
+    }
+
+    /// [`App::prepare_with`] with the time source of the services built
+    /// on the wave server given (see [`AppState::new_with_clock`]). Tests
+    /// pass a clock they move.
+    pub async fn prepare_with_clock(
+        config: &Config,
+        options: WaveServerOptions,
+        clock: std::sync::Arc<dyn Clock>,
+    ) -> Result<PreparedApp, AppError> {
         let server = start_with(config, options).await?;
-        let state = match AppState::new(config.clone(), server.clone()) {
+        let state = match AppState::new_with_clock(config.clone(), server.clone(), clock) {
             Ok(state) => state,
             Err(error) => {
                 shutdown(server).await;
@@ -256,6 +271,9 @@ impl App {
         ];
         if let Some(worker) = state.web_push.as_ref().and_then(|push| push.spawn_worker()) {
             maintenance.push(worker);
+        }
+        if let Some(planner) = &state.planner {
+            maintenance.extend(planner.spawn());
         }
         if let Some(welcome) = state.welcome.clone() {
             // Reserve the welcome robot's address before anyone registers.
@@ -341,6 +359,9 @@ impl App {
         }
         for task in &self.maintenance {
             task.abort();
+        }
+        if let Some(planner) = &self.state().planner {
+            planner.shutdown();
         }
         #[cfg(feature = "apps")]
         if let Some(apps) = &self.state().apps {

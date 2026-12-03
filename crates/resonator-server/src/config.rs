@@ -28,6 +28,7 @@ mod federation;
 mod integrations;
 mod ledger;
 mod person;
+mod planner;
 mod push;
 mod web_push;
 mod webrtc;
@@ -42,6 +43,7 @@ pub use ledger::{
     MIN_SERVICE_TOKEN_CHARS,
 };
 pub use person::PersonConfig;
+pub use planner::PlannerConfig;
 pub use push::PushConfig;
 pub use web_push::WebPushConfig;
 pub use webrtc::WebRtcConfig;
@@ -265,6 +267,10 @@ pub struct Config {
     /// (`[web_push]`); off by default, always off in device mode.
     #[serde(skip_serializing_if = "WebPushConfig::is_default")]
     pub web_push: WebPushConfig,
+    /// What the node does for planner items with no client open
+    /// (`[planner]`): reminders and the calendar address; off by default.
+    #[serde(skip_serializing_if = "PlannerConfig::is_default")]
+    pub planner: PlannerConfig,
     /// Wave apps (`[apps]`); off by default, on in device mode's defaults.
     #[serde(skip_serializing_if = "AppsConfig::is_default")]
     pub apps: AppsConfig,
@@ -438,6 +444,7 @@ impl Default for Config {
             device: DeviceConfig::default(),
             push: PushConfig::default(),
             web_push: WebPushConfig::default(),
+            planner: PlannerConfig::default(),
             apps: AppsConfig::default(),
             webrtc: WebRtcConfig::default(),
             ledger: LedgerConfig::default(),
@@ -1020,6 +1027,9 @@ impl Config {
             return invalid(message);
         }
         if let Err(message) = self.web_push.validate() {
+            return invalid(message);
+        }
+        if let Err(message) = self.planner.validate() {
             return invalid(message);
         }
         if let Err(message) = self.apps.validate() {

@@ -73,6 +73,9 @@ pub struct AppInner {
     pub socket: Arc<SocketContext>,
     /// Web Push; `None` unless `[web_push] enabled` (never in device mode).
     pub web_push: Option<crate::web_push::WebPush>,
+    /// The planner job (reminders, the calendar address); `None` unless
+    /// `[planner]` sets one of them.
+    pub planner: Option<crate::planner::Planner>,
     /// Wave apps; `None` unless `[apps] enabled`.
     #[cfg(feature = "apps")]
     pub apps: Option<crate::apps::AppManager>,
@@ -109,7 +112,19 @@ impl AppState {
     /// attachments directory cannot be used. Must be called within a tokio
     /// runtime.
     pub fn new(config: Config, server: WaveServer) -> std::io::Result<Self> {
-        let auth = AuthService::new(server.database(), AuthSettings::from_config(&config));
+        Self::new_with_clock(config, server, Arc::new(crate::clock::SystemClock))
+    }
+
+    /// [`AppState::new`] with the time source given: sessions, the
+    /// ledger, Web Push and the planner job take their time from it.
+    /// Tests pass a clock they move.
+    pub fn new_with_clock(
+        config: Config,
+        server: WaveServer,
+        clock: Arc<dyn crate::clock::Clock>,
+    ) -> std::io::Result<Self> {
+        let auth =
+            AuthService::with_clock(server.database(), AuthSettings::from_config(&config), clock);
         let frontend = ClientFrontend::new(server.clone());
         let search = SearchService::with_policy(
             server.clone(),
@@ -190,6 +205,13 @@ impl AppState {
         if let Some(push) = web_push.clone() {
             search.on_notice(move |user, notice| push.push_notice(user, notice));
         }
+        let planner = crate::planner::Planner::from_config(
+            &config,
+            &server,
+            &search,
+            web_push.clone(),
+            Arc::clone(auth.clock()),
+        );
         let kept = config.device_token.as_ref().map(|token| token.0.clone());
         let device = config
             .device_address()
@@ -245,6 +267,7 @@ impl AppState {
             ledger,
             socket,
             web_push,
+            planner,
             #[cfg(feature = "apps")]
             apps,
             shutdown,

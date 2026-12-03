@@ -16,6 +16,9 @@
 pub mod dates;
 pub mod ics;
 pub mod item;
+mod job;
 
 #[cfg(test)]
 mod tests;
+
+pub use job::{GRACE, Planner, PlannerSettings};

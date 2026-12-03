@@ -86,6 +86,15 @@ startReminderScheduler(
   to the system settings. The row is drawn only where `available()` is
   true.
 
+One ring per reminder: while the phone may show notifications
+(`permissionStatus()` is `granted`), the open client does not ring for a
+reminder by itself. It shows no note in the page and no notification of
+its own, also for reminders that passed while the app was closed: the
+phone rang for those. The cost is on Android 12 and later, where a local
+notification can be minutes late (see "Android" below) and the page would
+have been on time. While the phone may not show notifications, the page
+rings with its note, as in a browser.
+
 The scheduler itself knows no planner. Anything can give it one function
 that returns the reminders to come. It is called once per signed-in
 session:

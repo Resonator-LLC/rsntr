@@ -1,23 +1,43 @@
-// Desktop notifications of finished messages and of being added to a wave.
+// Desktop notifications of finished messages, of being added to a wave,
+// and of reminders that are due.
 //
 // The server lists them in the answers of `/search/changes` (see
-// docs/notifications.md); the changes feed hands them here. `show` is for
-// what the client raises itself (the planner's reminders).
+// docs/notifications.md and docs/reminders.md); the changes feed hands
+// them here. `show` is for what the client raises itself (the planner's
+// reminders).
 // Shown with the browser's Notification API (the desktop app puts its own
 // behind it) unless the preference is off, the notice is the viewer's
-// own, or the viewer is looking at that wave right now.
+// own, or the viewer is looking at that wave right now. A reminder is
+// about a time, not about news in the wave: it is shown also while the
+// viewer looks at its wave.
+//
+// One reminder can arrive three ways: the client rings by itself (`show`),
+// the server sends a notice (`add`), and the service worker shows a push.
+// All three use the tag `<waveId>/reminder/<due ms>` (`reminderTag`), so
+// the browser shows one notification, and this tab shows it once.
 
 /** A notice as `/search/changes` lists it under `finished`. */
 export interface FinishedNotice {
-  readonly kind: "message" | "added";
+  readonly kind: "message" | "added" | "reminder";
   readonly waveId: string;
   readonly waveletId: string | null;
   readonly blipId: string | null;
-  readonly author: string;
+  /** Null for a reminder: nobody wrote it. */
+  readonly author: string | null;
   readonly title: string;
   readonly snippet: string;
+  /** For a reminder: when it was due. */
   readonly time: number;
+  /** A reminder's planner item. */
+  readonly itemId?: string | null;
+  /** A reminder's path on the server that opens the item's wave. */
+  readonly route?: string | null;
+  /** A reminder's tag, as the server made it. */
+  readonly tag?: string | null;
 }
+
+/** The tag of a reminder's notification: its wave and the moment it is due. */
+export const reminderTag = (waveId: string, at: number): string => `${waveId}/reminder/${at}`;
 
 /** The notices of an answer of `/search/changes`; malformed ones are dropped. */
 export function parseNotices(value: unknown): FinishedNotice[] {
@@ -31,18 +51,37 @@ export function parseNotices(value: unknown): FinishedNotice[] {
       continue;
     }
     const r = item as Record<string, unknown>;
-    if ((r.kind !== "message" && r.kind !== "added") || typeof r.waveId !== "string" || r.waveId === "") {
+    if (
+      (r.kind !== "message" && r.kind !== "added" && r.kind !== "reminder") ||
+      typeof r.waveId !== "string" ||
+      r.waveId === ""
+    ) {
+      continue;
+    }
+    const common = {
+      waveId: r.waveId,
+      waveletId: typeof r.waveletId === "string" ? r.waveletId : null,
+      title: text(r.title),
+      snippet: text(r.snippet),
+      time: typeof r.time === "number" ? r.time : 0,
+    };
+    if (r.kind === "reminder") {
+      notices.push({
+        kind: r.kind,
+        ...common,
+        blipId: null,
+        author: null,
+        itemId: typeof r.itemId === "string" && r.itemId !== "" ? r.itemId : null,
+        route: typeof r.route === "string" && r.route !== "" ? r.route : null,
+        tag: typeof r.tag === "string" && r.tag !== "" ? r.tag : null,
+      });
       continue;
     }
     notices.push({
       kind: r.kind,
-      waveId: r.waveId,
-      waveletId: typeof r.waveletId === "string" ? r.waveletId : null,
+      ...common,
       blipId: typeof r.blipId === "string" ? r.blipId : null,
       author: text(r.author),
-      title: text(r.title),
-      snippet: text(r.snippet),
-      time: typeof r.time === "number" ? r.time : 0,
     });
   }
   return notices;
@@ -102,10 +141,13 @@ export class Notifier {
 
   constructor(private readonly options: NotifierOptions) {}
 
-  /** The text of a notice: title and body. */
+  /** The text of a notice: title and body. `name` is the author's; a reminder has none. */
   static text(notice: FinishedNotice, name: string): { title: string; body: string } {
-    const title = notice.title.trim() === "" ? "Untitled wave" : notice.title.trim();
     const snippet = notice.snippet.trim();
+    if (notice.kind === "reminder") {
+      return { title: notice.title.trim() === "" ? "Reminder" : notice.title.trim(), body: snippet };
+    }
+    const title = notice.title.trim() === "" ? "Untitled wave" : notice.title.trim();
     const body =
       notice.kind === "added"
         ? snippet === ""
@@ -119,7 +161,17 @@ export class Notifier {
 
   /** The tag of a notice: copies in other tabs replace each other. */
   static tag(notice: FinishedNotice): string {
+    if (notice.kind === "reminder") {
+      // The server's tag is the same, but for a wave id too long for a
+      // tag; then only the server's fits its push.
+      return notice.tag ?? reminderTag(notice.waveId, notice.time);
+    }
     return notice.kind === "added" ? `${notice.waveId}/added` : `${notice.waveId}/${notice.blipId ?? ""}`;
+  }
+
+  /** What tells a notice from every other: a reminder's tag names its moment already. */
+  private static key(notice: FinishedNotice): string {
+    return notice.kind === "reminder" ? Notifier.tag(notice) : `${Notifier.tag(notice)}/${notice.time}`;
   }
 
   add = (notices: readonly FinishedNotice[]): void => {
@@ -128,17 +180,18 @@ export class Notifier {
       return;
     }
     for (const notice of notices) {
-      const key = `${Notifier.tag(notice)}/${notice.time}`;
+      const key = Notifier.key(notice);
+      const reminder = notice.kind === "reminder";
       if (
         this.seen.has(key) ||
-        notice.author === this.options.viewer() ||
+        (notice.author !== null && notice.author === this.options.viewer()) ||
         !this.options.wanted(notice.kind) ||
-        this.options.watching(notice.waveId)
+        (!reminder && this.options.watching(notice.waveId))
       ) {
         continue;
       }
       this.remember(key);
-      const { title, body } = Notifier.text(notice, this.options.name(notice.author));
+      const { title, body } = Notifier.text(notice, notice.author === null ? "" : this.options.name(notice.author));
       let shown: ShownNotification;
       try {
         shown = new api(title, { body, tag: Notifier.tag(notice) });
@@ -157,13 +210,19 @@ export class Notifier {
 
   /**
    * Shows a notification of the client's own (a reminder), if the browser
-   * allows notifications. False when it was not shown.
+   * allows notifications and reminders are wanted. False when it is not
+   * shown. A reminder the server's notice already showed in this tab is
+   * not shown again: it is there.
    */
   show = (note: LocalNote): boolean => {
     const { api } = this.options;
-    if (api === null || api.permission !== "granted") {
+    if (api === null || api.permission !== "granted" || !this.options.wanted("reminder")) {
       return false;
     }
+    if (this.seen.has(note.tag)) {
+      return true;
+    }
+    this.remember(note.tag);
     let shown: ShownNotification;
     try {
       shown = new api(note.title, { body: note.body, tag: note.tag });

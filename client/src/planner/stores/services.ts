@@ -38,6 +38,12 @@ export interface PlannerServicesOptions {
   readonly now?: () => number;
   readonly timers?: ReminderTimers;
   readonly makeSync?: PlannerStoreOptions["makeSync"];
+  /**
+   * Whether something else rings for this person's reminders here, so the
+   * open client stays silent: in the Resonator apps the phone's local
+   * notifications do.
+   */
+  readonly quiet?: () => boolean;
 }
 
 const target = (waveId: string): WaveTarget => ({ waveId, waveletId: null, blipId: null });
@@ -193,6 +199,10 @@ export class PlannerServices {
   // ---- reminders ----
 
   private ring = (due: DueReminder): void => {
+    if (this.options.quiet?.() === true) {
+      // The phone rang, or rings now, with a notification of its own.
+      return;
+    }
     const open = (): void => this.openAsItem(due.waveId);
     this.options.shell.say(due.body === "" ? due.title : `${due.title}: ${due.body}`, { label: "Open", run: open });
     this.options.notifier.show({ title: due.title, body: due.body, tag: due.tag, open });

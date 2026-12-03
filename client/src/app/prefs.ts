@@ -30,6 +30,8 @@ export interface Prefs {
   readonly notifyMessages: boolean;
   /** Desktop notifications when someone adds one to a wave. */
   readonly notifyAdded: boolean;
+  /** Desktop notifications when a reminder of a planner item is due. */
+  readonly notifyReminders: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -43,6 +45,7 @@ export const DEFAULT_PREFS: Prefs = {
   underlineLinks: false,
   notifyMessages: false,
   notifyAdded: false,
+  notifyReminders: false,
 };
 
 /** The choices of every preference but the switch, in display order. */
@@ -83,6 +86,7 @@ export function parsePrefs(text: string | null): Prefs {
     underlineLinks: r.underlineLinks === true,
     notifyMessages: r.notifyMessages === true,
     notifyAdded: r.notifyAdded === true,
+    notifyReminders: r.notifyReminders === true,
   };
 }
 

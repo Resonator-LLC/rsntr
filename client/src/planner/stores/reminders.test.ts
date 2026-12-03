@@ -58,6 +58,8 @@ describe("reminders", () => {
       waveId: "example.com/w+1",
       tag: reminderTag("example.com/w+1", at("2026-12-04T09:00")),
     });
+    // the tag of the node's notice and push (docs/reminders.md)
+    expect(next[0]!.tag).toBe(`example.com/w+1/reminder/${at("2026-12-04T09:00")}`);
     expect(next[0]!.body).toContain("Cafe X");
     // what passed is not listed; n bounds the list
     expect(upcomingReminders([dinner, call], at("2026-12-04T17:45"), 5)).toEqual([]);

@@ -102,6 +102,19 @@ describe("urlForPush", () => {
     expect(urlForPush(parsePush({ ...MESSAGE, kind: "added", blipId: null, waveletId: null }))).toBe("/#example.com/w+abc");
   });
 
+  it("opens a reminder's item in the planner, and its route when it names no wave", () => {
+    const reminder = { ...MESSAGE, kind: "reminder", waveletId: null, blipId: null, route: "/waveref/example.com/w+abc" };
+    const url = urlForPush(parsePush(reminder));
+    expect(url).toBe("/#~agenda:example.com/w+abc");
+    expect(parseFragment(url.slice(1))).toEqual({
+      place: "agenda",
+      path: [],
+      wave: { waveId: "example.com/w+abc", waveletId: null, blipId: null },
+    });
+    expect(urlForPush(parsePush({ ...reminder, waveId: null }))).toBe("/waveref/example.com/w+abc");
+    expect(urlForPush(parsePush({ ...reminder, waveId: "not a wave id" }))).toBe("/waveref/example.com/w+abc");
+  });
+
   it("opens the app when the ids or the route are not usable", () => {
     expect(urlForPush(parsePush({ ...MESSAGE, waveId: "not a wave id" }))).toBe("/");
     const reminder = { ...MESSAGE, kind: "reminder", waveId: null };

@@ -51,12 +51,28 @@ export function parsePush(value: unknown): PushMessage | null {
   };
 }
 
+/**
+ * The projection a planner item opens in: `ITEM_PLACE` of
+ * `planner/stores/services.ts`, which this folder may not import. A build
+ * without that projection opens its home instead (`Navigation`).
+ */
+export const ITEM_PROJECTION = "agenda";
+
 /** The address in the client a tap opens: a path of this origin. */
 export function urlForPush(message: PushMessage | null): string {
   if (message === null) {
     return "/";
   }
   if (message.kind === "reminder") {
+    if (message.waveId !== null) {
+      try {
+        // The item in the planner, as `planner.routeOf` gives it.
+        const wave = { waveId: message.waveId, waveletId: null, blipId: null };
+        return `/#${formatFragment(projectionRoute(ITEM_PROJECTION, [], wave))}`;
+      } catch {
+        // An id the route cannot hold: the server's own path below.
+      }
+    }
     // A path of this server only: `//host` would lead elsewhere.
     const route = message.route;
     return route !== null && route.startsWith("/") && !route.startsWith("//") && !route.includes("\\") ? route : "/";
@@ -83,6 +99,15 @@ export function urlForPush(message: PushMessage | null): string {
 export interface NotificationData {
   readonly url: string;
   readonly waveId: string | null;
+}
+
+/**
+ * The wave whose reader needs no notification of this push, or null. A
+ * reminder is about a time, not about news in the wave: it is shown also
+ * to someone who looks at its wave.
+ */
+export function watchedWave(message: PushMessage | null): string | null {
+  return message === null || message.kind === "reminder" ? null : message.waveId;
 }
 
 export interface ShownPush {

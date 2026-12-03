@@ -376,7 +376,8 @@ class ChangesFeed {
 }
 ```
 
-The notices in its answers go to `services.notifier`. A list of waves
+The notices in its answers go to `services.notifier`: finished messages,
+being added, and reminders that are due (`kind: "reminder"`). A list of waves
 calls `onChange` and searches again (`SearchPanel`, the Agenda's unread
 section). The planner store reads its items again. Do not poll
 `/search/changes` anywhere else.
@@ -474,16 +475,21 @@ Facts:
   with no text, place or people, the store removes it. A date alone does
   not keep it.
 - Reminders ring once the list is whole: a note of the shell
-  (`shell.say`, with "Open") and, where the browser allows, a
-  notification (`notifier.show`). What rang is kept in `localStorage`,
+  (`shell.say`, with "Open") and, where the browser allows and the
+  switch "When a reminder is due" is on, a notification
+  (`notifier.show`). In an app that may show notifications the client
+  does not ring: the phone does (`quiet` of `PlannerServicesOptions`,
+  `services.native.rings()`). What rang is kept in `localStorage`,
   so a reload does not ring it again. A reminder that passed while the
   client was closed rings at the next start if it is under 12 hours late.
 - `reminders.nextReminders(n)` is the seam for ringing while the client
   is closed. In the apps `services.native` schedules local notifications
   from it (see "Platform").
   `routeOf(reminder.waveId)` is where a tap leads; `formatFragment`
-  (`app/route.ts`) makes the fragment. `tag` is `<waveId>|<ms>`, the same
-  on every path a reminder arrives by.
+  (`app/route.ts`) makes the fragment. `tag` is `<waveId>/reminder/<ms>`, the
+  same on every path a reminder arrives by: the client's own ring, the
+  node's `reminder` notice and the push. `docs/reminders.md`, "One
+  reminder, one ring", has the rules.
 - State that must outlive a switch of projection goes into `PlannerUi`.
   Give a fold a name that starts with the projection id.
 
@@ -797,9 +803,13 @@ Push (`onPush` in `sw/handlers.ts`):
 - If a window that is visible and focused shows that wave, the
   notification is shown silently and closed at once. The worker asks the
   window (`resonator:watching`); it does not trust `client.url`.
+- A reminder is the exception: it is shown also to someone who looks at
+  its wave (`watchedWave`), with the tag of the client's own ring.
 - A tap focuses a window and sends it `resonator:open` with the address,
   or opens a window. The address is `/#<fragment>` in the form of
-  `app/route.ts`, or the reminder's `route`.
+  `app/route.ts`. For a reminder it is the item in the Agenda,
+  `/#~agenda:<waveId>` (`ITEM_PROJECTION` in `sw/logic.ts`), or the
+  reminder's `route` if the push names no wave.
 
 Subscribing (`PushStore`):
 

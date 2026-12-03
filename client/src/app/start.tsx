@@ -66,6 +66,12 @@ export function startApp(root: HTMLElement, projections: readonly Projection[]):
     storage: browserStorage(),
     push,
     native: bridge,
+    leave: (path) => {
+      // A path of this server only: `//host` would lead elsewhere.
+      if (path.startsWith("/") && !path.startsWith("//") && !path.includes("\\")) {
+        window.location.assign(path);
+      }
+    },
   });
   unsaved = () => services.session.hasUnsavedWork();
   // In the apps: a tapped notification opens its item (docs/native-bridge.md).

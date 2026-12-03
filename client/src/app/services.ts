@@ -110,6 +110,8 @@ export interface ServicesOptions {
   push?: PushStore | null;
   /** The bridge to the Resonator apps; see `nativeLink.ts`. */
   native?: NativeBridge | null;
+  /** Leaves the page for another path of this server (a reminder's `route`). */
+  leave?: (path: string) => void;
 }
 
 export function createServices(options: ServicesOptions): AppServices {
@@ -144,11 +146,29 @@ export function createServices(options: ServicesOptions): AppServices {
     viewer: () => session.address,
     wanted: (kind) => {
       const now = prefs?.prefs.value;
-      return kind === "added" ? now?.notifyAdded === true : now?.notifyMessages === true;
+      return kind === "reminder"
+        ? now?.notifyReminders === true
+        : kind === "added"
+          ? now?.notifyAdded === true
+          : now?.notifyMessages === true;
     },
     watching: (waveId) => attended() && nav.route.value.wave?.waveId === waveId,
     name: (address) => profiles.get(address).name,
-    open: (notice) => nav.openWave({ waveId: notice.waveId, waveletId: notice.waveletId, blipId: notice.blipId }),
+    open: (notice) => {
+      if (notice.kind !== "reminder") {
+        nav.openWave({ waveId: notice.waveId, waveletId: notice.waveletId, blipId: notice.blipId });
+        return;
+      }
+      // The item, where this build shows items; else the server's own path to the wave.
+      const route = planner.routeOf(notice.waveId);
+      if (route !== null && projections.has(route.place)) {
+        nav.go(route);
+      } else if (notice.route != null && options.leave !== undefined) {
+        options.leave(notice.route);
+      } else {
+        nav.openWave(notice.waveId);
+      }
+    },
     focus: () => {
       try {
         window.focus();
@@ -167,6 +187,8 @@ export function createServices(options: ServicesOptions): AppServices {
     }
   });
   const waves = sharedWaves(client);
+  // Made after the planner, which asks it whether the phone rings.
+  let native: NativeLink | null = null;
   const planner = new PlannerServices({
     client,
     session,
@@ -175,13 +197,14 @@ export function createServices(options: ServicesOptions): AppServices {
     nav,
     shell,
     notifier,
+    quiet: () => native?.rings() === true,
     storage: options.storage ?? null,
     ...(options.clock !== undefined ? { now: options.clock } : {}),
     ...(options.timers !== undefined ? { timers: options.timers } : {}),
     ...(options.plannerSync !== undefined ? { makeSync: options.plannerSync } : {}),
   });
   // In the apps the phone rings for reminders: see `nativeLink.ts`.
-  const native = options.native != null ? new NativeLink({ bridge: options.native, session, planner }) : null;
+  native = options.native != null ? new NativeLink({ bridge: options.native, session, planner }) : null;
   // Push follows the session: checked at each sign-in, ended with it.
   const stopPush =
     push === null

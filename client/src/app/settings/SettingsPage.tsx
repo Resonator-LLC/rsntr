@@ -860,10 +860,12 @@ function Accessibility({ prefs, onShortcuts }: { readonly prefs: PrefsStore; rea
   );
 }
 
+type NotifyKey = "notifyMessages" | "notifyAdded" | "notifyReminders";
+
 function Notifications({ prefs, api }: { readonly prefs: PrefsStore; readonly api: NotificationApi }) {
   const current = prefs.prefs.value;
   const [blocked, setBlocked] = useState(api.permission === "denied");
-  const toggle = (key: "notifyMessages" | "notifyAdded", on: boolean): void => {
+  const toggle = (key: NotifyKey, on: boolean): void => {
     if (!on || api.permission === "granted") {
       prefs.set(key, on);
       setBlocked(false);
@@ -882,7 +884,7 @@ function Notifications({ prefs, api }: { readonly prefs: PrefsStore; readonly ap
       () => setBlocked(true),
     );
   };
-  const check = (key: "notifyMessages" | "notifyAdded", text: string) => (
+  const check = (key: NotifyKey, text: string) => (
     <div class="settings-row" key={key}>
       <label class="settings-check">
         <input
@@ -899,13 +901,14 @@ function Notifications({ prefs, api }: { readonly prefs: PrefsStore; readonly ap
     <>
       {check("notifyMessages", "When someone finishes a new message")}
       {check("notifyAdded", "When someone adds me to a wave")}
+      {check("notifyReminders", "When a reminder is due")}
       {blocked ? (
         <p class="settings-help" role="status" data-testid="notifications-blocked">
           Notifications are blocked for this site. Allow them in the browser's site settings.
         </p>
       ) : (
         <p class="settings-help">
-          Shown while Resonator is open, never for the wave you are looking at.
+          Shown while Resonator is open. Messages never for the wave you are looking at.
         </p>
       )}
     </>

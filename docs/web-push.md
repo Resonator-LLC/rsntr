@@ -218,6 +218,10 @@ notification of the same notice (`Notifier.tag` in
 notice, the two notifications replace each other and the person sees one.
 For `reminder` the tag is what the reminder job chose:
 `<waveId>/reminder/<due time in ms>`, the tag of the `reminder` notice.
+The web client's service worker opens a tapped reminder at
+`/#~agenda:<waveId>` (the item in the planner) and uses `route` only when
+the push names no wave. It shows a reminder also while the person looks
+at that wave. See [reminders.md](reminders.md), "One reminder, one ring".
 
 **What to show.** The text the open client shows today is: title = the
 wave's title (or a fallback when empty); body = `<authorName>: <snippet>`

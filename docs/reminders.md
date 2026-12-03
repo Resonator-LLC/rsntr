@@ -12,10 +12,12 @@ items. The node only reads them, for two things:
   Calendar and others.
 
 Both are off by default. This document is the contract for the client and
-for operators. The code is `crates/resonator-server/src/planner/`.
+for operators. The third thing the node does for the planner, the inbox
+address (a secret URL; what is posted there becomes an item), has its own
+document: [inbox-address.md](inbox-address.md). The code is `crates/resonator-server/src/planner/`.
 
-Nothing is written into a wave. There is no "Reminder" blip and no robot
-account on anyone's wave.
+For reminders and the calendar nothing is written into a wave. There is
+no "Reminder" blip and no robot account on anyone's wave.
 
 ## Configuration
 
@@ -33,6 +35,9 @@ zone = "Europe/Berlin"
 | `zone` | empty | The time zone of items that name none, as a name of the time-zone database. Empty means UTC. A name the node does not know is refused at start. |
 
 There are no environment variables or flags for these keys; use the file.
+The keys `inbox`, `inbox_max_bytes` and `inbox_posts_per_hour` of the same
+section are in [inbox-address.md](inbox-address.md). The inbox address
+does not start the job.
 
 Reminders are pushed only if Web Push is on too (`[web_push]`, see
 [web-push.md](web-push.md)). Without it they still reach open clients as
@@ -379,6 +384,10 @@ The file is JSON:
   the snippet of the notice. `changed` is the item's last change.
 - A calendar names cases; `ics` is the exact file for those that have a
   date, with links under `origin`.
+- A case may have `inbox`: then it is an item as the node writes it for
+  a post to an inbox address, and `inbox` is what was posted (`id`,
+  `text`, `files`). The Rust test checks that the node writes exactly
+  the case's `fields` and `text` for it.
 
 The expectations are written by the TypeScript side, which is the
 reference:
@@ -504,8 +513,8 @@ calendar.
 
 - The client's part: showing the `reminder` notice (`notifier.ts`), the
   service worker for the push, the Settings pages for the reminder switch
-  and the calendar address.
-- The inbox address (posting to a secret URL makes an item).
+  and the calendar address (what Settings must offer for an address is
+  in [inbox-address.md](inbox-address.md)).
 - Repeating items. The item format has none.
 - Telling the person later about a reminder that was missed while the
   node was down for more than 15 minutes.

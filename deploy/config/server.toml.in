@@ -45,10 +45,17 @@ relay = "https://psh.rsntr.net"
 # The planner job (docs/reminders.md): rings reminders of planner items
 # when they are due, and gives accounts a secret calendar address. Off.
 # Reminders are pushed only if Web Push above is on too.
+# The inbox address (docs/inbox-address.md) is in the same section: a
+# secret URL per account; what is posted there becomes a planner item.
+# Off. The proxy's access log must not keep the paths of /inbox/ and
+# /calendar/.
 # [planner]
 # reminders = true
 # calendar = true
 # zone = "UTC"
+# inbox = true
+# inbox_max_bytes = 26214400
+# inbox_posts_per_hour = 60
 
 # Wave apps run here for every account of the domain: a cap that fits the
 # droplet (each instance up to its manifest's memory_mb, 64 by default).

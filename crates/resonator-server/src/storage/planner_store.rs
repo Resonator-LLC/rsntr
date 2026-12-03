@@ -1,5 +1,6 @@
 //! What the planner job keeps (`planner_items`, `reminders`,
-//! `planner_scans`) and the calendar addresses (`calendar_addresses`).
+//! `planner_scans`) and the secret addresses (`calendar_addresses`,
+//! `inbox_addresses`).
 //! See `docs/reminders.md`.
 //!
 //! The first three tables are derived from the waves and can be rebuilt
@@ -28,19 +29,38 @@ pub struct ReminderRow {
     pub fired_at: Option<i64>,
 }
 
-/// A calendar address as stored: whose it is and since when. The token
+/// The two kinds of secret address an account can have. Each has a
+/// table of its own, of the same shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecretKind {
+    /// Gives the account's dated items as a calendar file.
+    Calendar,
+    /// What is posted there becomes an item of the account.
+    Inbox,
+}
+
+impl SecretKind {
+    fn table(self) -> &'static str {
+        match self {
+            SecretKind::Calendar => "calendar_addresses",
+            SecretKind::Inbox => "inbox_addresses",
+        }
+    }
+}
+
+/// A secret address as stored: whose it is and since when. The token
 /// itself is not stored.
 #[derive(Clone, PartialEq, Eq)]
-pub struct CalendarAddress {
+pub struct SecretAddress {
     pub address: String,
     /// SHA-256 of the token.
     pub token_hash: Vec<u8>,
     pub created_at: i64,
 }
 
-impl std::fmt::Debug for CalendarAddress {
+impl std::fmt::Debug for SecretAddress {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CalendarAddress")
+        f.debug_struct("SecretAddress")
             .field("address", &self.address)
             .field("created_at", &self.created_at)
             .finish_non_exhaustive()
@@ -346,68 +366,86 @@ impl PlannerStore {
             .await
     }
 
-    /// Gives `address` a calendar address with this token hash, in place
-    /// of the one it had.
-    pub async fn set_calendar_address(
+    /// Gives `address` a secret address of `kind` with this token hash,
+    /// in place of the one it had.
+    pub async fn set_secret_address(
         &self,
+        kind: SecretKind,
         address: &str,
         token_hash: Vec<u8>,
         now: i64,
     ) -> Result<(), StorageError> {
         let address = address.to_owned();
+        let table = kind.table();
         self.db
             .write(move |conn| {
-                conn.prepare_cached(
-                    "INSERT INTO calendar_addresses (address, token_hash, created_at) \
+                conn.prepare_cached(&format!(
+                    "INSERT INTO {table} (address, token_hash, created_at) \
                      VALUES (?1, ?2, ?3) ON CONFLICT (address) DO UPDATE SET \
-                     token_hash = excluded.token_hash, created_at = excluded.created_at",
-                )?
+                     token_hash = excluded.token_hash, created_at = excluded.created_at"
+                ))?
                 .execute(params![address, token_hash, now])?;
                 Ok(())
             })
             .await
     }
 
-    /// When `address` made its calendar address; `None` if it has none.
-    pub async fn calendar_address_of(&self, address: &str) -> Result<Option<i64>, StorageError> {
+    /// When `address` made its secret address of `kind`; `None` if it
+    /// has none.
+    pub async fn secret_address_of(
+        &self,
+        kind: SecretKind,
+        address: &str,
+    ) -> Result<Option<i64>, StorageError> {
         let address = address.to_owned();
+        let table = kind.table();
         self.db
             .read(move |conn| {
                 Ok(conn
-                    .prepare_cached("SELECT created_at FROM calendar_addresses WHERE address = ?1")?
+                    .prepare_cached(&format!(
+                        "SELECT created_at FROM {table} WHERE address = ?1"
+                    ))?
                     .query_row([&address], |row| row.get(0))
                     .optional()?)
             })
             .await
     }
 
-    /// Drops the calendar address of `address`; `false` if it had none.
-    pub async fn drop_calendar_address(&self, address: &str) -> Result<bool, StorageError> {
+    /// Drops the secret address of `kind` of `address`; `false` if it
+    /// had none.
+    pub async fn drop_secret_address(
+        &self,
+        kind: SecretKind,
+        address: &str,
+    ) -> Result<bool, StorageError> {
         let address = address.to_owned();
+        let table = kind.table();
         self.db
             .write(move |conn| {
                 Ok(conn
-                    .prepare_cached("DELETE FROM calendar_addresses WHERE address = ?1")?
+                    .prepare_cached(&format!("DELETE FROM {table} WHERE address = ?1"))?
                     .execute([&address])?
                     > 0)
             })
             .await
     }
 
-    /// The calendar address with this token hash.
-    pub async fn calendar_address_by_hash(
+    /// The secret address of `kind` with this token hash.
+    pub async fn secret_address_by_hash(
         &self,
+        kind: SecretKind,
         token_hash: Vec<u8>,
-    ) -> Result<Option<CalendarAddress>, StorageError> {
+    ) -> Result<Option<SecretAddress>, StorageError> {
+        let table = kind.table();
         self.db
             .read(move |conn| {
                 Ok(conn
-                    .prepare_cached(
-                        "SELECT address, token_hash, created_at FROM calendar_addresses \
-                         WHERE token_hash = ?1",
-                    )?
+                    .prepare_cached(&format!(
+                        "SELECT address, token_hash, created_at FROM {table} \
+                         WHERE token_hash = ?1"
+                    ))?
                     .query_row([&token_hash], |row| {
-                        Ok(CalendarAddress {
+                        Ok(SecretAddress {
                             address: row.get(0)?,
                             token_hash: row.get(1)?,
                             created_at: row.get(2)?,
@@ -425,11 +463,12 @@ mod tests {
 
     use super::super::migrations::{MIGRATIONS, SCHEMA_VERSION, migrate, schema_version};
 
-    const TABLES: [&str; 4] = [
+    const TABLES: [&str; 5] = [
         "planner_items",
         "reminders",
         "planner_scans",
         "calendar_addresses",
+        "inbox_addresses",
     ];
 
     fn tables(conn: &Connection) -> usize {

@@ -19,11 +19,13 @@ mod attachment_handlers;
 mod auth_handlers;
 mod calendar_handlers;
 mod device_handlers;
+mod inbox_handlers;
 mod ledger_handlers;
 mod person_handlers;
 mod probe_handlers;
 mod profile_handlers;
 mod search_handlers;
+mod secret_address;
 mod wave_handlers;
 mod web_push_handlers;
 
@@ -87,6 +89,10 @@ pub struct AppInner {
     probe_limiter: std::sync::Mutex<crate::auth::rate_limit::WindowLimiter>,
     /// Requests for calendar files, per client address.
     calendar_limiter: std::sync::Mutex<crate::auth::rate_limit::WindowLimiter>,
+    /// Posts to inbox addresses, per client address.
+    inbox_client_limiter: std::sync::Mutex<crate::auth::rate_limit::WindowLimiter>,
+    /// Posts to inbox addresses, per account.
+    inbox_limiter: std::sync::Mutex<crate::auth::rate_limit::WindowLimiter>,
     /// Device mode: the one account and the loopback token.
     device: Option<DeviceAccess>,
     /// Set by federation in person mode: the person settings and
@@ -243,6 +249,7 @@ impl AppState {
                     .ok()
             })
             .flatten();
+        let inbox_posts_per_hour = config.planner.inbox_posts_per_hour;
         let (shutdown, shutdown_signal) = watch::channel(false);
         let socket = Arc::new(SocketContext {
             frontend: frontend.clone(),
@@ -282,6 +289,16 @@ impl AppState {
             calendar_limiter: std::sync::Mutex::new(crate::auth::rate_limit::WindowLimiter::new(
                 calendar_handlers::FILES_PER_TEN_MINUTES,
                 10 * 60 * 1000,
+            )),
+            inbox_client_limiter: std::sync::Mutex::new(
+                crate::auth::rate_limit::WindowLimiter::new(
+                    inbox_handlers::POSTS_PER_TEN_MINUTES,
+                    10 * 60 * 1000,
+                ),
+            ),
+            inbox_limiter: std::sync::Mutex::new(crate::auth::rate_limit::WindowLimiter::new(
+                inbox_posts_per_hour,
+                60 * 60 * 1000,
             )),
             device,
             person_control: std::sync::OnceLock::new(),
@@ -700,6 +717,12 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         Some(planner) if planner.settings().calendar => calendar_handlers::routes(),
         _ => Router::new(),
     };
+    // Absent unless the inbox address is on.
+    let inbox = if state.config.planner.inbox {
+        inbox_handlers::routes(&state)
+    } else {
+        Router::new()
+    };
     Router::new()
         .route("/healthz", get(wave::healthz))
         .route("/metrics", get(wave::metrics))
@@ -806,6 +829,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(ledger_handlers::routes(&state))
         .merge(web_push)
         .merge(calendar)
+        .merge(inbox)
         .merge(extra)
         .layer(DefaultBodyLimit::max(state.config.http_max_body_size))
         .layer(axum::middleware::from_fn_with_state(

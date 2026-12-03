@@ -48,7 +48,7 @@ pub use ledger_store::{
 };
 pub use migrations::SCHEMA_VERSION;
 pub use pending_store::{PendingStore, PendingSubmit};
-pub use planner_store::{CalendarAddress, PlannerStore, ReminderRow};
+pub use planner_store::{PlannerStore, ReminderRow, SecretAddress, SecretKind};
 pub use profile_store::{ProfileRecord, ProfileStore, StoredProfile};
 pub use robot_store::{AgentTrigger, AgentUsage, RobotRegistration, RobotStore, TriggerState};
 pub use web_push_store::{PutOutcome, WebPushStore, WebPushSubscription};

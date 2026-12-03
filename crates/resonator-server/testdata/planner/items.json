@@ -4,7 +4,8 @@
     "Read by crates/resonator-server/src/planner/tests.rs (Rust, the node) and by",
     "client/src/planner/fixtures.test.ts (TypeScript, the client). See docs/reminders.md.",
     "A document is a list of nodes: a string is text, an object is an element (tag, attrs, children).",
-    "The expectations are written by the TypeScript side: UPDATE_PLANNER_FIXTURES=1 npx vitest run src/planner/fixtures.test.ts"
+    "The expectations are written by the TypeScript side: UPDATE_PLANNER_FIXTURES=1 npx vitest run src/planner/fixtures.test.ts",
+    "A case with `inbox` is an item as the node writes it for a post to an inbox address: the node's tests check that `fields` and `text` are what it writes for that input."
   ],
   "cases": [
     {
@@ -2438,6 +2439,174 @@
         "reminders": [],
         "line": "Thu 2026-12-31",
         "changed": 1795161660000
+      }
+    },
+    {
+      "name": "made by the inbox: a link with a title",
+      "about": "What the node writes for a posted title and link: the title is the first line, the link the note.",
+      "waveId": "example.com/w+f40",
+      "zone": "UTC",
+      "inbox": {
+        "id": "mwoovx1c10abc",
+        "text": "A page worth reading\nhttps://example.org/a?b=1&c=2",
+        "files": []
+      },
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovx1c10abc\""
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "A page worth reading",
+            {
+              "tag": "line"
+            },
+            "https://example.org/a?b=1&c=2"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovx1c10abc",
+        "title": "A page worth reading",
+        "note": "https://example.org/a?b=1&c=2",
+        "start": null,
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": null,
+        "reminders": [],
+        "line": "",
+        "changed": 1795161633024
+      }
+    },
+    {
+      "name": "made by the inbox: a picture",
+      "about": "What the node writes for a posted picture: the text, then the picture on a line of its own, as the editor writes an upload.",
+      "waveId": "example.com/w+f41",
+      "zone": "UTC",
+      "inbox": {
+        "id": "mwoovx1c11abc",
+        "text": "Shared picture",
+        "files": [
+          {
+            "attachment": "example.com/a1B2c3",
+            "name": "photo.jpg"
+          }
+        ]
+      },
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovx1c11abc\""
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Shared picture",
+            {
+              "tag": "line"
+            },
+            {
+              "tag": "image",
+              "attrs": {
+                "attachment": "example.com/a1B2c3"
+              },
+              "children": [
+                {
+                  "tag": "caption",
+                  "children": [
+                    "photo.jpg"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovx1c11abc",
+        "title": "Shared picture",
+        "note": "",
+        "start": null,
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": null,
+        "reminders": [],
+        "line": "",
+        "changed": 1795161633024
+      }
+    },
+    {
+      "name": "made by the inbox: lines",
+      "about": "A posted text of several lines, one of them empty.",
+      "waveId": "example.com/w+f42",
+      "zone": "UTC",
+      "inbox": {
+        "id": "mwoovx1c12abc",
+        "text": "Buy\n\nmilk; bread",
+        "files": []
+      },
+      "fields": [
+        {
+          "tag": "f",
+          "attrs": {
+            "k": "id",
+            "j": "\"mwoovx1c12abc\""
+          }
+        }
+      ],
+      "text": [
+        {
+          "tag": "body",
+          "children": [
+            {
+              "tag": "line"
+            },
+            "Buy",
+            {
+              "tag": "line"
+            },
+            {
+              "tag": "line"
+            },
+            "milk; bread"
+          ]
+        }
+      ],
+      "textTime": 1795161605000,
+      "expect": {
+        "id": "mwoovx1c12abc",
+        "title": "Buy",
+        "note": "\nmilk; bread",
+        "start": null,
+        "tz": null,
+        "duration": null,
+        "location": null,
+        "startInstant": null,
+        "reminders": [],
+        "line": "",
+        "changed": 1795161633024
       }
     }
   ],

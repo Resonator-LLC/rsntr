@@ -161,6 +161,8 @@ test("a reminder rings while the client is open, whatever is shown", async ({ pa
       close(): void {}
     }
     Object.assign(window, { Notification: Recorder, shownNotifications: shown });
+    // Settings, Notifications, "When a reminder is due" is on.
+    window.localStorage.setItem("resonator.prefs", JSON.stringify({ notifyReminders: true }));
   });
   await page.clock.install();
   await openAgenda(page, alice);
@@ -182,7 +184,7 @@ test("a reminder rings while the client is open, whatever is shown", async ({ pa
   );
   expect(shown).toHaveLength(1);
   expect(shown[0]!.title).toBe("Call the bank");
-  expect(shown[0]!.tag).toMatch(/^example\.com\/w\+.+\|\d+$/);
+  expect(shown[0]!.tag).toMatch(/^example\.com\/w\+.+\/reminder\/\d+$/);
   // Once: more time does not ring it again.
   await page.clock.fastForward("01:00");
   expect(

@@ -52,6 +52,7 @@ export function startApp(root: HTMLElement, projections: readonly Projection[]):
     new PushApi((path, options) => client.api.transport.request(path, options)),
     browserPushEnv(pushSupport(browserFacts(inApp))),
   );
+  const bridge = nativeBridge(window);
   const services = createServices({
     client,
     profiles,
@@ -64,10 +65,17 @@ export function startApp(root: HTMLElement, projections: readonly Projection[]):
     changesRequest: browserChangesRequest(),
     storage: browserStorage(),
     push,
+    native: bridge,
+    leave: (path) => {
+      // A path of this server only: `//host` would lead elsewhere.
+      if (path.startsWith("/") && !path.startsWith("//") && !path.includes("\\")) {
+        window.location.assign(path);
+      }
+    },
   });
   unsaved = () => services.session.hasUnsavedWork();
   // In the apps: a tapped notification opens its item (docs/native-bridge.md).
-  nativeBridge(window).onOpened((fragment) => services.nav.go(parseFragment(fragment)));
+  bridge.onOpened((fragment) => services.nav.go(parseFragment(fragment)));
   // The service worker (`platform/sw`): registered once the session says
   // what kind of server this is, and listened to for taps on notifications.
   const workers = browserWorkers();

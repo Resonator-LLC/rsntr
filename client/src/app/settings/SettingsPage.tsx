@@ -6,6 +6,7 @@
 // recovery phrase (admin devices, behind a confirmation) and recovering
 // from one, co-hosts, and contacts.
 
+import type { NativeLink } from "../nativeLink";
 import type { NotificationApi } from "../notifier";
 import { CHOICES, type Prefs, type PrefsStore } from "../prefs";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -19,8 +20,11 @@ import type { JoinStage, PersonDevice, PersonOverview } from "../../net/person";
 import type { MyProfile } from "../../net/http";
 import type { PushStore } from "../../platform/push/pushStore";
 import { BackIcon } from "../../shared/wave/icons";
+import { AddressSettings, addressShown, useAddresses } from "./AddressSettings";
+import type { AddressStore } from "./addressStore";
 import { LedgerBalance, LedgerSwitch, useLedger } from "./LedgerSettings";
 import type { LedgerStore } from "./ledgerStore";
+import { NativeSettings, nativeShown } from "./NativeSettings";
 import { PushSettings, pushShown } from "./PushSettings";
 import {
   type SettingsApi,
@@ -62,8 +66,14 @@ export interface SettingsPageProps {
   readonly notifications?: NotificationApi | null;
   /** Web Push of this browser; its part shows while the server has it. */
   readonly push?: PushStore | null;
+  /** The Resonator app around the page; its part shows inside an app with the bridge. */
+  readonly native?: NativeLink | null;
   /** The ledger; the balance shows while the server keeps one. */
   readonly ledger?: LedgerStore;
+  /** The calendar address; its part shows while the server has it on. */
+  readonly calendarAddress?: AddressStore;
+  /** The inbox address; its part shows while the server has it on. */
+  readonly inboxAddress?: AddressStore;
   /** For tests. */
   readonly store?: SettingsStore;
   readonly now?: () => number;
@@ -856,17 +866,29 @@ function Accessibility({ prefs, onShortcuts }: { readonly prefs: PrefsStore; rea
   );
 }
 
-function Notifications({ prefs, api }: { readonly prefs: PrefsStore; readonly api: NotificationApi }) {
+type NotifyKey = "notifyMessages" | "notifyAdded" | "notifyReminders";
+
+/** Who is asked for the permission: the browser, or the app around the page. */
+interface NotifyGate {
+  permission(): string;
+  requestPermission(): Promise<string>;
+  /** The app's local notifications, not the browser's. */
+  readonly app: boolean;
+}
+
+function Notifications({ prefs, gate }: { readonly prefs: PrefsStore; readonly gate: NotifyGate }) {
   const current = prefs.prefs.value;
-  const [blocked, setBlocked] = useState(api.permission === "denied");
-  const toggle = (key: "notifyMessages" | "notifyAdded", on: boolean): void => {
-    if (!on || api.permission === "granted") {
+  const [refused, setBlocked] = useState(gate.permission() === "denied");
+  // The app's row above says what the phone allows, as it is now.
+  const blocked = gate.app ? gate.permission() !== "granted" : refused;
+  const toggle = (key: NotifyKey, on: boolean): void => {
+    if (!on || gate.permission() === "granted") {
       prefs.set(key, on);
       setBlocked(false);
       return;
     }
     // Asked on the click: browsers allow the question only then.
-    api.requestPermission().then(
+    gate.requestPermission().then(
       (permission) => {
         if (permission === "granted") {
           prefs.set(key, true);
@@ -878,7 +900,7 @@ function Notifications({ prefs, api }: { readonly prefs: PrefsStore; readonly ap
       () => setBlocked(true),
     );
   };
-  const check = (key: "notifyMessages" | "notifyAdded", text: string) => (
+  const check = (key: NotifyKey, text: string) => (
     <div class="settings-row" key={key}>
       <label class="settings-check">
         <input
@@ -895,13 +917,20 @@ function Notifications({ prefs, api }: { readonly prefs: PrefsStore; readonly ap
     <>
       {check("notifyMessages", "When someone finishes a new message")}
       {check("notifyAdded", "When someone adds me to a wave")}
-      {blocked ? (
+      {gate.app ? null : check("notifyReminders", "When a reminder is due")}
+      {gate.app ? (
+        <p class="settings-help" data-testid="notifications-app-help">
+          Shown while Resonator runs in the background, never for your own messages. A phone soon stops an app in the
+          background; nothing is shown then. Reminders need no switch here: they ring whenever notifications are
+          allowed.
+        </p>
+      ) : blocked ? (
         <p class="settings-help" role="status" data-testid="notifications-blocked">
           Notifications are blocked for this site. Allow them in the browser's site settings.
         </p>
       ) : (
         <p class="settings-help">
-          Shown while Resonator is open, never for the wave you are looking at.
+          Shown while Resonator is open. Messages never for the wave you are looking at.
         </p>
       )}
     </>
@@ -962,9 +991,24 @@ export function SettingsPage(props: SettingsPageProps) {
   const message = store.message.value;
   const restart = store.restart.value;
   useLedger(props.ledger);
+  const addresses = useMemo(
+    () => [props.calendarAddress, props.inboxAddress].filter((store) => store !== undefined),
+    [props.calendarAddress, props.inboxAddress],
+  );
+  useAddresses(addresses);
   const balance = props.ledger !== undefined ? <LedgerBalance store={props.ledger} /> : null;
-  const tabNotifications = props.prefs !== undefined && props.notifications != null;
   const push = pushShown(props.push);
+  const native = nativeShown(props.native);
+  // The browser's notifications where it has them; else the app's.
+  const api = props.notifications ?? null;
+  const link = nativeShown(props.native) ? props.native : null;
+  const gate: NotifyGate | null =
+    api !== null
+      ? { permission: () => api.permission, requestPermission: () => api.requestPermission(), app: false }
+      : link !== null
+        ? { permission: () => link.permission.value, requestPermission: () => link.ask(), app: true }
+        : null;
+  const tabNotifications = props.prefs !== undefined && gate !== null;
 
   let body;
   if (!device) {
@@ -1103,15 +1147,20 @@ export function SettingsPage(props: SettingsPageProps) {
               <Accessibility prefs={props.prefs} onShortcuts={props.onShortcuts} />
             </Section>
           ) : null}
-          {tabNotifications || push ? (
+          {tabNotifications || push || native ? (
             <Section title="Notifications" id="notifications">
-              {props.prefs !== undefined && props.notifications != null ? (
-                <Notifications prefs={props.prefs} api={props.notifications} />
-              ) : null}
+              {nativeShown(props.native) ? <NativeSettings link={props.native} /> : null}
+              {props.prefs !== undefined && gate !== null ? <Notifications prefs={props.prefs} gate={gate} /> : null}
               {pushShown(props.push) ? <PushSettings store={props.push} /> : null}
             </Section>
           ) : null}
           {body}
+          {addressShown(props.calendarAddress) || addressShown(props.inboxAddress) ? (
+            <Section title="Calendar and inbox" id="addresses">
+              {addressShown(props.calendarAddress) ? <AddressSettings store={props.calendarAddress} /> : null}
+              {addressShown(props.inboxAddress) ? <AddressSettings store={props.inboxAddress} /> : null}
+            </Section>
+          ) : null}
           {props.ledger !== undefined && props.ledger.settings.value !== null ? (
             <Section title="Ledger" id="ledger">
               <LedgerSwitch store={props.ledger} />

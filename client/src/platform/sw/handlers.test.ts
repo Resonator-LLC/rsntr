@@ -403,6 +403,18 @@ describe("push", () => {
     expect(f.shown[0]?.closed).toBe(true);
   });
 
+  it("shows a reminder also to someone who looks at its wave", async () => {
+    const f = fake();
+    const watching = new FakeWindow(`${ORIGIN}/`, true, "visible");
+    watching.watches = "example.com/w+abc";
+    f.windows = [watching];
+    await onPush(f.env, { ...MESSAGE, kind: "reminder", title: "Dentist", snippet: "At 3", tag: "example.com/w+abc/reminder/5" });
+    expect(f.asked).toEqual([]);
+    expect(f.shown[0]).toMatchObject({ title: "Dentist", closed: false });
+    expect(f.shown[0]?.options["silent"]).toBeUndefined();
+    expect(f.shown[0]?.options["tag"]).toBe("example.com/w+abc/reminder/5");
+  });
+
   it("never asks a window about a reminder", async () => {
     const f = fake();
     f.windows = [new FakeWindow(`${ORIGIN}/`, true, "visible")];

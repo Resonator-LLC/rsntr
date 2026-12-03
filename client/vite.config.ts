@@ -34,6 +34,8 @@ export const API_PATHS = [
   "/waves/delete",
   "/ledger",
   "/push",
+  "/calendar",
+  "/inbox",
   "/version",
 ];
 
@@ -63,6 +65,37 @@ function filesUnder(dir: string, root: string): string[] {
 }
 
 /**
+ * Builds the page at the planner's old address (`planator/index.html`,
+ * `src/legacy/`) into `dist/planator/index.html` and its script into
+ * `dist/assets/planator-<hash>.js`. The node serves the page at
+ * `/planator/`; it sends old links on to the client. A build of its own,
+ * not a second page of the client's build: the two would share a chunk,
+ * and this page would load most of the client's library to read one
+ * fragment.
+ */
+async function buildLegacyPage(root: string, outDir: string): Promise<void> {
+  await build({
+    configFile: false,
+    root,
+    publicDir: false,
+    logLevel: "warn",
+    build: {
+      outDir,
+      emptyOutDir: false,
+      target: "es2022",
+      // As for the client: the server's CSP allows nothing inline.
+      assetsInlineLimit: 0,
+      modulePreload: { polyfill: false },
+      rollupOptions: { input: { planator: resolve(root, "planator/index.html") } },
+    },
+  });
+}
+
+/**
+ * After the client, two more builds, one after the other so that the
+ * second sees the files of the first: the page at the planner's old
+ * address (`buildLegacyPage`), then the service worker.
+ *
  * Builds the service worker (`src/platform/sw/sw.ts`) into `dist/sw.js`
  * after the client: one classic script at the root, so its scope is the
  * whole client and it needs no module support. Its name has no hash; the
@@ -88,8 +121,11 @@ function serviceWorker(): Plugin {
       if (failed) {
         return;
       }
+      await buildLegacyPage(root, outDir);
       const assets = filesUnder(join(outDir, "assets"), outDir)
-        .filter((file) => !file.endsWith(".map"))
+        // The worker keeps the client's files. The script of the old
+        // planner address is not one of them.
+        .filter((file) => !file.endsWith(".map") && !file.startsWith("assets/planator-"))
         .sort();
       const hash = createHash("sha256");
       hash.update(readFileSync(join(outDir, "index.html")));

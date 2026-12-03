@@ -64,6 +64,8 @@ const API_PREFIXES = [
   "/waves/delete",
   "/ledger",
   "/push",
+  "/calendar",
+  "/inbox",
 ];
 
 const MIME: Record<string, string> = {
@@ -508,6 +510,28 @@ function serve(
   if (path === "/version") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({ client: appFiles.build() }));
+    return;
+  }
+  // As the node does (`crates/resonator-node/src/web.rs`): the planner's
+  // old address has a page and a worker of the build, and nothing else.
+  if (path === "/planator") {
+    res.writeHead(308, { location: "/planator/" }).end();
+    return;
+  }
+  if (path.startsWith("/planator/")) {
+    const rest = path.slice("/planator/".length);
+    const name = rest === "" || rest === "index.html" ? "index.html" : rest === "service-worker.js" ? rest : null;
+    if (name === null) {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": MIME[extname(name)] ?? "application/octet-stream",
+      "content-security-policy": CSP,
+      "x-content-type-options": "nosniff",
+      "cache-control": "no-cache",
+    });
+    res.end(readFileSync(join(DIST, "planator", name)));
     return;
   }
   appFiles.asked.push(path);

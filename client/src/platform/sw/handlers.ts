@@ -15,6 +15,7 @@ import {
   parsePush,
   pickClient,
   staleCaches,
+  watchedWave,
 } from "./logic";
 
 /** A window of the client, as the worker sees it. */
@@ -186,11 +187,15 @@ async function answerPage(env: SwEnv, request: Request, background: (work: Promi
  * person is reading the message already. The notification is then shown
  * without sound and closed at once, so the rule is kept and nobody is
  * disturbed. The open client skips its own notification in the same case.
+ *
+ * A reminder is always shown. Its tag is that of the open client's own
+ * notification of the same reminder, so the two show as one.
  */
 export async function onPush(env: SwEnv, data: unknown): Promise<void> {
   const message = parsePush(data);
   const shown = notificationFor(message);
-  const watched = message?.waveId != null && (await isWatched(env, message.waveId));
+  const wave = watchedWave(message);
+  const watched = wave !== null && (await isWatched(env, wave));
   await env.showNotification(shown.title, watched ? { ...shown.options, silent: true } : shown.options);
   if (watched && shown.options.tag !== undefined) {
     try {

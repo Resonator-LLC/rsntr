@@ -7,15 +7,18 @@ import { type Signal, effect, signal, untracked } from "@preact/signals";
 import type { WaveClient } from "../client";
 import { PlannerServices, type PlannerServicesOptions } from "../planner/stores/services";
 import type { PlannerStorage } from "../planner/stores/ui";
+import type { NativeBridge } from "../platform/native";
 import type { PushStore } from "../platform/push/pushStore";
 import type { ProfileStore } from "../shared/profiles/profileStore";
 import { type SharedWaves, sharedWaves } from "../shared/wave/sharedWaves";
 import { ChangesFeed, type ChangesRequest } from "./changesFeed";
+import { NativeLink } from "./nativeLink";
 import { type BrowserLocation, Navigation } from "./navigation";
 import { type NotificationApi, Notifier } from "./notifier";
 import type { PrefsStore } from "./prefs";
 import type { Projection } from "./projection";
 import { ProjectionRegistry } from "./registry";
+import { DEFAULT_ROUTE, formatFragment, withWave } from "./route";
 import { type AppTimers, SessionStore } from "./session";
 import type { UpdateCheck } from "./updateCheck";
 
@@ -70,6 +73,8 @@ export interface AppServices {
   readonly update: UpdateCheck | null;
   /** Web Push of this browser; null where there is none (tests, no browser). */
   readonly push: PushStore | null;
+  /** The Resonator app around the page; null where none was handed in (tests). */
+  readonly native: NativeLink | null;
   /** The problem line, notes and the shortcuts dialog. */
   readonly shell: ShellState;
   /** Tells when the account's waves changed; see `changesFeed.ts`. */
@@ -104,6 +109,10 @@ export interface ServicesOptions {
   plannerSync?: PlannerServicesOptions["makeSync"];
   /** Web Push of this browser; see `platform/push/pushStore.ts`. */
   push?: PushStore | null;
+  /** The bridge to the Resonator apps; see `nativeLink.ts`. */
+  native?: NativeBridge | null;
+  /** Leaves the page for another path of this server (a reminder's `route`). */
+  leave?: (path: string) => void;
 }
 
 export function createServices(options: ServicesOptions): AppServices {
@@ -133,22 +142,57 @@ export function createServices(options: ServicesOptions): AppServices {
     timers: options.timers,
     clock: options.clock,
   });
+  // Made after the planner; the notifier and the planner ask it later.
+  let native: NativeLink | null = null;
   const notifier = new Notifier({
     api: notifications,
     viewer: () => session.address,
     wanted: (kind) => {
       const now = prefs?.prefs.value;
-      return kind === "added" ? now?.notifyAdded === true : now?.notifyMessages === true;
+      return kind === "reminder"
+        ? now?.notifyReminders === true
+        : kind === "added"
+          ? now?.notifyAdded === true
+          : now?.notifyMessages === true;
     },
     watching: (waveId) => attended() && nav.route.value.wave?.waveId === waveId,
     name: (address) => profiles.get(address).name,
-    open: (notice) => nav.openWave({ waveId: notice.waveId, waveletId: notice.waveletId, blipId: notice.blipId }),
+    open: (notice) => {
+      if (notice.kind !== "reminder") {
+        nav.openWave({ waveId: notice.waveId, waveletId: notice.waveletId, blipId: notice.blipId });
+        return;
+      }
+      // The item, where this build shows items; else the server's own path to the wave.
+      const route = planner.routeOf(notice.waveId);
+      if (route !== null && projections.has(route.place)) {
+        nav.go(route);
+      } else if (notice.route != null && options.leave !== undefined) {
+        options.leave(notice.route);
+      } else {
+        nav.openWave(notice.waveId);
+      }
+    },
     focus: () => {
       try {
         window.focus();
       } catch {
         // Not in a browser.
       }
+    },
+    // In the apps: a local notification, shown while the app is not in front.
+    elsewhere: (note) => {
+      if (native === null) {
+        return false;
+      }
+      const { waveId, waveletId, blipId } = note.notice;
+      let route: string;
+      try {
+        route = formatFragment(withWave(DEFAULT_ROUTE, { waveId, waveletId, blipId }));
+      } catch {
+        // Ids the route cannot hold: a tap opens the app at least.
+        route = "";
+      }
+      return native.notify({ id: note.tag, title: note.title, body: note.body, route });
     },
   });
   const changes = new ChangesFeed({ request: options.changesRequest ?? null, onNotices: notifier.add });
@@ -169,11 +213,14 @@ export function createServices(options: ServicesOptions): AppServices {
     nav,
     shell,
     notifier,
+    quiet: () => native?.rings() === true,
     storage: options.storage ?? null,
     ...(options.clock !== undefined ? { now: options.clock } : {}),
     ...(options.timers !== undefined ? { timers: options.timers } : {}),
     ...(options.plannerSync !== undefined ? { makeSync: options.plannerSync } : {}),
   });
+  // In the apps the phone rings for reminders: see `nativeLink.ts`.
+  native = options.native != null ? new NativeLink({ bridge: options.native, session, planner }) : null;
   // Push follows the session: checked at each sign-in, ended with it.
   const stopPush =
     push === null
@@ -200,11 +247,13 @@ export function createServices(options: ServicesOptions): AppServices {
     projections,
     update,
     push,
+    native,
     shell,
     changes,
     waves,
     planner,
     dispose: () => {
+      native?.dispose();
       planner.dispose();
       stopFeed();
       changes.stop();

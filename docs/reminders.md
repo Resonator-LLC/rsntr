@@ -193,10 +193,10 @@ Like every notice, a reminder waits on the server for at most 2 minutes
 and is lost at a restart. A client that is not asking `/search/changes` in
 that time misses the notice. The push does not have that limit.
 
-### What the client must do
+### What the client does
 
-`client/src/ui/app/notifier.ts` drops kinds it does not know, so today a
-`reminder` notice is ignored. To show it:
+The web client shows the notice (`client/src/app/notifier.ts`). It keeps
+the rules below; they are the contract for any client:
 
 1. Accept `kind: "reminder"` in `finished`. Do not skip it for being the
    client's own person: `author` is `null`.
@@ -216,6 +216,47 @@ that time misses the notice. The push does not have that limit.
    notification and the node's show as one. For a wave id so long that
    the tag would pass 200 bytes the node uses a hash in place of the wave
    id; a client can take the tag from the notice then.
+
+### One reminder, one ring
+
+In a browser a reminder can arrive three ways. All three use the tag
+`<waveId>/reminder/<due time in ms>`, so the browser shows one
+notification and a later copy replaces an earlier one:
+
+| Way | Where | Needs |
+|---|---|---|
+| The client rings by itself from the items it has loaded. | `Reminders` in `client/src/planner/stores/reminders.ts`, shown by `Notifier.show`. Also a note in the page, with "Open". | An open client. Works with `[planner] reminders` off. |
+| The node's notice. | `Notifier.add`. | An open client and `[planner] reminders`. |
+| The node's push. | The service worker, `client/src/platform/sw`. | Web Push switched on in this browser, with the kind `reminder`. |
+
+- Inside one tab the first of the first two wins. The other finds the
+  tag already shown and shows nothing.
+- The switch "When a reminder is due" (Settings, Notifications) decides
+  about the first two. It is off by default, like the other two switches.
+  The note in the page shows in any case. The push has its own switch,
+  per browser.
+- A click on any of them opens the item in the Agenda
+  (`#~agenda:<waveId>`). The client makes that route from `waveId`; it
+  uses `route` only where it has no place for items. A tapped push with
+  no open window opens `/#~agenda:<waveId>`.
+- The service worker shows a reminder also while the person looks at the
+  item's wave, and never closes it by itself.
+- What stays: a notification the person closed can come back once, when
+  a later copy arrives (the notice within 5 seconds, the push a little
+  later). The client's own text is written on the device (its own zone
+  and words) and the node's by the node, so the wording may change when
+  one replaces the other. A wave id too long for the tag gets a hashed
+  tag from the node and a plain one from the client's own ring, so such
+  a reminder can show twice.
+
+In the Resonator apps (iOS, Android) none of the three shows: a webview
+has no `Notification` and no service worker. There the phone rings with a
+local notification that the app scheduled
+([native-bridge.md](native-bridge.md)). While the phone may show
+notifications, the open client does not ring by itself at all, not with
+a note either: the phone's notification is the one ring. Where the phone
+may not, the note in the page is the ring. The node's `reminder` notice
+is never passed to the app as a second notification.
 
 ## The push
 
@@ -436,7 +477,11 @@ request.
 `path` is told once, in the answer to `POST`. The client makes the full
 address from it and the origin it runs at, and shows it to the person
 then: it cannot be asked for again. A Settings page shows "made on
-<date>", a button to make a new one and a button to drop it.
+<date>", a button to make a new one and a button to drop it. The web
+client's is in Settings, "Calendar and inbox"; see
+[inbox-address.md](inbox-address.md), "What the client's Settings must
+offer". `GET /session` has `"calendar": true` while the calendar address
+is on.
 
 ### The file
 
@@ -511,10 +556,8 @@ calendar.
 
 ## What is not done
 
-- The client's part: showing the `reminder` notice (`notifier.ts`), the
-  service worker for the push, the Settings pages for the reminder switch
-  and the calendar address (what Settings must offer for an address is
-  in [inbox-address.md](inbox-address.md)).
+- The node's `route` is still `/waveref/<waveId>`. The client does not
+  need it: it opens the item from `waveId`.
 - Repeating items. The item format has none.
 - Telling the person later about a reminder that was missed while the
   node was down for more than 15 minutes.

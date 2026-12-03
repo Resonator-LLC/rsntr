@@ -578,6 +578,11 @@ describe("SettingsPage", () => {
     expect(prefs.prefs.value.notifyAdded).toBe(true);
     await click(messages);
     expect(prefs.prefs.value.notifyMessages).toBe(false);
+    // Reminders have a switch of their own, next to the two.
+    const reminders = section.querySelector<HTMLInputElement>("input[data-pref=notifyReminders]")!;
+    expect(reminders.checked).toBe(false);
+    await click(reminders);
+    expect(prefs.prefs.value.notifyReminders).toBe(true);
   });
 
   test("an admin device: devices, pairing with a QR code and link, the phrase behind a confirmation", async () => {

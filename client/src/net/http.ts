@@ -91,6 +91,10 @@ export interface SessionInfo {
   readonly ledger?: boolean;
   /** The server has Web Push (docs/web-push.md). */
   readonly webPush?: boolean;
+  /** Accounts can have a calendar address here (docs/reminders.md). */
+  readonly calendar?: boolean;
+  /** Accounts can have an inbox address here (docs/inbox-address.md). */
+  readonly inbox?: boolean;
 }
 
 /** What `/session` tells about a device node. */
@@ -551,6 +555,8 @@ export class WaveHttpApi {
       ...deviceInfo(body),
       ...(body["ledger"] === true ? { ledger: true } : {}),
       ...(body["web_push"] === true ? { webPush: true } : {}),
+      ...(body["calendar"] === true ? { calendar: true } : {}),
+      ...(body["inbox"] === true ? { inbox: true } : {}),
     };
   }
 

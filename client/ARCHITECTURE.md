@@ -21,6 +21,7 @@ All paths are under `client/src`.
 | `planner/` | Planner model and sync (plain), `stores/` (signals), `ui/` (the UI kit). See "Planner". | the library, `shared/`, `app/` types |
 | `platform/` | What depends on where the client runs: the native bridge of the apps and the reminder scheduler (see "Platform"), `sw/` (service worker), `push/` (Web Push), `request.ts` (see "PWA and push"). | the library, `app/` types, `app/appShell.ts`, `app/route.ts` |
 | `integration/` | Tests of the library against a real server. | the library |
+| `legacy/` | The page at the planner's old address, `/planator/`. See "The old planner address". | `app/route.ts`, `planner/sync/card.ts` |
 
 Rules:
 
@@ -34,8 +35,10 @@ Rules:
 - `planner/model` and `planner/sync` import no Preact and no signals.
 - A projection never imports another projection. Move what two of them
   need to `shared/` or `planner/`.
-- Only `app/start.tsx` imports `platform/` from the shell. It wires the
-  platform to the services.
+- Only `app/start.tsx` makes the objects of `platform/`. It hands them to
+  `createServices` (`push`, `native`). `app/services.ts` and the settings
+  page import their types. One more file of the shell calls into
+  `platform/`: `app/nativeLink.ts` starts the reminder scheduler.
 
 Files in `app/`:
 
@@ -56,6 +59,7 @@ Files in `app/`:
 | `auth/` | Sign-in and registration screen. |
 | `settings/` | The settings page. `SettingsPlace.tsx` binds it to the services. |
 | `changesFeed.ts` | `ChangesFeed`: the long poll of `/search/changes`, as a service. |
+| `nativeLink.ts` | `NativeLink`, `services.native`: the Resonator app around the page. See "Platform". |
 | `notifier.ts`, `prefs.ts`, `updateCheck.ts`, `viewport.ts`, `appShell.ts`, `clipboard.ts`, `typeAhead.ts` | Small services and helpers of the shell. |
 | `testing.tsx` | Fakes for unit tests. Not in the build. |
 
@@ -129,6 +133,7 @@ export interface AppServices {
   readonly nav: Navigation;               // the route and how to change it
   readonly projections: ProjectionRegistry;
   readonly update: UpdateCheck | null;
+  readonly native: NativeLink | null;     // the app around the page; see "Platform"
   readonly shell: ShellState;             // problem line, notes, shortcuts dialog
   readonly changes: ChangesFeed;          // tells when the account's waves changed
   readonly waves: SharedWaves;            // who holds which wave open
@@ -218,7 +223,8 @@ Facts:
 - `parseFragment` never throws. Garbage is the default route. A place
   this build does not have leads to the home projection (`Navigation`).
 - "This wave or item in projection X" is `projectionRoute(X, path, wave)`.
-  The old `/planator/#wave=<id>` links map to such a route.
+  The old `/planator/#wave=<id>` links map to such a route; see "The old
+  planner address".
 - `shared/wave/waveLinks.ts` recognises pasted wave links by the bare
   form only. Links of the `#~place:waveref` form are not yet previewed as
   wave links.
@@ -374,7 +380,8 @@ class ChangesFeed {
 }
 ```
 
-The notices in its answers go to `services.notifier`. A list of waves
+The notices in its answers go to `services.notifier`: finished messages,
+being added, and reminders that are due (`kind: "reminder"`). A list of waves
 calls `onChange` and searches again (`SearchPanel`, the Agenda's unread
 section). The planner store reads its items again. Do not poll
 `/search/changes` anywhere else.
@@ -473,15 +480,21 @@ Facts:
   with no text, place or people, the store removes it. A date alone does
   not keep it.
 - Reminders ring once the list is whole: a note of the shell
-  (`shell.say`, with "Open") and, where the browser allows, a
-  notification (`notifier.show`). What rang is kept in `localStorage`,
+  (`shell.say`, with "Open") and, where the browser allows and the
+  switch "When a reminder is due" is on, a notification
+  (`notifier.show`). In an app that may show notifications the client
+  does not ring: the phone does (`quiet` of `PlannerServicesOptions`,
+  `services.native.rings()`). What rang is kept in `localStorage`,
   so a reload does not ring it again. A reminder that passed while the
   client was closed rings at the next start if it is under 12 hours late.
 - `reminders.nextReminders(n)` is the seam for ringing while the client
-  is closed. The native bridge schedules local notifications from it.
+  is closed. In the apps `services.native` schedules local notifications
+  from it (see "Platform").
   `routeOf(reminder.waveId)` is where a tap leads; `formatFragment`
-  (`app/route.ts`) makes the fragment. `tag` is `<waveId>|<ms>`, the same
-  on every path a reminder arrives by.
+  (`app/route.ts`) makes the fragment. `tag` is `<waveId>/reminder/<ms>`, the
+  same on every path a reminder arrives by: the client's own ring, the
+  node's `reminder` notice and the push. `docs/reminders.md`, "One
+  reminder, one ring", has the rules.
 - State that must outlive a switch of projection goes into `PlannerUi`.
   Give a fold a name that starts with the projection id.
 
@@ -665,13 +678,35 @@ knows a projection or the planner.
   app's local notifications topped up from a function that returns the
   reminders to come. Signals that function reads are followed.
 - `app/start.tsx` wires `onOpened` to `nav.go(parseFragment(fragment))`:
-  a tapped notification opens its route.
+  a tapped notification opens its route. It hands the bridge to
+  `createServices` as `native`.
+- `app/nativeLink.ts`: `NativeLink`, `services.native`. It joins the
+  bridge and the planner, which do not know each other:
+  - One scheduler per signed-in session. It starts when
+    `planner.store.ready` is true and is disposed when the session ends.
+    Its source is `planner.reminders.nextReminders(n)`, mapped by
+    `nativeReminders`: the id is `<itemId>/<at>`, the route is
+    `formatFragment(planner.routeOf(waveId))`.
+  - At sign-out the app's schedule is emptied, so nobody's reminders ring
+    on a phone they signed out of. Before the list of items is whole, the
+    schedule of the last run stays.
+  - `available` and `permission` are signals. `ask()` shows the system's
+    question; only the "Allow" button of Settings, Notifications calls it
+    (`app/settings/NativeSettings.tsx`). `rings()` says whether the app is
+    there and may show notifications.
+  - `notify(notice)` shows a notice through the app. The notifier calls
+    it (`elsewhere` of `NotifierOptions`) for messages and for being
+    added where the page has no `Notification` API, under the same
+    switches. Reminders never go this way.
+  - In a browser the bridge is not available: the row in Settings is not
+    drawn and nothing is scheduled.
 
 A `Reminder` is `{ id, at, title, body, route }`: `at` in milliseconds
 since the epoch, `route` a fragment as `formatFragment` writes it.
 
-Tests use a fake `NativePort` (`platform/native.test.ts`); no app is
-needed.
+Tests use a fake `NativePort`; no app is needed. `platform/fakeApp.ts`
+has one that answers the whole protocol (`app/nativeLink.test.ts`,
+`app/settings/nativeSettings.test.tsx`).
 
 ## Testing
 
@@ -783,9 +818,13 @@ Push (`onPush` in `sw/handlers.ts`):
 - If a window that is visible and focused shows that wave, the
   notification is shown silently and closed at once. The worker asks the
   window (`resonator:watching`); it does not trust `client.url`.
+- A reminder is the exception: it is shown also to someone who looks at
+  its wave (`watchedWave`), with the tag of the client's own ring.
 - A tap focuses a window and sends it `resonator:open` with the address,
   or opens a window. The address is `/#<fragment>` in the form of
-  `app/route.ts`, or the reminder's `route`.
+  `app/route.ts`. For a reminder it is the item in the Agenda,
+  `/#~agenda:<waveId>` (`ITEM_PROJECTION` in `sw/logic.ts`), or the
+  reminder's `route` if the push names no wave.
 
 Subscribing (`PushStore`):
 
@@ -825,6 +864,55 @@ address, with the entries behind a button. The server's side is
 - The unit has no name in the client. The text is the server's `display`,
   or `balance` in `unit.decimals` with `unit.name`.
 - A session only reads. Nothing in the client changes a balance.
+
+## The old planner address
+
+The planner was a web app of its own at `/planator/`. The info lines it
+wrote into item waves link to `/planator/#wave=<wave id>`, and those
+lines stay in people's waves. The fragment never reaches a server, so
+the redirect is a page:
+
+- `planator/index.html` (next to `index.html`) and `src/legacy/`. The
+  script `legacy/planator.ts` calls `legacyTarget(location.hash)`
+  (`legacy/redirect.ts`) and replaces the address.
+- `#wave=<id>` becomes `/#~agenda:<waveref>`: `legacyLinkWave`
+  (`planner/sync/card.ts`) reads the id, and the route is
+  `projectionRoute("agenda", [], wave)`, as `planner.routeOf` gives it.
+  No fragment, or one that names no wave, becomes `/#~agenda`. The result
+  always starts with `/#`, so it cannot lead off the server.
+- Build: the plugin in `vite.config.ts` builds the page after the client
+  (`buildLegacyPage`) into `dist/planator/index.html` and
+  `dist/assets/planator-<hash>.js`. It is a build of its own, so the
+  client's bundle is not split for it. The script is external: the CSP
+  `default-src 'self'` allows no inline script. The service worker does
+  not keep it.
+- `public/planator/service-worker.js` takes the place of the old app's
+  worker. It removes the old caches and itself and loads the page again.
+  Its name must stay.
+- The node serves the page at `/planator/` and `/planator/index.html`,
+  the worker at `/planator/service-worker.js`, and nothing else under
+  `/planator/` (`crates/resonator-node/src/web.rs`). The Vite dev server
+  serves `planator/index.html` by itself.
+
+## Calendar address and inbox address
+
+When `/session` has `calendar: true` or `inbox: true`, Settings shows the
+section "Calendar and inbox". The server's side is `docs/reminders.md`
+("The calendar address") and `docs/inbox-address.md`.
+
+- `app/settings/addressStore.ts`: `AddressApi` (`GET`, `POST` and
+  `DELETE /<kind>/address`, the kind being `calendar` or `inbox`) and
+  `AddressStore`, one per kind. `app/settings/AddressSettings.tsx` draws
+  one.
+- The stores are made in `SettingsPlace` for each showing of the page,
+  like the ledger's. They are not services.
+- The server tells an address once. The store keeps the whole URL in
+  `fresh` while the page shows it, and drops it at "I have copied it" and
+  when the page is left. It is never written to storage and never logged.
+- The URL is the server's `path` on the origin the client runs at. A
+  `path` outside `/<kind>/` is refused.
+- Making a new address and dropping one ask once more.
+- `app/settings/addressTesting.ts` has a stand-in for the routes.
 
 Words: code says "ledger" and "balance" for money, never other names.
 Comments and docs are plain short sentences in ASCII.

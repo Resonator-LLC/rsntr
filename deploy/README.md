@@ -69,6 +69,59 @@ ssh root@<ip> systemctl reload caddy       # retry certificates right away
   `curl 127.0.0.1:9090/metrics` (relay).
 - **Access:** ssh as root from the admin address in `provision.sh` only.
 
+## Cut-over of the planner (`/planator/`)
+
+Not done yet. Until it is, nothing here changes how rsntr.net answers.
+
+Today `rsntr.net/planator/` is the old planner: a web app of its own and
+its robot, both put on the host by the planator repository
+(`deploy/deploy.sh` there). Caddy sends the path to them through
+`/etc/caddy/rsntr.net.d/planator.caddy`, which the `import` line of
+`Caddyfile` loads: `/planator/api/*` to the robot on 127.0.0.1:8351, the
+rest to the files in `/var/www/rsntr.net-planator`.
+
+The planner is part of the client now, and the node answers the old
+address itself (`crates/resonator-node/src/web.rs`):
+
+| Path | The node answers |
+|---|---|
+| `/planator/`, `/planator/index.html` | A small page of the client build. Its script reads `#wave=<id>` and goes to `/#~agenda:<waveref>`, the item in the Agenda. With no such fragment it goes to `/#~agenda`. |
+| `/planator` | 308 to `/planator/`. The browser keeps the fragment. |
+| `/planator/service-worker.js` | A worker that removes the old app's worker and caches, and loads the page again. Without it a browser that had the old app would keep showing it from its cache. |
+| `/planator/api/*`, everything else | 404. The robot's addresses are not kept. |
+
+The fragment never reaches a server, so neither Caddy nor the node can
+redirect by it; that is why it is a page. So do not put a `redir` for
+`/planator/` into Caddy: it could not choose the item, and the path must
+reach the node.
+
+At cut-over, on the host, after a build with this page is deployed:
+
+1. `rm /etc/caddy/rsntr.net.d/planator.caddy` and `systemctl reload
+   caddy`. `/planator/` then falls through to
+   `reverse_proxy 127.0.0.1:9898` like every other path. `Caddyfile`
+   itself needs no change.
+2. `systemctl disable --now planator-robot`. Its Web Push is sent by the
+   node by then (`[web_push]`), reminders by `[planner] reminders`.
+3. Check: `curl -si https://rsntr.net/planator/ | head -1` is 200 and
+   the body names `/assets/planator-`;
+   `curl -si https://rsntr.net/planator/api/push/key | head -1` is 404;
+   in a browser `https://rsntr.net/planator/#wave=<a wave id>` ends on
+   the item in the Agenda.
+4. Later: remove `/var/www/rsntr.net-planator`, `/opt/planator-robot`,
+   `/etc/planator-robot` and `/var/lib/planator-robot`.
+
+What stops working, as planned: calendar addresses and inbox addresses of
+the old robot (`/planator/api/calendar/<token>.ics`,
+`/planator/api/inbox/<token>`). People make new ones in Settings,
+"Calendar and inbox", once `[planner] calendar` and `inbox` are on; the
+new paths are `/calendar/<token>.ics` and `/inbox/<token>`. Push
+subscriptions of the old app end with its worker. Say so in the changelog.
+
+The dev server (`deploy/dev/`) never had the old planner. Its Caddy
+template sends every path to the node, so `/planator/` works there as
+soon as the build has the page.
+
 ## Android to Google Play
 
 The `release` workflow uploads the signed AAB of each tag to the Play

@@ -7,6 +7,7 @@ import { inResonatorApp } from "../appShell";
 import type { AppServices } from "../services";
 import { NET_STATUS_TEXT, netStatus } from "../session";
 import { SettingsPage } from "./SettingsPage";
+import { AddressApi, AddressStore } from "./addressStore";
 import { LedgerApi, LedgerStore } from "./ledgerStore";
 
 export function SettingsPlace({ services }: { services: AppServices }) {
@@ -29,6 +30,20 @@ export function SettingsPlace({ services }: { services: AppServices }) {
         : undefined,
     [client, ledgerOn, device, epoch],
   );
+  // The secret addresses, where `/session` says the server has them. Made
+  // anew for each showing of the page: an address shown once is gone
+  // when the page is left.
+  const calendarOn = info?.calendar === true;
+  const inboxOn = info?.inbox === true;
+  const addresses = useMemo(() => {
+    const request = (path: string, options?: Parameters<typeof client.api.transport.request>[1]) =>
+      client.api.transport.request(path, options);
+    const origin = (): string => new URL(nav.linkFor(nav.route.peek())).origin;
+    return {
+      calendar: calendarOn ? new AddressStore(new AddressApi(request, "calendar"), origin) : undefined,
+      inbox: inboxOn ? new AddressStore(new AddressApi(request, "inbox"), origin) : undefined,
+    };
+  }, [client, nav, calendarOn, inboxOn, epoch]);
   return (
     <main class="app-body app-body-settings" id="main">
       <SettingsPage
@@ -40,7 +55,10 @@ export function SettingsPlace({ services }: { services: AppServices }) {
         prefs={services.prefs ?? undefined}
         notifications={services.notifications}
         push={services.push}
+        native={services.native}
         ledger={ledger}
+        calendarAddress={addresses.calendar}
+        inboxAddress={addresses.inbox}
         onShortcuts={() => (shell.shortcutsOpen.value = true)}
         profile={client.api}
         onProfileChanged={(profile) =>

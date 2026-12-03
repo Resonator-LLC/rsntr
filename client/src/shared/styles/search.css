@@ -283,6 +283,17 @@
 /* Very large text on a phone: the search field, the folders and the list
    rows wrap instead of squeezing. */
 @container app (max-width: 18em) {
+  /* The bars around the list can fill the screen: the list keeps a row's
+     height, and the panel scrolls. */
+  .app-search {
+    overflow-y: auto;
+  }
+  .search > * {
+    flex-shrink: 0;
+  }
+  .search-list {
+    min-height: 6rem;
+  }
   .search-head,
   .search-folders {
     flex-wrap: wrap;

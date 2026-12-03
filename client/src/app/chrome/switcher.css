@@ -41,6 +41,33 @@
   display: none;
 }
 
+/* ---- a narrow window: the switcher shows its icons, and the bar's
+   other parts give the search box room ---- */
+
+@container app (min-width: 48em) and (max-width: 71.99em) {
+  .app:has(.switcher-top) .switcher-top .switcher-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .app:has(.switcher-top) .switcher-top .switcher-item {
+    position: relative;
+    min-width: 2.25rem;
+  }
+  .app:has(.switcher-top) :is(.topbar-signout-text, .topbar-saved.is-saved) {
+    display: none;
+  }
+  .app:has(.switcher-top) .topbar-status {
+    flex: none;
+  }
+  .app:has(.switcher-top) .topbar-search {
+    min-width: 12rem;
+  }
+}
+
 /* ---- phones: a tab bar at the bottom, inside the safe areas ---- */
 
 @container app (max-width: 47.99em) {

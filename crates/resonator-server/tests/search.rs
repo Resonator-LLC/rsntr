@@ -15,7 +15,9 @@ mod waves;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use resonator_model::docop::DocOpBuilder;
 use resonator_model::id::{ParticipantId, WaveId, WaveletName};
+use resonator_model::operation::WaveletOperation;
 use resonator_model::proto::json::from_json;
 use resonator_model::proto::search::SearchResponse;
 use resonator_model::version::HashedVersionFactory;
@@ -1511,6 +1513,96 @@ async fn labels_or_groups_negation_dates_and_titles() {
         .await
         .unwrap();
     assert_eq!(notification[0]["labels"], serde_json::json!([7]));
+    server.shutdown().await;
+}
+
+/// Inserts `text` at the start of a document of the root wavelet, or
+/// deletes it from there.
+async fn edit_data_document(
+    waves: &WaveServer,
+    author: &ParticipantId,
+    wave: &WaveId,
+    doc_id: &str,
+    text: &str,
+    delete: bool,
+) {
+    let name = root_name(wave);
+    let version = waves::wavelet(waves, &name).await.hashed_version().clone();
+    let builder = DocOpBuilder::new();
+    let op = if delete {
+        builder.delete_characters(text)
+    } else {
+        builder.characters(text)
+    }
+    .build()
+    .expect("doc op");
+    let op = WaveletOperation::blip_content(common::context(author), doc_id, op);
+    waves
+        .submit_request(&name, delta(author, &version, vec![op]))
+        .await
+        .expect("submit");
+}
+
+#[tokio::test]
+async fn doc_token_finds_waves_holding_a_data_document() {
+    let server = TestServer::start().await;
+    let (alice_cookie, bob_cookie) = (server.user("alice").await, server.user("bob").await);
+    let carol_cookie = server.user("carol").await;
+    let (alice, bob) = (user("alice"), user("bob"));
+    let waves = server.app().server();
+    create_wave(waves, &alice, "w+item", &[&bob], "Dinner").await;
+    create_wave(waves, &alice, "w+own", &[], "Dentist").await;
+    // A wave that only talks about it holds no such document.
+    create_wave(waves, &alice, "w+talk", &[&bob], "About planator").await;
+    for wave in ["w+item", "w+own"] {
+        edit_data_document(waves, &alice, &wave_id(wave), "planator", "x", false).await;
+    }
+    edit_data_document(waves, &alice, &wave_id("w+talk"), "other", "x", false).await;
+    server.app().state().search.flush().await;
+
+    let sorted = |mut ids: Vec<String>| {
+        ids.sort();
+        ids
+    };
+    let cases: &[(&str, &[&str])] = &[
+        ("doc:planator", &["w+item", "w+own"]),
+        ("doc:other", &["w+talk"]),
+        ("doc:planator doc:other", &[]),
+        ("doc:planator OR doc:other", &["w+item", "w+own", "w+talk"]),
+        ("-doc:planator", &["w+talk"]),
+        ("doc:planator dinner", &["w+item"]),
+        ("doc:planator in:inbox", &["w+item", "w+own"]),
+        // The id is matched whole and with its case.
+        ("doc:plan", &[]),
+        ("doc:Planator", &[]),
+        // Every conversation has its manifest.
+        ("doc:conversation", &["w+item", "w+own", "w+talk"]),
+        // A blip is not a data document, and the text is not searched.
+        ("doc:x", &[]),
+        ("doc:", &[]),
+    ];
+    for (query, expected) in cases {
+        let ids = sorted(found_for(&server, &alice_cookie, query).await);
+        assert_eq!(&ids, expected, "alice searching '{query}'");
+    }
+    // Only waves one is on, as with every search.
+    assert_eq!(
+        found_for(&server, &bob_cookie, "doc:planator").await,
+        ["w+item"]
+    );
+    assert!(
+        found_for(&server, &carol_cookie, "doc:planator")
+            .await
+            .is_empty()
+    );
+
+    // An emptied document is not held any more.
+    edit_data_document(waves, &alice, &wave_id("w+own"), "planator", "x", true).await;
+    server.app().state().search.flush().await;
+    assert_eq!(
+        found_for(&server, &alice_cookie, "doc:planator").await,
+        ["w+item"]
+    );
     server.shutdown().await;
 }
 

@@ -46,7 +46,7 @@
 //!   counts. The original drops it when a `creator:` or `with:` filter
 //!   does not match it, and then reports every blip as unread.
 //! * The query language has more (see [`query`]): `label:`, `after:`,
-//!   `before:`, `title:`, `-` before a token or word to exclude, and `OR`
+//!   `before:`, `title:`, `doc:`, `-` before a token or word to exclude, and `OR`
 //!   between groups of tokens. A wave matches a query with several groups
 //!   if it matches any group; the groups are searched one by one and the
 //!   results merged. Exclusions look only at wavelets the user may see.
@@ -1137,8 +1137,16 @@ impl SearchService {
                 tracing::debug!(%user, query, "invalid wave id in search query");
                 return Ok(nothing(None));
             };
-            let text = index::fts_query_in(&parsed.text, &parsed.title);
-            let not_text = index::fts_any(&parsed.negated_text, &parsed.negated_title);
+            let text = index::fts_query_in(
+                &parsed.text,
+                &parsed.title,
+                parsed.values(TokenQueryType::Doc),
+            );
+            let not_text = index::fts_any(
+                &parsed.negated_text,
+                &parsed.negated_title,
+                parsed.negated_values(TokenQueryType::Doc),
+            );
             if text.is_some() || not_text.is_some() {
                 // Just after start-up the full-text table may not be there yet.
                 let mut waited = Duration::ZERO;

@@ -23,8 +23,11 @@
 //! * `after:YYYY-MM-DD` and `before:YYYY-MM-DD`: last modified on or after
 //!   the start of that day (UTC), or before it.
 //! * `title:word`: a free-text term that must be in the title.
+//! * `doc:<id>`: the wave holds a data document with that id (a document
+//!   that is not a blip, and is not empty), in a conversation the user is
+//!   on. Needs the full-text index, like free text.
 //! * A leading `-` negates a token: `-with:bob`, `-in:mute`, `-word`. It
-//!   applies to `in`, `with`, `creator`, `id`, `label`, `title` and free
+//!   applies to `in`, `with`, `creator`, `id`, `label`, `title`, `doc` and free
 //!   text; a negated `orderby`, `after` or `before` is invalid. In the
 //!   original a leading `-` on a free-text term was punctuation.
 //! * The bare token `OR` splits a query into groups; a wave matches if it
@@ -49,10 +52,11 @@ pub enum TokenQueryType {
     After,
     Before,
     Title,
+    Doc,
 }
 
 impl TokenQueryType {
-    pub const ALL: [TokenQueryType; 9] = [
+    pub const ALL: [TokenQueryType; 10] = [
         TokenQueryType::In,
         TokenQueryType::OrderBy,
         TokenQueryType::With,
@@ -62,6 +66,7 @@ impl TokenQueryType {
         TokenQueryType::After,
         TokenQueryType::Before,
         TokenQueryType::Title,
+        TokenQueryType::Doc,
     ];
 
     pub fn token(self) -> &'static str {
@@ -75,6 +80,7 @@ impl TokenQueryType {
             TokenQueryType::After => "after",
             TokenQueryType::Before => "before",
             TokenQueryType::Title => "title",
+            TokenQueryType::Doc => "doc",
         }
     }
 
@@ -648,6 +654,15 @@ mod tests {
         assert_eq!(parse_date_millis("2024-02-29"), Some(1_709_164_800_000));
         assert_eq!(parse_date_millis("2023-02-29"), None);
         assert_eq!(parse_date_millis("2026-1-01"), None);
+    }
+
+    #[test]
+    fn data_documents() {
+        let parsed = parse_query("doc:planator doc:planator -doc:tags lunch").unwrap();
+        assert_eq!(parsed.values(TokenQueryType::Doc), ["planator"]);
+        assert_eq!(parsed.negated_values(TokenQueryType::Doc), ["tags"]);
+        assert_eq!(parsed.text.len(), 1);
+        assert!(parse_query("doc:").is_err());
     }
 
     #[test]

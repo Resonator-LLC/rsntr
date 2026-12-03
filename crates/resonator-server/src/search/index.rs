@@ -19,6 +19,14 @@
 //! Myanmar) becomes a word of its own, so that any run of such characters
 //! is found as a phrase; and every emoji or pictograph, which `unicode61`
 //! would drop as punctuation, becomes a word naming its code point.
+//!
+//! # Data documents
+//!
+//! A third column, `docs`, lists the data documents of the wavelet: every
+//! document that is not a blip and is not empty, one word each
+//! ([`doc_token`]). It serves the `doc:` token of the query language. The
+//! word is the id in hex behind a fixed prefix, so the match is exact and
+//! no text a person writes turns into it by accident.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -45,7 +53,7 @@ const META_TEXT_SCHEME: &str = "search_text_scheme";
 
 /// Changes whenever [`fts_normalize`] or the tokenizer changes what is
 /// stored, which makes the next start refill the full-text table.
-const TEXT_SCHEME: &str = "1";
+const TEXT_SCHEME: &str = "2";
 
 pub(crate) const KIND_OTHER: i64 = 0;
 pub(crate) const KIND_CONVERSATIONAL: i64 = 1;
@@ -100,6 +108,21 @@ pub fn fts_normalize(text: &str) -> String {
     out
 }
 
+/// The word a data document id is indexed and searched as.
+pub fn doc_token(doc_id: &str) -> String {
+    let mut token = String::with_capacity(5 + doc_id.len() * 2);
+    token.push_str("wvdoc");
+    for byte in doc_id.bytes() {
+        let _ = write!(token, "{byte:02x}");
+    }
+    token
+}
+
+/// The FTS5 phrase for a wavelet holding the data document `doc_id`.
+fn doc_phrase(doc_id: &str) -> String {
+    format!("docs : \"{}\"", doc_token(doc_id))
+}
+
 /// One term as an FTS5 phrase, limited to `column` if given. Nothing a
 /// user types can leave the phrase.
 fn fts_phrase(term: &TextTerm, column: Option<&str>) -> String {
@@ -127,26 +150,29 @@ fn fts_phrase(term: &TextTerm, column: Option<&str>) -> String {
 /// The FTS5 query for free-text terms: every term a phrase, all of them
 /// required. `None` if there are no terms.
 pub fn fts_query(terms: &[TextTerm]) -> Option<String> {
-    fts_query_in(terms, &[])
+    fts_query_in(terms, &[], &[])
 }
 
-/// Like [`fts_query`], with title terms that must be in the title.
-pub fn fts_query_in(terms: &[TextTerm], title: &[TextTerm]) -> Option<String> {
-    let phrases: Vec<String> = terms
+fn fts_phrases(terms: &[TextTerm], title: &[TextTerm], docs: &[String]) -> Vec<String> {
+    terms
         .iter()
         .map(|term| fts_phrase(term, None))
         .chain(title.iter().map(|term| fts_phrase(term, Some("title"))))
-        .collect();
+        .chain(docs.iter().map(|doc_id| doc_phrase(doc_id)))
+        .collect()
+}
+
+/// Like [`fts_query`], with title terms that must be in the title and
+/// the ids of data documents the wavelet must hold.
+pub fn fts_query_in(terms: &[TextTerm], title: &[TextTerm], docs: &[String]) -> Option<String> {
+    let phrases = fts_phrases(terms, title, docs);
     (!phrases.is_empty()).then(|| phrases.join(" "))
 }
 
-/// The FTS5 query matching any of the terms (anywhere) or title terms.
-pub fn fts_any(terms: &[TextTerm], title: &[TextTerm]) -> Option<String> {
-    let phrases: Vec<String> = terms
-        .iter()
-        .map(|term| fts_phrase(term, None))
-        .chain(title.iter().map(|term| fts_phrase(term, Some("title"))))
-        .collect();
+/// The FTS5 query matching any of the terms (anywhere), title terms or
+/// data documents.
+pub fn fts_any(terms: &[TextTerm], title: &[TextTerm], docs: &[String]) -> Option<String> {
+    let phrases = fts_phrases(terms, title, docs);
     (!phrases.is_empty()).then(|| phrases.join(" OR "))
 }
 
@@ -175,9 +201,9 @@ pub(crate) struct WaveletEntry {
     pub is_root: bool,
     pub has_conversation: bool,
     pub user_state: Option<UserState>,
-    /// Title and blip text, normalised; `None` leaves the indexed text as
-    /// it is.
-    pub text: Option<(String, String)>,
+    /// Title, blip text (both normalised) and the words of the data
+    /// documents; `None` leaves the indexed text as it is.
+    pub text: Option<(String, String, String)>,
 }
 
 pub(crate) fn kind_of(wavelet_id: &WaveletId) -> i64 {
@@ -222,7 +248,13 @@ impl WaveletEntry {
                     .filter(|blip| is_blip_id(blip.id()))
                     .map(BlipData::content),
             );
-            (title, content)
+            let docs = wavelet
+                .documents()
+                .filter(|doc| !is_blip_id(doc.id()) && !doc.content().as_operation().is_empty())
+                .map(|doc| doc_token(doc.id()))
+                .collect::<Vec<_>>()
+                .join(" ");
+            (title, content, docs)
         });
         WaveletEntry {
             name: wavelet.wavelet_name(),
@@ -246,7 +278,7 @@ impl WaveletEntry {
     /// Normalises the text for the full-text table; kept out of
     /// [`Self::extract`] because that runs under the wavelet's lock.
     pub(crate) fn normalize_text(&mut self) {
-        if let Some((title, content)) = &mut self.text {
+        if let Some((title, content, _)) = &mut self.text {
             *title = fts_normalize(title);
             *content = fts_normalize(content);
         }
@@ -363,11 +395,12 @@ fn write_entry(
         }
     }
 
-    if fts && let Some((title, content)) = &entry.text {
+    if fts && let Some((title, content, docs)) = &entry.text {
         conn.prepare_cached(
-            "INSERT OR REPLACE INTO search_text (rowid, title, content) VALUES (?1, ?2, ?3)",
+            "INSERT OR REPLACE INTO search_text (rowid, title, content, docs) \
+             VALUES (?1, ?2, ?3, ?4)",
         )?
-        .execute(params![id, title, content])?;
+        .execute(params![id, title, content, docs])?;
         conn.prepare_cached("UPDATE search_wavelets SET text_version = version WHERE id = ?1")?
             .execute([id])?;
     }
@@ -522,7 +555,7 @@ impl IndexStore {
                 }
                 conn.execute_batch(
                     "CREATE VIRTUAL TABLE IF NOT EXISTS search_text USING fts5(\
-                     title, content, tokenize = \"unicode61 remove_diacritics 2\")",
+                     title, content, docs, tokenize = \"unicode61 remove_diacritics 2\")",
                 )?;
                 Ok(true)
             })
@@ -893,6 +926,21 @@ mod tests {
         );
         assert_eq!(fts_normalize("ok\u{1F600}"), "ok wvsym1f600 ");
         assert_eq!(fts_normalize("a\0b"), "a b");
+    }
+
+    #[test]
+    fn data_documents_are_exact_words_of_their_own_column() {
+        assert_eq!(doc_token("planator"), "wvdoc706c616e61746f72");
+        assert_ne!(doc_token("Planator"), doc_token("planator"));
+        assert_eq!(
+            fts_query_in(&[], &[], &["planator".to_owned()]).unwrap(),
+            "docs : \"wvdoc706c616e61746f72\""
+        );
+        // Nothing in an id can leave the phrase: it is hex.
+        assert_eq!(
+            fts_any(&[], &[], &["a\" OR \"b".to_owned()]).unwrap(),
+            "docs : \"wvdoc6122204f52202262\""
+        );
     }
 
     #[test]

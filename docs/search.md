@@ -19,6 +19,7 @@ A query is a list of tokens and words. Everything in one group must hold.
 | --- | --- |
 | `word`, `"two words"`, `pre*` | Text in the wave (title or blips) |
 | `title:word` | Text in the title |
+| `doc:planator` | The wave holds a data document with that id (not a blip, not empty) |
 | `in:inbox`, `in:archive`, `in:mute`, `in:trash` | The wave's place for you |
 | `with:alice@example.com` | `alice` is on the wave (`with:alice` for your domain) |
 | `creator:alice@example.com` | `alice` started the wave |

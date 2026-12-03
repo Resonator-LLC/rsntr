@@ -1,0 +1,16 @@
+# The public dev server. One resonator instance behind Caddy, which gets
+# and renews the TLS certificate.
+
+{
+	# No HTTP/3, as on the official servers (see deploy/Caddyfile).
+	servers {
+		protocols h1 h2
+	}
+}
+
+@DOMAIN@ {
+	encode zstd gzip
+	# Metrics stay on the host.
+	respond /metrics 404
+	reverse_proxy 127.0.0.1:@PORT@
+}

@@ -1,0 +1,84 @@
+name: dev-deploy
+
+# Every push to main: build the resonator binary with the current client and
+# deploy it to the public dev server (deploy/dev/README.md). Needs these
+# repository secrets; without them the deploy job is skipped and the run
+# stays green:
+#   DEV_DEPLOY_HOST         host name of the dev server, e.g. 1.rsntr.net
+#   DEV_DEPLOY_SSH_KEY      private ssh key whose public half the host lets
+#                           run resonator-dev-deploy only (setup.sh)
+#   DEV_DEPLOY_KNOWN_HOSTS  the host's known_hosts lines (pinned host key)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time, in order; a newer push waiting replaces an older one
+# that has not started.
+concurrency:
+  group: dev-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # Jobs cannot test secrets in `if`, so this one says whether they are set.
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          HAS_HOST: ${{ secrets.DEV_DEPLOY_HOST != '' }}
+          HAS_KEY: ${{ secrets.DEV_DEPLOY_SSH_KEY != '' }}
+          HAS_KNOWN: ${{ secrets.DEV_DEPLOY_KNOWN_HOSTS != '' }}
+        run: |
+          if [ "$HAS_HOST" = true ] && [ "$HAS_KEY" = true ] && [ "$HAS_KNOWN" = true ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::dev deploy secrets are not set; nothing to deploy"
+          fi
+
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.enabled == 'true'
+    # Built on 22.04 for a glibc 2.35 floor, as the release builds.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Build the client (embedded in the binary)
+        run: cd client && npm ci && npm run build
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: dev-deploy
+      - run: cargo build --release -p resonator
+      - name: ssh key and pinned host key
+        env:
+          DEV_DEPLOY_SSH_KEY: ${{ secrets.DEV_DEPLOY_SSH_KEY }}
+          DEV_DEPLOY_KNOWN_HOSTS: ${{ secrets.DEV_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          printf '%s\n' "$DEV_DEPLOY_SSH_KEY" > "$RUNNER_TEMP/dev_deploy_key"
+          printf '%s\n' "$DEV_DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/dev_known_hosts"
+      - name: Deploy
+        env:
+          DEV_DEPLOY_HOST: ${{ secrets.DEV_DEPLOY_HOST }}
+        run: |
+          SSH_KEY="$RUNNER_TEMP/dev_deploy_key" KNOWN_HOSTS="$RUNNER_TEMP/dev_known_hosts" \
+            deploy/dev/deploy.sh target/release/resonator "root@$DEV_DEPLOY_HOST"
+      - run: rm -f "$RUNNER_TEMP/dev_deploy_key" "$RUNNER_TEMP/dev_known_hosts"
+        if: always()

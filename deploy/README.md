@@ -4,6 +4,9 @@ How Resonator LLC runs `rsntr.net` and `resonator.network`. The scripts
 are generic enough to copy for your own servers: change the names in
 `provision.sh`, `setup.sh`, `Caddyfile` and `config/`.
 
+The public dev server `1.rsntr.net`, deployed on every push to `main`, is
+in [`dev/`](dev/README.md).
+
 ## What runs where
 
 One droplet (DigitalOcean `rsntr`, fra1, 4 vCPU / 8 GB, Ubuntu 26.04):

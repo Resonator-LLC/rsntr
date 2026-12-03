@@ -130,3 +130,25 @@ for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
     });
   }
 }
+
+for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const name = `${size}-${colorScheme}`;
+    test(`calendar ${name}`, async ({ browser }) => {
+      const p = await page(
+        browser,
+        { viewport: { width, height }, isMobile: mobile, hasTouch: mobile, colorScheme },
+        pia,
+      );
+      await switchTo(p, "calendar");
+      await expect(p.locator(".calendar-list .pl-row")).toHaveCount(2);
+      await expect(p.locator(".topbar-net")).toHaveText(/Online/);
+      await expect(p).toHaveScreenshot(`${name}-calendar-month.png`, await shot(p));
+
+      await p.evaluate(() => (location.hash = "#~calendar/week/2026-12-03"));
+      await expect(p.locator(".calendar-tchip")).toHaveCount(3);
+      await expect(p).toHaveScreenshot(`${name}-calendar-week.png`, await shot(p));
+      await p.context().close();
+    });
+  }
+}

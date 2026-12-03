@@ -141,6 +141,39 @@ for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
   }
 }
 
+for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${client} ${colorScheme}: no WCAG violations in the Calendar`, async () => {
+      const user = await createUser(servers, `calendar${client}${colorScheme}`);
+      const context = await browsers[engine]!.newContext({ ...options, colorScheme });
+      const page = await context.newPage();
+      await page.goto(servers.baseUrl);
+      await signIn(page, user);
+      await switchTo(page, "calendar");
+      await expect(page.locator(".calendar-month")).toBeVisible();
+      expect.soft(await violations(page), "calendar, month, empty").toEqual([]);
+
+      await page.locator("[data-action=add-on-day]").click();
+      await itemText(page).click();
+      await page.keyboard.type("Lunch with Anna");
+      await editor(page).getByLabel("Time", { exact: true }).fill("12:30");
+      await editor(page).getByLabel("Time", { exact: true }).press("Enter");
+      await editor(page).getByRole("switch", { name: /To do/ }).click();
+      await editor(page).locator("[data-action=done]").click();
+      await expect(page.locator(".calendar-list .pl-row")).toContainText("Lunch with Anna");
+      expect.soft(await violations(page), "calendar, month, with an item").toEqual([]);
+
+      await page.evaluate(() => (location.hash = "#~calendar/week"));
+      await expect(page.locator(".calendar-tchip")).toContainText("Lunch with Anna");
+      expect.soft(await violations(page), "calendar, week").toEqual([]);
+      await page.evaluate(() => (location.hash = "#~calendar/year"));
+      await expect(page.locator(".calendar-year")).toBeVisible();
+      expect.soft(await violations(page), "calendar, year").toEqual([]);
+      await context.close();
+    });
+  }
+}
+
 test("screen readers hear replies others write, not their own; ? lists the shortcuts", async () => {
   const anna = await createUser(servers, "anna");
   const ben = await createUser(servers, "ben");

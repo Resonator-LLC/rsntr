@@ -133,9 +133,12 @@ export function TimeGrid(props: TimeGridProps) {
 
   const onChipDown = (event: PointerEvent, p: Placed): void => {
     event.stopPropagation();
-    const start = at(event, p.segment.day);
-    if (start === null) return;
-    const grab = start.minute - p.from;
+    const col = cols.current.get(p.segment.day);
+    if (col === undefined) return;
+    // where on the thing it was taken, as minutes from its top: the hours
+    // may scroll under the pointer (a focused thing is scrolled into view)
+    const chip = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const grab = ((event.clientY - chip.top) / col.getBoundingClientRect().height) * DAY;
     const length = p.to - p.from;
     track(
       event,

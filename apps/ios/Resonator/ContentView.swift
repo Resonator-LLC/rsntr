@@ -45,11 +45,16 @@ private struct Waiting: View {
     }
 }
 
-/// Where Resonator runs: on this phone (a node in the app) or on a server.
+/// Where Resonator runs: on this phone with a key of its own, on this
+/// phone as one more device of the person, or on a server.
 private struct Chooser: View {
     let host: NodeHost
     let choice: NodeHost.Choice
     @State private var server = ""
+    @State private var code = ""
+    @State private var phrase = ""
+    @State private var revokeOld = true
+    @State private var scanning = false
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
@@ -59,12 +64,44 @@ private struct Chooser: View {
                     Text("You can change this later in Settings.").foregroundStyle(.secondary)
                 }
                 Section {
-                    Text("Resonator runs inside the app. No account to make; your waves stay here and sync with your other devices.")
+                    Text("Resonator runs inside the app, with no account to make. This phone makes its own key, and that key is your address. Messages arrive when this phone is reachable; a silent push wakes it.")
                         .foregroundStyle(.secondary)
-                    Button("Use this phone") { host.useDevice() }
+                    Button("Start on this phone") { host.useDevice() }
                         .disabled(choice.checking)
                 } header: {
-                    Text("On this phone")
+                    Text("Start on this phone")
+                }
+                Section {
+                    Text("This phone becomes one more of your devices. On a device you already use, open Settings and choose \"Pair a device\". Then scan its QR code, or type the code or paste the link it shows.")
+                        .foregroundStyle(.secondary)
+                    Button("Scan the QR code") { scanning = true }
+                        .disabled(choice.checking)
+                    TextField("Pairing code or link", text: $code)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .onSubmit { join() }
+                        .disabled(choice.checking)
+                    Button("Join") { join() }
+                        .disabled(choice.checking || code.trimmingCharacters(in: .whitespaces).isEmpty)
+                    DisclosureGroup("Use my recovery phrase") {
+                        Text("Lost your devices? Enter your 24-word recovery phrase: this phone becomes yours again and fetches your waves back from the people you share them with.")
+                            .foregroundStyle(.secondary)
+                        TextEditor(text: $phrase)
+                            .frame(minHeight: 88)
+                            .accessibilityLabel("Recovery phrase")
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .disabled(choice.checking)
+                        Toggle("Revoke all my other devices (they were lost or stolen)", isOn: $revokeOld)
+                        Button("Recover") { recover() }
+                            .disabled(choice.checking || phrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if let error = choice.joinError {
+                        Text(error).foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("Join my other device")
                 }
                 Section {
                     Text("Sign in to an account on a server, or make one.").foregroundStyle(.secondary)
@@ -99,7 +136,7 @@ private struct Chooser: View {
                         .disabled(choice.checking)
                     }
                 } header: {
-                    Text("On a server")
+                    Text("Use a server")
                 }
             }
             .navigationTitle("Where should Resonator run?")
@@ -113,6 +150,25 @@ private struct Chooser: View {
             }
         }
         .onAppear { server = choice.server }
+        .sheet(isPresented: $scanning) {
+            QRScannerSheet { link in
+                scanning = false
+                if let link { host.join(link) }
+            }
+        }
+    }
+
+    private func join() {
+        let text = code
+        code = ""
+        host.join(text)
+    }
+
+    private func recover() {
+        // The phrase does not stay on the screen.
+        let words = phrase
+        phrase = ""
+        host.recover(words, revokeOld: revokeOld)
     }
 
     private func submit(register: Bool) {

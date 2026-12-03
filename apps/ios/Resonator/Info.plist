@@ -36,7 +36,7 @@
   <key>NSLocalNetworkUsageDescription</key>
   <string>Resonator talks directly to your other devices on this network.</string>
   <key>NSCameraUsageDescription</key>
-  <string>Resonator uses the camera to take pictures you attach to messages.</string>
+  <string>Resonator uses the camera to scan the pairing code of your other device and to take pictures you attach to messages.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Wave apps you allow can hear your microphone while you turn it on.</string>
   <key>NSPhotoLibraryUsageDescription</key>

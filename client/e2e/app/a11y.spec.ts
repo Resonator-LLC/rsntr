@@ -147,9 +147,11 @@ for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`${client} ${colorScheme}: no WCAG violations in the Map`, async () => {
       const user = await createUser(servers, `map${client}${colorScheme}`);
-      const context = await browsers[engine]!.newContext({ ...options, colorScheme });
+      // no service worker: WebKit would send the tile requests of a page
+      // it controls past the fixtures, to the real host
+      const context = await browsers[engine]!.newContext({ ...options, colorScheme, serviceWorkers: "block" });
       const page = await context.newPage();
-      await routeMap(page, servers.baseUrl);
+      const net = await routeMap(page, servers.baseUrl);
       await page.goto(servers.baseUrl);
       await signIn(page, user);
       await switchTo(page, "map");
@@ -172,6 +174,7 @@ for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
       await expect(page.locator(".map-named")).toHaveCount(1);
       await expect(mapPin(page, "Picnic")).toBeVisible();
       expect.soft(await violations(page), "map, with a pin and a place to find").toEqual([]);
+      expect(net.leaked, "map requests that left the machine").toEqual([]);
       await context.close();
     });
   }

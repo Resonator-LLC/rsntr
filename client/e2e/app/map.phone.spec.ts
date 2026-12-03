@@ -11,6 +11,10 @@ import { editor, hash, itemText, noSidewaysScroll, realProblems, switchTo } from
 import { TestServers } from "./support/servers";
 
 test.describe.configure({ mode: "serial" });
+// WebKit does not hand a request of a page that a service worker controls
+// to `page.route`: the request would leave for the real host. The map
+// needs no worker.
+test.use({ serviceWorkers: "block" });
 
 let servers: TestServers;
 
@@ -82,4 +86,5 @@ test("the map on a phone: a pin made with a tap, opened, found by name", async (
   expect(csp).toEqual([]);
   expect(realProblems(problems)).toEqual([]);
   for (const origin of net.outside) expect([TILE_HOST, SEARCH_HOST]).toContain(origin);
+  expect(net.leaked).toEqual([]);
 });

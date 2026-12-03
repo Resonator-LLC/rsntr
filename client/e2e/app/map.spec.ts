@@ -50,6 +50,7 @@ function clean(w: Watched): void {
   expect(w.csp).toEqual([]);
   expect(realProblems(w.problems)).toEqual([]);
   for (const origin of w.net.outside) expect([TILE_HOST, SEARCH_HOST]).toContain(origin);
+  expect(w.net.leaked).toEqual([]);
 }
 
 const note = (page: Page) => page.locator(".app-note");

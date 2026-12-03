@@ -60,26 +60,43 @@ export interface MapNet {
   readonly tiles: string[];
   /** The `q` of each place search. */
   readonly searches: string[];
+  /**
+   * Requests to the tile or search host that were answered by somebody
+   * else than the fixtures here: they left the machine. Must stay empty.
+   */
+  readonly leaked: string[];
 }
 
 /**
  * Answers tiles and place search from fixtures, and records what left the
- * page. Call before the page loads. With `noTiles`, `/session` names no
+ * page. Call before the page loads. WebKit does not hand the requests of a
+ * page that a service worker controls to `page.route`, so they would go to
+ * the real hosts: give the page a context with `serviceWorkers: "block"`
+ * (`test.use`, or `newContext`). `leaked` tells when that was forgotten. With `noTiles`, `/session` names no
  * image host, as a server with `image_hosts = []` would.
  */
 export async function routeMap(page: Page, baseUrl: string, options: { noTiles?: boolean } = {}): Promise<MapNet> {
-  const net: MapNet = { outside: new Set(), tiles: [], searches: [] };
+  const net: MapNet = { outside: new Set(), tiles: [], searches: [], leaked: [] };
+  const answered = new Set<string>();
+  page.on("response", (response) => {
+    const url = response.url();
+    if ((url.startsWith(`${TILE_HOST}/`) || url.startsWith(`${SEARCH_HOST}/`)) && !answered.has(url)) {
+      net.leaked.push(url);
+    }
+  });
   const own = new URL(baseUrl).origin;
   page.on("request", (request) => {
     const origin = new URL(request.url()).origin;
     if (origin !== own && !request.url().startsWith("data:")) net.outside.add(origin);
   });
   await page.route(`${TILE_HOST}/**`, async (route) => {
+    answered.add(route.request().url());
     net.tiles.push(new URL(route.request().url()).pathname);
     await route.fulfill({ status: 200, contentType: "image/png", body: TILE });
   });
   await page.route(`${SEARCH_HOST}/**`, async (route) => {
     const q = new URL(route.request().url()).searchParams.get("q") ?? "";
+    answered.add(route.request().url());
     net.searches.push(q);
     const hit = Object.entries(PLACES).find(([word]) => q.toLowerCase().includes(word));
     await route.fulfill({

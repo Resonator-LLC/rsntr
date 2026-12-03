@@ -284,6 +284,24 @@ The server's key is made at first start in `web-push.key` in the data
 directory; keep it in backups. Routes, the message format and privacy are
 in [`docs/web-push.md`](docs/web-push.md).
 
+### Reminders and the calendar address
+
+A planner item can have reminders. With the planner job on, the server
+tells a person when one is due, also with no client open: as a notice to
+open clients and, with Web Push on, as a push. It can also give each
+account a secret calendar address (`/calendar/<token>.ics`) to subscribe
+to from a calendar app. Both are off by default:
+
+```toml
+[planner]
+reminders = true          # ring reminders when they are due
+calendar = true           # let accounts have a calendar address
+# zone = "Europe/Berlin"  # for items that name no time zone; default UTC
+```
+
+A reminder rings once per account, at most 15 minutes late. See
+[`docs/reminders.md`](docs/reminders.md).
+
 ## Wave apps
 
 Small programs that live in a wave: a gadget in a blip names a bundle (a

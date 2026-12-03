@@ -69,6 +69,11 @@ Settings page), and only while a tab or the app is open. Phones are not
 covered yet: their webviews have no `Notification`, and the toggle hides
 itself there.
 
+A server with `[planner] reminders` on also gives notices of a third kind,
+`reminder`, when a reminder of a planner item is due. They have three more
+fields (`itemId`, `route`, `tag`) and no author. The web client does not
+show them yet. See [reminders.md](reminders.md).
+
 With no tab open, a server with Web Push turned on sends the same notices
 to subscribed browsers through their push services; see
 [web-push.md](web-push.md).

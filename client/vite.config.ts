@@ -1,11 +1,18 @@
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+
 import preact from "@preact/preset-vite";
+import { type Plugin, build } from "vite";
 import { defineConfig } from "vitest/config";
 
 // The wave server the dev server and the preview proxy to.
 const backend = process.env.RESONATOR_BACKEND ?? "http://127.0.0.1:9898";
 
 // Every path of the server the client talks to; `/` itself is the client.
-const API_PATHS = [
+// The service worker never answers any of them (`src/platform/sw/logic.ts`,
+// tested against this list).
+export const API_PATHS = [
   "/auth",
   "/session",
   "/fetch",
@@ -25,6 +32,9 @@ const API_PATHS = [
   "/waves/host-status",
   "/waves/continue",
   "/waves/delete",
+  "/ledger",
+  "/push",
+  "/version",
 ];
 
 const proxy: Record<string, object> = {
@@ -38,8 +48,79 @@ for (const path of API_PATHS) {
 // comma-separated; Vite blocks unknown Host headers otherwise.
 const allowedHosts = process.env.RESONATOR_DEV_HOSTS?.split(",").filter((h) => h !== "") ?? [];
 
+/** Every file under `dir`, as paths relative to `root` with forward slashes. */
+function filesUnder(dir: string, root: string): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...filesUnder(path, root));
+    } else {
+      found.push(relative(root, path).split("\\").join("/"));
+    }
+  }
+  return found;
+}
+
+/**
+ * Builds the service worker (`src/platform/sw/sw.ts`) into `dist/sw.js`
+ * after the client: one classic script at the root, so its scope is the
+ * whole client and it needs no module support. Its name has no hash; the
+ * server sends it with `no-cache`. It is given the list of the build's
+ * files to keep and a name for the build, so its bytes change whenever
+ * the build does and browsers install the new one.
+ */
+function serviceWorker(): Plugin {
+  let root = "";
+  let outDir = "";
+  let failed = false;
+  return {
+    name: "resonator:service-worker",
+    apply: "build",
+    configResolved(config) {
+      root = config.root;
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    buildEnd(error) {
+      failed = error !== undefined;
+    },
+    async closeBundle() {
+      if (failed) {
+        return;
+      }
+      const assets = filesUnder(join(outDir, "assets"), outDir)
+        .filter((file) => !file.endsWith(".map"))
+        .sort();
+      const hash = createHash("sha256");
+      hash.update(readFileSync(join(outDir, "index.html")));
+      hash.update(assets.join("\n"));
+      await build({
+        configFile: false,
+        root,
+        publicDir: false,
+        logLevel: "warn",
+        define: {
+          __SW_VERSION__: JSON.stringify(hash.digest("hex").slice(0, 16)),
+          __SW_PRECACHE__: JSON.stringify(["/", ...assets.map((file) => `/${file}`)]),
+        },
+        build: {
+          outDir,
+          emptyOutDir: false,
+          target: "es2022",
+          lib: {
+            entry: "src/platform/sw/sw.ts",
+            formats: ["iife"],
+            name: "resonatorServiceWorker",
+            fileName: () => "sw.js",
+          },
+        },
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [preact()],
+  plugins: [preact(), serviceWorker()],
   server: { host: "0.0.0.0", proxy, allowedHosts },
   preview: { host: "0.0.0.0", proxy },
   build: {

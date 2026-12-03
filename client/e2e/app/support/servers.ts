@@ -5,7 +5,7 @@
 // resonator does, so the tests also prove that the build obeys it.
 
 import dgram from "node:dgram";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
@@ -60,6 +60,8 @@ const API_PREFIXES = [
   "/waves/host-status",
   "/waves/continue",
   "/waves/delete",
+  "/ledger",
+  "/push",
 ];
 
 const MIME: Record<string, string> = {
@@ -157,6 +159,9 @@ export class TestServers {
     readonly deviceUrl: string | null = null,
     /** Person mode: the pkarr relay of pairing codes (in memory). */
     private readonly relay: http.Server | null = null,
+    /** What the static server does with the client's own files. */
+    readonly appFiles: AppFiles = new AppFiles(),
+    private readonly configPath: string | null = null,
   ) {}
 
   /**
@@ -166,7 +171,8 @@ export class TestServers {
    * in by {@link deviceUrl}, contacts instead of the directory). `apps`
    * turns wave apps on; `webrtc` their media over WebRTC, or with
    * "unreachable" advertises a port nobody listens on (so browsers fall
-   * back to the socket).
+   * back to the socket). `config` is TOML for the server's configuration
+   * file (`[ledger]`, `[web_push]`); not with `person`.
    */
   static async start(
     options: {
@@ -177,6 +183,7 @@ export class TestServers {
       webrtc?: boolean | "unreachable";
       /** MCP for `rsntr` (`/mcp`): only {@link NODE_BINARY} has it. */
       mcp?: boolean;
+      config?: string;
     } = {},
   ): Promise<TestServers> {
     const person = options.device === true && options.person === true;
@@ -238,10 +245,15 @@ export class TestServers {
         ].join("\n"),
       );
     }
+    const configPath = person || options.config !== undefined ? join(dir, "resonator.toml") : null;
+    if (!person && options.config !== undefined) {
+      writeFileSync(join(dir, "resonator.toml"), options.config);
+    }
     const child = spawn(
       binary,
       [
-        ...(person ? ["--config", join(dir, "resonator.toml")] : ["--domain", DOMAIN]),
+        ...(configPath !== null ? ["--config", configPath] : []),
+        ...(person ? [] : ["--domain", DOMAIN]),
         "--listen",
         `127.0.0.1:${backendPort}`,
         "--database-path",
@@ -289,7 +301,8 @@ export class TestServers {
 
     const sockets = new Set<net.Socket>();
     const uploads: Uploads = { held: false, all: [] };
-    const front = http.createServer((req, res) => serve(req, res, backendPort));
+    const appFiles = new AppFiles();
+    const front = http.createServer((req, res) => serve(req, res, backendPort, appFiles));
     front.on("connection", (socket) => {
       sockets.add(socket);
       socket.on("close", () => sockets.delete(socket));
@@ -333,6 +346,27 @@ export class TestServers {
       uploads,
       token === null ? null : `http://127.0.0.1:${port}/?token=${encodeURIComponent(token)}`,
       relay,
+      appFiles,
+      configPath,
+    );
+  }
+
+  /**
+   * Runs an operator command of the node on this server's database, such
+   * as `["ledger", "credit", "alice", "1250"]`, and returns what it prints.
+   */
+  operator(args: readonly string[]): string {
+    return execFileSync(
+      NODE_BINARY,
+      [
+        ...(this.configPath !== null ? ["--config", this.configPath] : []),
+        "--domain",
+        DOMAIN,
+        "--database-path",
+        join(this.dir, "resonator.db"),
+        ...args,
+      ],
+      { cwd: this.dir, encoding: "utf8", env: { PATH: process.env.PATH ?? "" } },
     );
   }
 
@@ -415,10 +449,36 @@ class Upload {
   }
 }
 
+/**
+ * What the static server does with the client's own files (not the API):
+ * a test can cut them off, as with no network, and can put another build
+ * in place, as a deploy does.
+ */
+export class AppFiles {
+  /** Requests for the client's files get no answer: the connection drops. */
+  down = false;
+  /** Paths answered with this content instead of the file in `dist`. */
+  readonly replaced = new Map<string, { type: string; body: string | Buffer }>();
+  /** Every path of a client file asked for, in order. */
+  readonly asked: string[] = [];
+
+  /** The page as it is served now. */
+  page(): string {
+    const replaced = this.replaced.get("/");
+    return replaced !== undefined ? replaced.body.toString() : readFileSync(join(DIST, "index.html"), "utf8");
+  }
+
+  /** The build the page names: its first `/assets/*.js`, as the node's `/version` says. */
+  build(): string {
+    return /\/assets\/([^"'/ ]+\.js)/.exec(this.page())?.[1] ?? "";
+  }
+}
+
 function serve(
   req: IncomingMessage,
   res: ServerResponse,
   backendPort: number,
+  appFiles: AppFiles,
 ): void {
   const url = req.url ?? "/";
   const path = url.split("?")[0] ?? "/";
@@ -442,6 +502,29 @@ function serve(
     req.pipe(upstream);
     return;
   }
+  // The node's `/version`: the build of the page it serves.
+  if (path === "/version") {
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify({ client: appFiles.build() }));
+    return;
+  }
+  appFiles.asked.push(path);
+  if (appFiles.down) {
+    req.socket.destroy();
+    return;
+  }
+  const headers = {
+    "content-security-policy": CSP,
+    "x-content-type-options": "nosniff",
+    // As the node sends them: only `/assets/` never changes.
+    "cache-control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+  };
+  const replaced = appFiles.replaced.get(path);
+  if (replaced !== undefined) {
+    res.writeHead(200, { "content-type": replaced.type, ...headers });
+    res.end(replaced.body);
+    return;
+  }
   let file = normalize(join(DIST, decodeURIComponent(path)));
   if (!file.startsWith(DIST)) {
     res.writeHead(403).end();
@@ -454,11 +537,6 @@ function serve(
     }
     file = join(DIST, "index.html");
   }
-  res.writeHead(200, {
-    "content-type": MIME[extname(file)] ?? "application/octet-stream",
-    "content-security-policy": CSP,
-    "x-content-type-options": "nosniff",
-    "cache-control": "no-store",
-  });
+  res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream", ...headers });
   res.end(readFileSync(file));
 }

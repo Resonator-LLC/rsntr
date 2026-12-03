@@ -1,0 +1,88 @@
+/* The projection switcher (ProjectionSwitcher.tsx): in the top bar on wide
+   screens, a tab bar at the bottom at phone width. The break is the one of
+   shell.css: the width of .app in em. */
+
+.switcher {
+  display: flex;
+  flex: none;
+}
+.switcher-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  color: inherit;
+  text-decoration: none;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* ---- wide: in the top bar ---- */
+
+.switcher-top {
+  gap: var(--sp-1);
+}
+.switcher-top .switcher-item {
+  min-height: 2rem;
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-1);
+  color: var(--c-topbar-text-2);
+}
+.switcher-top .switcher-item:hover {
+  background: var(--c-topbar-control);
+}
+.switcher-top .switcher-item.is-current {
+  background: var(--c-topbar-control-hover);
+  color: var(--c-topbar-text);
+}
+.switcher-bottom {
+  display: none;
+}
+
+/* ---- phones: a tab bar at the bottom, inside the safe areas ---- */
+
+@container app (max-width: 47.99em) {
+  .switcher-top {
+    display: none;
+  }
+  .switcher-bottom {
+    display: flex;
+    padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom));
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    background: var(--c-surface);
+    border-top: 1px solid var(--c-border);
+  }
+  .switcher-bottom .switcher-item {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0;
+    min-height: calc(var(--tap) + var(--sp-2));
+    padding: var(--sp-1) 0;
+    font-size: var(--fs-xs);
+    color: var(--c-text-2);
+  }
+  .switcher-bottom .switcher-name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .switcher-bottom .switcher-item.is-current {
+    color: var(--c-accent);
+    font-weight: 600;
+  }
+  .switcher-bottom .switcher-item:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--c-accent);
+  }
+  /* A wave on the whole screen, and the keyboard, take its place. */
+  .switcher-bottom.is-detail,
+  .keyboard-open .switcher-bottom {
+    display: none;
+  }
+  /* The tab bar keeps clear of the home bar; the place above it need not. */
+  .app:has(.switcher-bottom:not(.is-detail)) .app-body {
+    padding-bottom: 0;
+  }
+}

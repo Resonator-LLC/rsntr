@@ -1,0 +1,7 @@
+// The projections of the production build, in the order of the switcher.
+// The first is home. To add one, see client/ARCHITECTURE.md.
+
+import type { Projection } from "../app/projection";
+import { conversations } from "./conversations";
+
+export const PROJECTIONS: readonly Projection[] = [conversations];

@@ -13,7 +13,7 @@ state through the wave and talk to each other directly.
 | `crates/resonator-apps` | The runtime: wasmtime, the WIT world, limits, bundles. Knows nothing of the server. |
 | `crates/resonator-server/src/apps/` | The AppManager: which instances run, their snapshots and effects, kv, the app wavelet, peers. |
 | `crates/resonator-federation/src/app_channel.rs` | `resonator/app/1`: peers on other nodes, over iroh. |
-| `client/src/ui/waveapps/` | The app box: header, permission prompt, shadow root, patcher, Log, microphone and speaker. |
+| `client/src/shared/waveapps/` | The app box: header, permission prompt, shadow root, patcher, Log, microphone and speaker. |
 | `crates/resonator-app-sdk` | Helpers for apps in Rust. |
 | `examples/wave-apps/` | `counter`, `chat-js`, `walkie`, `template-js`, and `bundle.sh`. |
 

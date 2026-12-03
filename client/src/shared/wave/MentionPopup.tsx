@@ -13,7 +13,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import type { DirectoryEntry } from "../../net/http";
-import type { BlipView, MentionQuery } from "../editor/api";
+import type { BlipView, EditorState, MentionQuery } from "../editor/api";
 import { Avatar } from "../profiles/Avatar";
 import { type ProbeState, describeProbe, probeStateName, remoteCandidate, remoteDomain } from "./chrome";
 import { type WaveUi, WaveUiContext } from "./context";
@@ -129,13 +129,14 @@ function MentionSuggestions({ ui, view }: { ui: WaveUi; view: BlipView }) {
   const [probed, setProbed] = useState<{ readonly address: string; readonly result: ProbeState } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
-  useEffect(
-    () =>
-      view.onStateChange((state) => {
-        setMention(state.focused ? (state.mention ?? null) : null);
-      }),
-    [view],
-  );
+  useEffect(() => {
+    const take = (state: EditorState): void => setMention(state.focused ? (state.mention ?? null) : null);
+    // What the view says now: it may have told its state before this
+    // listened (a view tells in a microtask, an effect runs later), and
+    // then says nothing more until the next key.
+    take(view.state());
+    return view.onStateChange(take);
+  }, [view]);
 
   const query = mention?.query ?? null;
   // Forget a dismissal once the caret leaves that mention.

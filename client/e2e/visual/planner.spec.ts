@@ -5,6 +5,7 @@
 import { type Browser, type Page, expect, test } from "@playwright/test";
 
 import { type User, createUser, signIn } from "../app/support/app";
+import { pin, routeMap } from "../app/support/map";
 import { editor, itemText, newItem, section, setDate, switchTo } from "../app/support/planner";
 import { TestServers } from "../app/support/servers";
 
@@ -71,6 +72,19 @@ test.beforeAll(async ({ browser }) => {
   await editor(p).getByRole("switch", { name: /To do/ }).click();
   await p.locator("[data-action=done]").click();
   await expect(p.locator(".agenda-row, .agenda-card")).toHaveCount(5);
+
+  // Two places on the map, found by name with the fixture search.
+  await routeMap(p, servers.baseUrl);
+  for (const [title, place] of [
+    ["Picnic by the lake", "Yerevan"],
+    ["Visit the museum", "Gyumri"],
+  ] as const) {
+    await newItem(p, title);
+    await editor(p).getByLabel("Place").fill(place);
+    await editor(p).getByRole("button", { name: "Find", exact: true }).click();
+    await expect(editor(p).getByRole("button", { name: /^On the map at/ })).toBeVisible();
+    await p.locator("[data-action=done]").click();
+  }
   await saved(p);
   await p.context().close();
 
@@ -125,6 +139,38 @@ for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
         // The rest of the editor: when, remind, where, who.
         await editor(p).getByLabel("Place").scrollIntoViewIfNeeded();
         await expect(p).toHaveScreenshot(`${name}-item-fields.png`, await shot(p));
+      }
+      await p.context().close();
+    });
+  }
+}
+
+// The Map with fixture tiles: the two pins, and the place that is a name
+// only listed under it; on a desktop also with a pin opened beside it.
+for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const name = `${size}-${colorScheme}`;
+    test(`map ${name}`, async ({ browser }) => {
+      const p = await page(
+        browser,
+        { viewport: { width, height }, isMobile: mobile, hasTouch: mobile, colorScheme },
+        pia,
+      );
+      await routeMap(p, servers.baseUrl);
+      await switchTo(p, "map");
+      await expect(pin(p, "Picnic by the lake")).toBeVisible();
+      await expect(pin(p, "Visit the museum")).toBeVisible();
+      await expect(p.locator(".leaflet-tile-loaded").first()).toBeVisible();
+      await expect(p.locator(".leaflet-tile:not(.leaflet-tile-loaded)")).toHaveCount(0);
+      await expect(p.locator(".topbar-net")).toHaveText(/Online/);
+      await expect(p).toHaveScreenshot(`${name}-map.png`, await shot(p));
+      if (!mobile) {
+        await pin(p, "Picnic by the lake").click();
+        await expect(itemText(p)).toContainText("Picnic by the lake");
+        await expect(p.locator(".leaflet-tile:not(.leaflet-tile-loaded)")).toHaveCount(0);
+        // opening marks the item read: wait until that is saved
+        await saved(p);
+        await expect(p).toHaveScreenshot(`${name}-map-item.png`, await shot(p));
       }
       await p.context().close();
     });

@@ -190,14 +190,16 @@ export function ItemEditor({ services, item, onClose }: ItemEditorProps) {
   beforeLeave.current = commitPlace;
 
   const hasMap = services.projections.has("map");
+  // the place search the server allows; none: no "Find"
+  const searchHost = services.session.info.value?.placeSearchHosts?.[0] ?? null;
   const [finding, setFinding] = useState(false);
   // looks the name up on OpenStreetMap, on the user's word
   const findOnMap = async (): Promise<void> => {
     const text = placeText.trim();
-    if (!text) return;
+    if (!text || searchHost === null) return;
     setFinding(true);
     try {
-      const found = await findPlace(text);
+      const found = await findPlace(text, fetch, searchHost);
       if (!found) {
         shell.say(`The map knows no place called "${text}"`);
         return;
@@ -478,7 +480,7 @@ export function ItemEditor({ services, item, onClose }: ItemEditorProps) {
                     if (event.key === "Enter") commitPlace();
                   }}
                 />
-                {hasMap ? (
+                {hasMap && searchHost !== null ? (
                   <button
                     type="button"
                     class="pl-small"

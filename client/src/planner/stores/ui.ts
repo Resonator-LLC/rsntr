@@ -18,9 +18,19 @@ function readList(storage: PlannerStorage | null, key: string): Set<string> {
   }
 }
 
+/** Where a map looks: its centre and zoom. */
+export interface MapPosition {
+  readonly lat: number;
+  readonly lon: number;
+  readonly zoom: number;
+}
+
 export class PlannerUi {
   /** The words the planner views filter their items by. */
   readonly query: Signal<string> = signal("");
+
+  /** Where the Map projection last looked; null before it was first moved. */
+  readonly mapPosition: Signal<MapPosition | null> = signal(null);
 
   private readonly closedSignal: Signal<ReadonlySet<string>>;
   private readonly foldedSignal: Signal<ReadonlySet<string>>;

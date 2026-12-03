@@ -25,6 +25,16 @@ describe("finding a place by its name", () => {
     );
   });
 
+  it("asks the service the server names", async () => {
+    let asked = "";
+    const get = (async (url: string) => {
+      asked = url;
+      return new Response("[]");
+    }) as unknown as typeof fetch;
+    expect(await findPlace("Yerevan", get, "https://search.example.com:8443")).toBeNull();
+    expect(asked).toBe("https://search.example.com:8443/search?format=jsonv2&limit=1&q=Yerevan");
+  });
+
   it("finds nothing for nothing, and says so when the map knows no such place", async () => {
     expect(await findPlace("  ", answer([{ lat: "1", lon: "2" }]))).toBeNull();
     expect(await findPlace("nowhere at all", answer([]))).toBeNull();

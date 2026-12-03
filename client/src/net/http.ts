@@ -67,6 +67,16 @@ export interface SessionInfo {
    */
   readonly federation?: boolean;
   /**
+   * Origins (`https://host[:port]`) besides the server's own that images
+   * may come from, such as map tiles. Absent from servers that name none.
+   */
+  readonly imageHosts?: readonly string[];
+  /**
+   * Origins the page may connect to for place search (a Nominatim
+   * service). Absent or empty: place search is off.
+   */
+  readonly placeSearchHosts?: readonly string[];
+  /**
    * The token for the `ProtocolAuthenticate` frame; null unless the request
    * carried a session cookie.
    */
@@ -531,6 +541,8 @@ export class WaveHttpApi {
       registrationEnabled: body["registration_enabled"] === true,
       ...otherServers(body["other_servers"]),
       ...(body["federation"] === true ? { federation: true } : {}),
+      ...origins("imageHosts", body["image_hosts"]),
+      ...origins("placeSearchHosts", body["place_search_hosts"]),
       socketToken: typeof socketToken === "string" ? socketToken : null,
       ...deviceInfo(body),
     };
@@ -854,6 +866,21 @@ export function sessionAuthToken(
     }
     return session.socketToken ?? bearerToken;
   };
+}
+
+/** A list of `https://host[:port]` origins of `/session`, if it has any. */
+function origins<K extends string>(key: K, value: unknown): Partial<Record<K, readonly string[]>> {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+  const list = value.filter(
+    (item): item is string => typeof item === "string" && /^https:\/\/[a-z0-9*.-]+(:\d+)?$/i.test(item),
+  );
+  const found: Partial<Record<K, readonly string[]>> = {};
+  if (list.length > 0) {
+    found[key] = list;
+  }
+  return found;
 }
 
 /** `other_servers` of `/session`: the plain domain names in it, if any. */

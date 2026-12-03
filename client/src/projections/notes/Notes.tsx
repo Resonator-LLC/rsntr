@@ -58,7 +58,8 @@ export function Notes({ services, route, topBarSlot }: ProjectionProps) {
     rows.find((r) => r.item.waveId === chosen)?.item.id ??
     rows[0]?.item.id;
   const treeRef = useRef<HTMLDivElement>(null);
-  const refocus = useRef(false);
+  // a row moved by keys keeps the focus, also when it moves in the page
+  const refocus = useRef<string | null>(null);
   const [said, setSaid] = useState("");
 
   const focusRow = (id: string | undefined): void => {
@@ -67,29 +68,33 @@ export function Notes({ services, route, topBarSlot }: ProjectionProps) {
     treeRef.current?.querySelector<HTMLElement>(`[data-note="${id}"]`)?.focus();
   };
 
-  // a moved row keeps the focus
   useEffect(() => {
-    if (!refocus.current) return;
-    refocus.current = false;
-    const row = treeRef.current?.querySelector<HTMLElement>(`[data-note="${focused}"]`);
-    if (row && document.activeElement !== row) row.focus();
+    const id = refocus.current;
+    if (id === null) return;
+    const row = treeRef.current?.querySelector<HTMLElement>(`[data-note="${id}"]`);
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (row && lost) row.focus();
   });
 
-  const titleOf = (id: string | undefined): string => {
-    const item = id === undefined ? undefined : store.item(id);
-    return item ? itemTitle(item) : "the top level";
+  const titleOf = (id: string): string => {
+    const item = store.item(id);
+    return item ? itemTitle(item) : "";
   };
 
   const move = (id: string, to: Move): void => {
     if (to.parent !== undefined) ui.fold(to.parent, false);
     void store.moveTo(id, to.parent, to.index);
-    setSaid(`${titleOf(id)} is now under ${titleOf(to.parent)}, place ${to.index + 1}.`);
+    const where = to.parent === undefined ? "at the top level" : `under ${titleOf(to.parent)}`;
+    setSaid(`${titleOf(id)} is now ${where}, place ${to.index + 1}.`);
   };
 
   const step = (row: NoteRow, how: Step): void => {
     const to = stepMove(items, row.item.id, how);
     if (to === null) return;
-    refocus.current = true;
+    refocus.current = row.item.id;
+    window.setTimeout(() => {
+      if (refocus.current === row.item.id) refocus.current = null;
+    }, 1000);
     setFocused(row.item.id);
     move(row.item.id, to);
   };
@@ -301,6 +306,11 @@ export function Notes({ services, route, topBarSlot }: ProjectionProps) {
         aria-labelledby={`notes-t-${item.id}`}
         tabIndex={item.id === current ? 0 : -1}
         onKeyDown={(event) => onKey(event, row, at)}
+        onFocus={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (refocus.current !== item.id) refocus.current = null;
+          setFocused(item.id);
+        }}
         onPointerDown={(event) => onPointerDown(event, item.id)}
       >
         {row.lines.map((on, i) => (

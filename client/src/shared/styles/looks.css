@@ -635,6 +635,176 @@
   font-weight: 700;
 }
 
+/* ======================================================================
+   Ember: the planner's own colours on every screen. Cool greys, a warm
+   red accent, hairlines, the bar in the colour of the page, and the
+   lines of a tree for reply threads.
+
+   The accent of the palette (#d24a28, dark #e85d3a) is too light for
+   text, so --c-accent is its darker (dark theme: lighter) sister, which
+   reads at 4.5:1 on every surface. The planner views keep the original
+   for lines and marks (--pl-accent in planner/ui/planner.css).
+   ====================================================================== */
+
+:root[data-look="ember"][data-contrast="normal"] {
+  --c-bg: #f7f7f8;
+  --c-surface: #ffffff;
+  --c-surface-2: #f7f7f8;
+  --c-surface-3: #ececf0;
+  --c-border: #dcdce2;
+  --c-border-strong: #7e7e8b;
+  --c-text: #1b1b1f;
+  --c-text-2: #55555f;
+  --c-text-3: #63636f;
+  --c-text-on-accent: #ffffff;
+  --c-accent: #b93c19;
+  --c-accent-hover: #a3310f;
+  --c-accent-soft: #fbeae4;
+  --c-accent-border: #e3a08c;
+  --c-unread: #b93c19;
+  --c-unread-soft: #fbeae4;
+  --c-unread-text: #ffffff;
+  --c-danger: #b93225;
+  --c-text-on-danger: #ffffff;
+  --c-danger-soft: #fbe6e3;
+  --c-warning: #855000;
+  --c-warning-soft: #fbf0db;
+  --c-ok: #207547;
+  --c-link: #b93c19;
+  --c-selection: #f6d3c8;
+  --c-inline-thread: #fafafb;
+  --c-code-bg: #f1f1f4;
+  --c-ens-1: #b93c19;
+  --c-topbar: #f7f7f8;
+  --c-topbar-text: #1b1b1f;
+  --c-topbar-text-2: #5c5c68;
+  --c-topbar-warn: #855000;
+  --c-topbar-warn-hover: #6f4300;
+  --c-topbar-warn-text: #ffffff;
+  --c-topbar-ok: #2e8b57;
+  --c-topbar-bad: #c0392b;
+  --c-topbar-control: rgb(27 27 31 / 5%);
+  --c-topbar-control-hover: rgb(27 27 31 / 10%);
+}
+
+:root[data-look="ember"][data-contrast="normal"][data-theme="dark"] {
+  --c-bg: #1b1b1f;
+  --c-surface: #232329;
+  --c-surface-2: #292930;
+  --c-surface-3: #2e2e36;
+  --c-border: #34343d;
+  --c-border-strong: #787885;
+  --c-text: #ececf1;
+  --c-text-2: #b6b6c1;
+  --c-text-3: #9a9aa6;
+  --c-text-on-accent: #1b1b1f;
+  --c-accent: #ee7352;
+  --c-accent-hover: #f28b6f;
+  --c-accent-soft: #3a2620;
+  --c-accent-border: #8f4a36;
+  --c-unread: #ee7352;
+  --c-unread-soft: #3a2620;
+  --c-unread-text: #1b1b1f;
+  --c-danger: #f27878;
+  --c-text-on-danger: #1b0606;
+  --c-danger-soft: #3b1f1f;
+  --c-warning: #e3ad52;
+  --c-warning-soft: #33280f;
+  --c-ok: #4fb477;
+  --c-link: #f08566;
+  --c-selection: #6a3626;
+  --c-inline-thread: #26262c;
+  --c-code-bg: #2a2a31;
+  --c-ens-1: #ee7352;
+  --c-topbar: #1b1b1f;
+  --c-topbar-text: #ececf1;
+  --c-topbar-text-2: #a4a4b0;
+  --c-topbar-warn: #e3ad52;
+  --c-topbar-warn-hover: #ecc27c;
+  --c-topbar-warn-text: #1b1b1f;
+  --c-topbar-ok: #4fb477;
+  --c-topbar-bad: #ef6b6b;
+  --c-topbar-control: rgb(236 236 241 / 6%);
+  --c-topbar-control-hover: rgb(236 236 241 / 12%);
+}
+
+:root[data-look="ember"] {
+  --radius-1: 6px;
+  --radius-2: 10px;
+  --shadow-1: none;
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 18%);
+  /* How far a reply stands in from the line of its thread. */
+  --thread-indent: 0.875rem;
+}
+:root[data-look="ember"][data-theme="dark"] {
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 35%);
+}
+/* The bar in the colour of the page, over a hairline. */
+:root[data-look="ember"] .topbar {
+  border-bottom: 1px solid var(--c-border);
+}
+:root[data-look="ember"] .topbar .search-box {
+  border: 1px solid var(--c-border);
+}
+:root[data-look="ember"] .topbar .search-new {
+  background: var(--c-accent);
+  color: var(--c-text-on-accent);
+}
+:root[data-look="ember"] .topbar .search-new:hover {
+  background: var(--c-accent-hover);
+}
+
+/*
+ * Reply threads as the lines of a tree, as the notes tree draws them
+ * (`pl-rail` in planner/ui/planner.css): a thin line down the thread and
+ * an elbow into each reply. The line ends in the elbow of the last thing
+ * of the thread, which is the "continue this thread" line when it shows.
+ * A flat thread (narrow screens) has no line, here as in the other looks.
+ */
+:root[data-look="ember"] .thread-below:not(.thread-flat) > .thread-body {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+:root[data-look="ember"] .thread-below:not(.thread-flat) > .thread-body > .blip,
+:root[data-look="ember"] .thread-below:not(.thread-flat) > .thread-body > .thread-end > .continuation {
+  position: relative;
+  padding-inline-start: var(--thread-indent);
+  /* Where the elbow meets the reply: the middle of its first line. */
+  --thread-elbow: calc(var(--sp-2) + 2px + var(--avatar-sm) / 2);
+}
+:root[data-look="ember"] .thread-below:not(.thread-flat) > .thread-body > .thread-end > .continuation {
+  --thread-elbow: 50%;
+  padding-inline-start: calc(var(--thread-indent) + var(--sp-1));
+}
+:root[data-look="ember"] .thread-below:not(.thread-flat) > .thread-body > .blip::before,
+:root[data-look="ember"] .thread-below:not(.thread-flat) > .thread-body > .thread-end > .continuation::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  bottom: 0;
+  border-inline-start: 1px solid var(--c-text-3);
+  opacity: 0.55;
+  pointer-events: none;
+}
+:root[data-look="ember"] .thread-below:not(.thread-flat) > .thread-body > .blip::after,
+:root[data-look="ember"] .thread-below:not(.thread-flat) > .thread-body > .thread-end > .continuation::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: var(--thread-elbow);
+  width: calc(var(--thread-indent) - 2px);
+  border-top: 1px solid var(--c-text-3);
+  opacity: 0.55;
+  pointer-events: none;
+}
+/* The last thing of the thread: the line stops at its elbow. */
+:root[data-look="ember"] .thread-below:not(.thread-flat) > .thread-body > .blip:last-child::before,
+:root[data-look="ember"] .thread-below:not(.thread-flat) > .thread-body > .thread-end > .continuation::before {
+  bottom: auto;
+  height: var(--thread-elbow);
+}
+
 /* Phones: one panel fills the screen; the looks that float their panels
    lie flat there too. */
 @container app (max-width: 47.99em) {

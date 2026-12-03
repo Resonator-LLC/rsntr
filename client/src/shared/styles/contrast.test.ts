@@ -72,8 +72,8 @@ const PAIRS: [string, string, number][] = [
 ];
 
 describe("colour contrast of the tokens", () => {
-  it("finds the five looks", () => {
-    expect(LOOK_NAMES).toEqual(["paper", "graphite", "mono", "soft", "bold"]);
+  it("finds the six looks", () => {
+    expect(LOOK_NAMES).toEqual(["paper", "graphite", "mono", "soft", "bold", "ember"]);
   });
 
   for (const [name, theme] of Object.entries(themes)) {

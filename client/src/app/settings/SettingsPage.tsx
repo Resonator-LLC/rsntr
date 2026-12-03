@@ -789,6 +789,7 @@ const PREF_LABELS = {
     mono: "Mono",
     soft: "Soft",
     bold: "Bold",
+    ember: "Ember",
   },
   textSize: { system: "As the system", "100": "100%", "125": "125%", "150": "150%", "200": "200%" },
   theme: { system: "As the system", light: "Light", dark: "Dark" },

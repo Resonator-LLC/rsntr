@@ -1,15 +1,20 @@
 /*
- * The planner's look: the colours of planator as tokens, and the parts
- * every planner view shares (rows, the item editor, the tree lines).
+ * The planner's look: its tokens, and the parts every planner view shares
+ * (rows, the item editor, the tree lines).
  *
  * Conventions:
- * - Tokens are `--pl-*`, set on :root for the light and the dark theme.
+ * - Tokens are `--pl-*`. They take the colours of the look chosen in
+ *   Settings (`--c-*`, shared/styles/tokens.css and looks.css), so the
+ *   planner views look like the rest of the client in every look, in light
+ *   and dark and in high contrast.
  * - The accent is three tokens, so text keeps a 4.5:1 contrast:
  *   `--pl-accent` for lines, borders and marks; `--pl-accent-text` for
  *   text in the accent colour; `--pl-fill` under `--pl-on-accent` text.
- * - A planner view puts the class `pl` on its root. Inside it the client's
- *   own tokens (`--c-*`) take the planner's colours, so shared parts (the
- *   blip editor, its toolbar, buttons) follow. Outside `pl` nothing changes.
+ * - The look "Ember" is the planner's own palette (the colours of the
+ *   planner this one came from) for the whole client. There the three
+ *   accents differ: the palette's accent is too light for text. Its
+ *   `--c-*` side is in looks.css; keep the two in step.
+ * - A planner view puts the class `pl` on its root.
  * - Shared classes start with `pl-`. A projection's own classes start with
  *   its id (`agenda-`).
  * - Sizes are rem and em, so the text size setting scales them.
@@ -17,6 +22,22 @@
  */
 
 :root {
+  --pl-bg: var(--c-bg);
+  --pl-card: var(--c-surface);
+  --pl-tint: var(--c-surface-3);
+  --pl-line: var(--c-border);
+  --pl-text: var(--c-text);
+  --pl-dim: var(--c-text-2);
+  --pl-accent: var(--c-accent);
+  --pl-accent-text: var(--c-accent);
+  --pl-fill: var(--c-accent);
+  --pl-on-accent: var(--c-text-on-accent);
+  --pl-danger: var(--c-danger);
+  --pl-ok: var(--c-ok);
+  --pl-shadow: var(--shadow-2);
+}
+
+:root[data-look="ember"][data-contrast="normal"] {
   --pl-bg: #f7f7f8;
   --pl-card: #ffffff;
   --pl-tint: #ececf0;
@@ -32,7 +53,7 @@
   --pl-shadow: 0 8px 24px rgb(0 0 0 / 18%);
 }
 
-:root[data-theme="dark"] {
+:root[data-look="ember"][data-contrast="normal"][data-theme="dark"] {
   --pl-bg: #1b1b1f;
   --pl-card: #232329;
   --pl-tint: #2e2e36;
@@ -48,26 +69,14 @@
   --pl-shadow: 0 8px 24px rgb(0 0 0 / 35%);
 }
 
-:root[data-theme="light"][data-contrast="more"] {
-  --pl-line: #6b6b78;
-  --pl-dim: #3a3a44;
-  --pl-accent: #a3310f;
-  --pl-accent-text: #a3310f;
-  --pl-fill: #a3310f;
-  --pl-danger: #96231a;
-}
-
-:root[data-theme="dark"][data-contrast="more"] {
-  --pl-line: #9a9aa6;
-  --pl-dim: #cfcfd8;
-  --pl-accent: #ff9a7d;
-  --pl-accent-text: #ff9a7d;
-  --pl-fill: #ff9a7d;
-  --pl-on-accent: #1b1b1f;
-  --pl-danger: #ffa3a3;
-}
-
 .pl {
+  background: var(--pl-bg);
+  color: var(--pl-text);
+}
+
+/* In Ember the shared parts inside a planner view (the blip editor, its
+   toolbar, buttons) take the planner's tokens, as the planner drew them. */
+:root[data-look="ember"][data-contrast="normal"] .pl {
   --c-bg: var(--pl-bg);
   --c-surface: var(--pl-card);
   --c-surface-2: var(--pl-card);
@@ -85,8 +94,6 @@
   --c-link: var(--pl-accent-text);
   --c-danger: var(--pl-danger);
   --focus-ring: 0 0 0 2px var(--pl-accent);
-  background: var(--pl-bg);
-  color: var(--pl-text);
 }
 
 /* ---- the two panels of a planner view (PlannerLayout) ---- */

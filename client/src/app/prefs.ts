@@ -2,7 +2,7 @@
 // localStorage and applied as attributes on <html>, where tokens.css and
 // mobile.css read them:
 //
-// - data-look: classic | paper | graphite | mono | soft | bold
+// - data-look: classic | paper | graphite | mono | soft | bold | ember
 // - data-theme: light | dark            (system resolved here)
 // - data-contrast: normal | more        (system resolved here)
 // - data-motion: normal | reduce        (system resolved here)
@@ -18,7 +18,7 @@ import { type Signal, effect, signal } from "@preact/signals";
 
 export interface Prefs {
   /** The visual style (looks.css); the theme picks its light or dark side. */
-  readonly look: "classic" | "paper" | "graphite" | "mono" | "soft" | "bold";
+  readonly look: "classic" | "paper" | "graphite" | "mono" | "soft" | "bold" | "ember";
   readonly theme: "system" | "light" | "dark";
   readonly contrast: "system" | "normal" | "more";
   readonly motion: "system" | "reduce";
@@ -50,7 +50,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 /** The choices of every preference but the switch, in display order. */
 export const CHOICES = {
-  look: ["classic", "paper", "graphite", "mono", "soft", "bold"],
+  look: ["classic", "paper", "graphite", "mono", "soft", "bold", "ember"],
   theme: ["system", "light", "dark"],
   contrast: ["system", "normal", "more"],
   motion: ["system", "reduce"],

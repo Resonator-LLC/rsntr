@@ -21,6 +21,7 @@ All paths are under `client/src`.
 | `planner/` | Planner model and sync (plain), `stores/` (signals), `ui/` (the UI kit). See "Planner". | the library, `shared/`, `app/` types |
 | `platform/` | What depends on where the client runs: the native bridge of the apps and the reminder scheduler (see "Platform"), `sw/` (service worker), `push/` (Web Push), `request.ts` (see "PWA and push"). | the library, `app/` types, `app/appShell.ts`, `app/route.ts` |
 | `integration/` | Tests of the library against a real server. | the library |
+| `legacy/` | The page at the planner's old address, `/planator/`. See "The old planner address". | `app/route.ts`, `planner/sync/card.ts` |
 
 Rules:
 
@@ -222,7 +223,8 @@ Facts:
 - `parseFragment` never throws. Garbage is the default route. A place
   this build does not have leads to the home projection (`Navigation`).
 - "This wave or item in projection X" is `projectionRoute(X, path, wave)`.
-  The old `/planator/#wave=<id>` links map to such a route.
+  The old `/planator/#wave=<id>` links map to such a route; see "The old
+  planner address".
 - `shared/wave/waveLinks.ts` recognises pasted wave links by the bare
   form only. Links of the `#~place:waveref` form are not yet previewed as
   wave links.
@@ -853,6 +855,35 @@ address, with the entries behind a button. The server's side is
 - The unit has no name in the client. The text is the server's `display`,
   or `balance` in `unit.decimals` with `unit.name`.
 - A session only reads. Nothing in the client changes a balance.
+
+## The old planner address
+
+The planner was a web app of its own at `/planator/`. The info lines it
+wrote into item waves link to `/planator/#wave=<wave id>`, and those
+lines stay in people's waves. The fragment never reaches a server, so
+the redirect is a page:
+
+- `planator/index.html` (next to `index.html`) and `src/legacy/`. The
+  script `legacy/planator.ts` calls `legacyTarget(location.hash)`
+  (`legacy/redirect.ts`) and replaces the address.
+- `#wave=<id>` becomes `/#~agenda:<waveref>`: `legacyLinkWave`
+  (`planner/sync/card.ts`) reads the id, and the route is
+  `projectionRoute("agenda", [], wave)`, as `planner.routeOf` gives it.
+  No fragment, or one that names no wave, becomes `/#~agenda`. The result
+  always starts with `/#`, so it cannot lead off the server.
+- Build: the plugin in `vite.config.ts` builds the page after the client
+  (`buildLegacyPage`) into `dist/planator/index.html` and
+  `dist/assets/planator-<hash>.js`. It is a build of its own, so the
+  client's bundle is not split for it. The script is external: the CSP
+  `default-src 'self'` allows no inline script. The service worker does
+  not keep it.
+- `public/planator/service-worker.js` takes the place of the old app's
+  worker. It removes the old caches and itself and loads the page again.
+  Its name must stay.
+- The node serves the page at `/planator/` and `/planator/index.html`,
+  the worker at `/planator/service-worker.js`, and nothing else under
+  `/planator/` (`crates/resonator-node/src/web.rs`). The Vite dev server
+  serves `planator/index.html` by itself.
 
 ## Calendar address and inbox address
 

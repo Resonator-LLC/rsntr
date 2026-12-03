@@ -1,0 +1,192 @@
+/* The Notes tree. Colours are the planner's tokens (planner/ui/planner.css);
+   the lines of the tree are its `pl-rail` and `pl-elbow`, and the sizes
+   around them are planator's, so the lines meet the fold marks as there.
+   On a phone a note is a card; beside an open item (wide) it is one line. */
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.notes-node {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.625rem;
+  /* a hold on a note starts a drag, not a menu or a selection */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.notes-node:focus {
+  outline: none;
+}
+.notes-node:focus-visible {
+  outline: 2px solid var(--pl-accent);
+  outline-offset: 1px;
+}
+.notes-row {
+  flex: 1;
+  min-width: 0;
+}
+.notes-date {
+  display: none;
+}
+.notes-fold {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pl-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.notes-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--pl-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.notes-add:hover {
+  background: var(--pl-tint);
+  color: var(--pl-text);
+}
+.notes-count {
+  flex: none;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 999px;
+  background: var(--pl-tint);
+  color: var(--pl-dim);
+  font-size: 0.75em;
+}
+.notes-none {
+  margin: 0;
+}
+.notes-found {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+/* ---- dragging ---- */
+
+.notes.is-dragging .notes-row {
+  cursor: grabbing;
+}
+.notes-node.is-dragged {
+  opacity: 0.4;
+}
+.notes-node.is-inside .notes-row {
+  border-color: var(--pl-accent);
+  box-shadow: 0 0 0 1px var(--pl-accent);
+}
+.notes-node.is-before::before,
+.notes-node.is-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--pl-accent);
+}
+.notes-node.is-before::before {
+  top: -0.3125rem;
+}
+.notes-node.is-after::after {
+  bottom: -0.3125rem;
+}
+/* at the foot of the window, so the notes do not jump when a drag starts */
+.notes-top {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + var(--safe-bottom, 0px));
+  z-index: 6;
+  transform: translateX(-50%);
+  padding: 0.75rem 1.25rem;
+  border: 1px dashed var(--pl-dim);
+  border-radius: 0.625rem;
+  background: var(--pl-bg);
+  color: var(--pl-dim);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+.notes-top.is-over {
+  border-color: var(--pl-accent);
+  color: var(--pl-accent-text);
+}
+
+/* ---- wide: the tree is a column beside the open note, one line a note ---- */
+
+@container app (min-width: 48em) {
+  .notes {
+    gap: 1px;
+  }
+  .notes-row {
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.5rem;
+    border: 0;
+    border-radius: 0.375rem;
+    background: none;
+    font-size: 0.93em;
+  }
+  .notes-row:hover {
+    background: var(--pl-tint);
+  }
+  .notes-row.is-chosen {
+    background: var(--pl-fill);
+    color: var(--pl-on-accent);
+    box-shadow: none;
+  }
+  .notes-row.is-chosen .pl-row-todo,
+  .notes-row.is-chosen .notes-date {
+    color: var(--pl-on-accent);
+  }
+  .notes-row .notes-when,
+  .notes-row .notes-more,
+  .notes-row .pl-row-marks {
+    display: none;
+  }
+  .notes-row .notes-title {
+    overflow: hidden;
+    font-weight: 400;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .notes-date {
+    display: inline;
+    flex: none;
+    color: var(--pl-dim);
+    font-size: 0.78em;
+    font-variant-numeric: tabular-nums;
+  }
+  .notes-fold,
+  .notes-add {
+    height: 1.5rem;
+  }
+  .notes-add {
+    opacity: 0;
+  }
+  .notes-node:hover .notes-add,
+  .notes-node:focus-within .notes-add,
+  .notes-node:focus .notes-add {
+    opacity: 1;
+  }
+}

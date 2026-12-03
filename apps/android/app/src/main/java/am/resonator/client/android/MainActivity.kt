@@ -1,6 +1,7 @@
 // The client in a WebView: the node's pages (or the server's, in client
 // mode) stay here, other links open in the browser, file inputs open the
-// system picker. Before the first start it asks where Resonator runs.
+// system picker. Before the first start it asks where Resonator runs:
+// on this phone, as one more device of the person, or on a server.
 
 package am.resonator.client.android
 
@@ -26,6 +27,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -46,7 +48,11 @@ class MainActivity : Activity() {
     private lateinit var chooser: View
     private lateinit var serverField: EditText
     private lateinit var serverError: TextView
-    private lateinit var chooserButtons: List<Button>
+    private lateinit var joinField: EditText
+    private lateinit var phraseField: EditText
+    private lateinit var revokeBox: CheckBox
+    private lateinit var joinError: TextView
+    private lateinit var chooserInputs: List<View>
     private lateinit var bridge: NativeBridge
     /** Whether the activity is shown (between onStart and onStop). */
     var inFront = false
@@ -138,7 +144,10 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-    /** Where Resonator runs: on this phone or on a server. */
+    /**
+     * Where Resonator runs: on this phone with a key of its own, on this
+     * phone as one more device of the person, or on a server.
+     */
     private fun buildChooser(): View {
         val density = resources.displayMetrics.density
         fun px(dp: Int) = (dp * density).toInt()
@@ -151,6 +160,20 @@ class MainActivity : Activity() {
             setTextAppearance(style)
             setPadding(0, px(top), 0, px(8))
         }
+        fun label(id: Int, field: View) = TextView(this).apply {
+            text = getString(id)
+            labelFor = field.id
+            setTextAppearance(android.R.style.TextAppearance_Material_Caption)
+        }
+        fun error() = TextView(this).apply {
+            setTextAppearance(android.R.style.TextAppearance_Material_Body1)
+            setTextColor(getColor(android.R.color.holo_red_light))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        fun button(id: Int, action: () -> Unit) = Button(this).apply {
+            text = getString(id)
+            setOnClickListener { action() }
+        }
         val title = android.R.style.TextAppearance_Material_Title
         val body = android.R.style.TextAppearance_Material_Body1
         column.addView(text(R.string.choose_title, android.R.style.TextAppearance_Material_Headline).apply {
@@ -159,14 +182,59 @@ class MainActivity : Activity() {
         })
         column.addView(text(R.string.choose_hint, body))
 
+        // 1. Start on this phone.
         column.addView(text(R.string.on_this_phone, title, top = 24).apply { heading() })
         column.addView(text(R.string.on_this_phone_hint, body))
-        val device = Button(this).apply {
-            text = getString(R.string.use_this_phone)
-            setOnClickListener { host.useDevice() }
-        }
+        val device = button(R.string.use_this_phone) { host.useDevice() }
         column.addView(device, LinearLayout.LayoutParams(WRAP, WRAP))
 
+        // 2. Join my other device: a QR code, a code or link, or the recovery phrase.
+        column.addView(text(R.string.join_title, title, top = 32).apply { heading() })
+        column.addView(text(R.string.join_hint, body))
+        val scan = button(R.string.join_scan) { scan() }
+        column.addView(scan, LinearLayout.LayoutParams(WRAP, WRAP))
+        joinField = EditText(this).apply {
+            id = View.generateViewId()
+            isSingleLine = true
+            // Nothing typed here is for the keyboard to learn.
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_GO
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            setOnEditorActionListener { _, action, _ ->
+                if (action == EditorInfo.IME_ACTION_GO) {
+                    join()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        column.addView(label(R.string.join_code, joinField))
+        column.addView(joinField, LinearLayout.LayoutParams(MATCH, WRAP))
+        val join = button(R.string.join_button) { join() }
+        column.addView(join, LinearLayout.LayoutParams(WRAP, WRAP))
+        column.addView(text(R.string.recover_hint, body, top = 16))
+        phraseField = EditText(this).apply {
+            id = View.generateViewId()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            minLines = 3
+            gravity = Gravity.TOP
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        column.addView(label(R.string.recover_phrase, phraseField))
+        column.addView(phraseField, LinearLayout.LayoutParams(MATCH, WRAP))
+        revokeBox = CheckBox(this).apply {
+            text = getString(R.string.recover_revoke)
+            isChecked = true
+        }
+        column.addView(revokeBox)
+        val recover = button(R.string.recover_button) { recover() }
+        column.addView(recover, LinearLayout.LayoutParams(WRAP, WRAP))
+        joinError = error()
+        column.addView(joinError)
+
+        // 3. Use a server.
         column.addView(text(R.string.on_a_server, title, top = 32).apply { heading() })
         column.addView(text(R.string.on_a_server_hint, body))
         serverField = EditText(this).apply {
@@ -187,32 +255,20 @@ class MainActivity : Activity() {
                 }
             }
         }
-        column.addView(TextView(this).apply {
-            text = getString(R.string.server_address)
-            labelFor = serverField.id
-            setTextAppearance(android.R.style.TextAppearance_Material_Caption)
-        })
+        column.addView(label(R.string.server_address, serverField))
         column.addView(serverField, LinearLayout.LayoutParams(MATCH, WRAP))
-        serverError = TextView(this).apply {
-            setTextAppearance(body)
-            setTextColor(getColor(android.R.color.holo_red_light))
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
+        serverError = error()
         column.addView(serverError)
-        val signIn = Button(this).apply {
-            text = getString(R.string.sign_in)
-            setOnClickListener { submit(register = false) }
-        }
-        val register = Button(this).apply {
-            text = getString(R.string.register)
-            setOnClickListener { submit(register = true) }
-        }
+        val signIn = button(R.string.sign_in) { submit(register = false) }
+        val register = button(R.string.register) { submit(register = true) }
         column.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(signIn)
             addView(register)
         })
-        chooserButtons = listOf(device, signIn, register)
+        chooserInputs = listOf(
+            device, scan, joinField, join, phraseField, revokeBox, recover, serverField, signIn, register,
+        )
         return ScrollView(this).apply {
             isFillViewport = true
             visibility = View.GONE
@@ -225,9 +281,34 @@ class MainActivity : Activity() {
         if (android.os.Build.VERSION.SDK_INT >= 28) setAccessibilityHeading(true)
     }
 
+    private fun hideKeyboard(field: View) {
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
+    }
+
     private fun submit(register: Boolean) {
-        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(serverField.windowToken, 0)
+        hideKeyboard(serverField)
         host.useServer(serverField.text.toString(), register)
+    }
+
+    /** Opens the camera for the pairing QR code of the other device. */
+    private fun scan() {
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(this, ScanActivity::class.java), SCAN)
+    }
+
+    private fun join() {
+        hideKeyboard(joinField)
+        val code = joinField.text.toString()
+        joinField.setText("")
+        host.join(code)
+    }
+
+    private fun recover() {
+        hideKeyboard(phraseField)
+        val phrase = phraseField.text.toString()
+        // The phrase does not stay on the screen.
+        phraseField.setText("")
+        host.recover(phrase, revokeBox.isChecked)
     }
 
     private fun render(state: NodeHost.State) {
@@ -251,8 +332,8 @@ class MainActivity : Activity() {
                 loadedUrl = null
                 if (!wasChoosing) serverField.setText(state.server)
                 serverError.text = if (state.checking) getString(R.string.checking) else state.error ?: ""
-                chooserButtons.forEach { it.isEnabled = !state.checking }
-                serverField.isEnabled = !state.checking
+                joinError.text = state.joinError ?: ""
+                chooserInputs.forEach { it.isEnabled = !state.checking }
             }
             is NodeHost.State.Starting -> waiting(getString(R.string.starting))
             is NodeHost.State.Busy -> waiting(state.text)
@@ -325,6 +406,12 @@ class MainActivity : Activity() {
         if (requestCode == PICK_FILES) {
             fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
             fileCallback = null
+            return
+        }
+        if (requestCode == SCAN) {
+            // Never logged: the link lets a device in.
+            val link = data?.getStringExtra(ScanActivity.EXTRA_LINK)
+            if (resultCode == RESULT_OK && link != null) host.join(link)
             return
         }
         @Suppress("DEPRECATION")
@@ -453,6 +540,7 @@ class MainActivity : Activity() {
         private const val PICK_FILES = 1
         private const val MEDIA_CAPTURE = 2
         private const val NOTIFICATIONS = 3
+        private const val SCAN = 4
 
         /** The page's media resources and the Android permission each needs. */
         private val MEDIA_PERMISSIONS = mapOf(

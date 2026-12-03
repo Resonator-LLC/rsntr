@@ -7,6 +7,7 @@ import { type Browser, type Page, expect, test } from "@playwright/test";
 import { type User, createUser, signIn } from "../app/support/app";
 import { pin, routeMap } from "../app/support/map";
 import { editor, itemText, newItem, section, setDate, switchTo } from "../app/support/planner";
+import { addNote, noteNode } from "../app/support/planner";
 import { TestServers } from "../app/support/servers";
 
 const SIZES = {
@@ -172,6 +173,56 @@ for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
         await saved(p);
         await expect(p).toHaveScreenshot(`${name}-map-item.png`, await shot(p));
       }
+      await p.context().close();
+    });
+  }
+}
+
+// The Notes tree, three levels deep with a folded branch, and a dated item
+// under "Scheduled". On desktop a note is open, so the chosen line shows.
+let nora: User;
+
+test.beforeAll(async ({ browser }) => {
+  nora = await createUser(servers, "nora", true);
+  const p = await page(browser, { viewport: { width: 1280, height: 860 } }, nora);
+  await switchTo(p, "notes");
+  await addNote(p, "Books");
+  await addNote(p, "Home");
+  await addNote(p, "Work", "Home");
+  await addNote(p, "Plan", "Work");
+  await addNote(p, "Call the plumber", "Plan");
+  await addNote(p, "Write the budget", "Plan");
+  await addNote(p, "Ideas", "Home");
+  await addNote(p, "Paint the fence", "Ideas");
+  await addNote(p, "Garden", "Home");
+  await newItem(p, "Dentist");
+  await setDate(p, "Date", "2026-12-04", "09:30");
+  await p.locator("[data-action=done]").click();
+  await expect(noteNode(p, "Dentist")).toBeVisible();
+  await saved(p);
+  await p.context().close();
+});
+
+for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const name = `${size}-${colorScheme}`;
+    test(`notes ${name}`, async ({ browser }) => {
+      const p = await page(
+        browser,
+        { viewport: { width, height }, isMobile: mobile, hasTouch: mobile, colorScheme },
+        nora,
+      );
+      await switchTo(p, "notes");
+      await expect(noteNode(p, "Dentist")).toBeVisible();
+      await noteNode(p, "Ideas").locator(".notes-fold").click();
+      await expect(noteNode(p, "Paint the fence")).toHaveCount(0);
+      await expect(p.locator(".topbar-net")).toHaveText(/Online/);
+      if (!mobile) {
+        await noteNode(p, "Plan").locator(".notes-row").click();
+        await expect(itemText(p)).toContainText("Plan");
+      }
+      await p.mouse.move(0, height - 1);
+      await expect(p).toHaveScreenshot(`${name}-notes.png`, await shot(p));
       await p.context().close();
     });
   }

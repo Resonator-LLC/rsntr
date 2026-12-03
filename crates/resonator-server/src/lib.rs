@@ -18,6 +18,7 @@
 //! - [`attachment`]: attachment files, their metadata and thumbnails.
 //! - [`welcome`]: the welcome wave for new accounts.
 //! - [`http`]: the HTTP server and its endpoints.
+//! - [`ledger`]: the balances accounts hold here; off by default.
 //! - [`metrics`]: counters for `/metrics`.
 //! - [`config`]: configuration from file, environment and command line.
 //! - [`app`]: start-up and shutdown of the server process.
@@ -33,6 +34,7 @@ pub mod clock;
 pub mod config;
 pub mod frontend;
 pub mod http;
+pub mod ledger;
 pub mod metrics;
 pub mod profile;
 pub mod rpc;

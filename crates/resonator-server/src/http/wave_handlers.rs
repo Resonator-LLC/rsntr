@@ -133,6 +133,9 @@ pub(super) async fn session(State(state): State<AppState>, context: Context) -> 
     if state.config.federation.enabled {
         body["federation"] = json!(true);
     }
+    if state.ledger.enabled() {
+        body["ledger"] = json!(true);
+    }
     // Device mode only: one person's device, signed in by its app.
     if let Some(device) = super::device_handlers::session_info(&state) {
         body["mode"] = json!("device");

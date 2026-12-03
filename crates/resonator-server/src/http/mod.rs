@@ -18,6 +18,7 @@
 mod attachment_handlers;
 mod auth_handlers;
 mod device_handlers;
+mod ledger_handlers;
 mod person_handlers;
 mod probe_handlers;
 mod profile_handlers;
@@ -66,6 +67,8 @@ pub struct AppInner {
     /// Names and avatars people set.
     pub profiles: crate::profile::Profiles,
     pub metrics: Arc<Metrics>,
+    /// The ledger of balances; off unless configured or switched on.
+    pub ledger: crate::ledger::Ledger,
     pub socket: Arc<SocketContext>,
     /// Wave apps; `None` unless `[apps] enabled`.
     #[cfg(feature = "apps")]
@@ -174,6 +177,8 @@ impl AppState {
             crate::attachment::thumbnail::DecodeLimits::default(),
         );
         let metrics = Arc::new(Metrics::default());
+        let ledger =
+            crate::ledger::Ledger::new(server.database(), &config, Arc::clone(auth.clock()));
         let kept = config.device_token.as_ref().map(|token| token.0.clone());
         let device = config
             .device_address()
@@ -226,6 +231,7 @@ impl AppState {
             welcome,
             profiles,
             metrics,
+            ledger,
             socket,
             #[cfg(feature = "apps")]
             apps,
@@ -509,8 +515,13 @@ pub async fn context_layer(
     {
         return with_security_headers(response, &context, None, &state);
     }
-    // `/metrics` has a bearer token of its own.
-    let bearer = bearer_token(headers).filter(|_| request.uri().path() != "/metrics");
+    // `/metrics` has a bearer token of its own, and so have the ledger's
+    // routes for trusted services.
+    let bearer = bearer_token(headers).filter(|_| {
+        let path = request.uri().path();
+        path != "/metrics"
+            && !(state.ledger.available() && path.starts_with(ledger_handlers::SERVICE_PREFIX))
+    });
     let response = 'respond: {
         if let Some(token) = bearer {
             match state.auth.authenticate_bearer(token).await {
@@ -727,6 +738,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             axum::routing::post(person_handlers::continue_wave),
         )
         .route("/waves/delete", axum::routing::post(wave::delete_wave))
+        .merge(ledger_handlers::routes(&state))
         .merge(extra)
         .layer(DefaultBodyLimit::max(state.config.http_max_body_size))
         .layer(axum::middleware::from_fn_with_state(

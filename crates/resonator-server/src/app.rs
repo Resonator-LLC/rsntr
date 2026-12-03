@@ -225,6 +225,12 @@ impl App {
                 return Err(AppError::Io(error));
             }
         };
+        if let Err(message) = state.ledger.start().await {
+            state.frontend.shutdown();
+            state.search.shutdown();
+            shutdown(server).await;
+            return Err(AppError::Config(ConfigError::Invalid(message)));
+        }
         if let Some(participant) = state.device_account() {
             // Device mode: the one account, without a password; the
             // loopback token signs it in.

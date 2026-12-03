@@ -267,6 +267,23 @@ Settings, Notifications turns on desktop notifications for when someone
 finishes a new message in your waves or adds you to one (in the browser and
 in the desktop app). See [`docs/notifications.md`](docs/notifications.md).
 
+With Web Push a server also notifies browsers and installed web apps that
+have no tab open, through the browser vendor's push service. The message
+is encrypted for the browser. Off by default, and always off in device
+mode:
+
+```toml
+[web_push]
+enabled = true
+subject = "mailto:admin@example.com"   # the operator's contact, sent to push services
+# max_subscriptions = 10               # browsers per account
+# max_per_ten_minutes = 30             # pushes per account; 0 = no limit
+```
+
+The server's key is made at first start in `web-push.key` in the data
+directory; keep it in backups. Routes, the message format and privacy are
+in [`docs/web-push.md`](docs/web-push.md).
+
 ## Wave apps
 
 Small programs that live in a wave: a gadget in a blip names a bundle (a

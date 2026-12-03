@@ -24,6 +24,7 @@ mod probe_handlers;
 mod profile_handlers;
 mod search_handlers;
 mod wave_handlers;
+mod web_push_handlers;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -70,6 +71,8 @@ pub struct AppInner {
     /// The ledger of balances; off unless configured or switched on.
     pub ledger: crate::ledger::Ledger,
     pub socket: Arc<SocketContext>,
+    /// Web Push; `None` unless `[web_push] enabled` (never in device mode).
+    pub web_push: Option<crate::web_push::WebPush>,
     /// Wave apps; `None` unless `[apps] enabled`.
     #[cfg(feature = "apps")]
     pub apps: Option<crate::apps::AppManager>,
@@ -179,6 +182,14 @@ impl AppState {
         let metrics = Arc::new(Metrics::default());
         let ledger =
             crate::ledger::Ledger::new(server.database(), &config, Arc::clone(auth.clock()));
+        let web_push = crate::web_push::WebPush::from_config(
+            &config,
+            server.database(),
+            Arc::clone(auth.clock()),
+        );
+        if let Some(push) = web_push.clone() {
+            search.on_notice(move |user, notice| push.push_notice(user, notice));
+        }
         let kept = config.device_token.as_ref().map(|token| token.0.clone());
         let device = config
             .device_address()
@@ -233,6 +244,7 @@ impl AppState {
             metrics,
             ledger,
             socket,
+            web_push,
             #[cfg(feature = "apps")]
             apps,
             shutdown,
@@ -648,6 +660,11 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .saturating_add(64 * 1024);
     let upload =
         || axum::routing::post(attachment::upload).layer(DefaultBodyLimit::max(upload_limit));
+    // Absent unless Web Push is on.
+    let web_push = match state.web_push {
+        Some(_) => web_push_handlers::routes(),
+        None => Router::new(),
+    };
     Router::new()
         .route("/healthz", get(wave::healthz))
         .route("/metrics", get(wave::metrics))
@@ -752,6 +769,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         )
         .route("/waves/delete", axum::routing::post(wave::delete_wave))
         .merge(ledger_handlers::routes(&state))
+        .merge(web_push)
         .merge(extra)
         .layer(DefaultBodyLimit::max(state.config.http_max_body_size))
         .layer(axum::middleware::from_fn_with_state(

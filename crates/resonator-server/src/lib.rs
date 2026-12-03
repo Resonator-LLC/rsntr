@@ -16,6 +16,7 @@
 //! - [`rpc`]: the client wave protocol over a WebSocket.
 //! - [`search`]: the search index, the query language and the inbox.
 //! - [`attachment`]: attachment files, their metadata and thumbnails.
+//! - [`web_push`]: notifications to browsers through their push services.
 //! - [`welcome`]: the welcome wave for new accounts.
 //! - [`http`]: the HTTP server and its endpoints.
 //! - [`ledger`]: the balances accounts hold here; off by default.
@@ -37,8 +38,10 @@ pub mod http;
 pub mod ledger;
 pub mod metrics;
 pub mod profile;
+pub mod public_address;
 pub mod rpc;
 pub mod search;
 pub mod storage;
 pub mod waveserver;
+pub mod web_push;
 pub mod welcome;

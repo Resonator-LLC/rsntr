@@ -569,6 +569,33 @@ BEGIN
 END;
 "#,
     },
+    Migration {
+        name: "web push subscriptions",
+        sql: r#"
+-- Browsers that asked for notifications (Web Push, docs/web-push.md).
+-- One row per browser push subscription; the endpoint is the URL at the
+-- browser's push service, p256dh and auth are the browser's public key
+-- and secret for encrypting to it. A browser has one subscription, so an
+-- endpoint belongs to one account at a time.
+CREATE TABLE web_push_subscriptions (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    address         TEXT NOT NULL,
+    endpoint        TEXT NOT NULL UNIQUE,
+    -- 65 bytes: an uncompressed P-256 point.
+    p256dh          BLOB NOT NULL,
+    -- 16 bytes.
+    auth            BLOB NOT NULL,
+    -- What the person calls this browser; may be empty.
+    label           TEXT NOT NULL DEFAULT '',
+    -- Space-separated notice kinds this browser wants.
+    kinds           TEXT NOT NULL,
+    created_at      INTEGER NOT NULL,
+    -- When a push service last accepted a push; NULL if never.
+    last_success_at INTEGER
+);
+CREATE INDEX web_push_subscriptions_address ON web_push_subscriptions(address);
+"#,
+    },
 ];
 
 const INITIAL: Migration = Migration {

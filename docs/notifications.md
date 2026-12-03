@@ -69,6 +69,10 @@ Settings page), and only while a tab or the app is open. Phones are not
 covered yet: their webviews have no `Notification`, and the toggle hides
 itself there.
 
+With no tab open, a server with Web Push turned on sends the same notices
+to subscribed browsers through their push services; see
+[web-push.md](web-push.md).
+
 ## Desktop app
 
 The system webviews differ (WKWebView on macOS has no `Notification`), so

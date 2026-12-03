@@ -254,6 +254,9 @@ impl App {
                 .spawn_maintenance(ATTACHMENT_SWEEP_INTERVAL),
             spawn_checkpoints(server.database().clone(), CHECKPOINT_INTERVAL),
         ];
+        if let Some(worker) = state.web_push.as_ref().and_then(|push| push.spawn_worker()) {
+            maintenance.push(worker);
+        }
         if let Some(welcome) = state.welcome.clone() {
             // Reserve the welcome robot's address before anyone registers.
             maintenance.push(tokio::spawn(async move {

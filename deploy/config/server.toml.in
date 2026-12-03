@@ -35,6 +35,13 @@ relay = "https://psh.rsntr.net"
 # [ledger.agents.<agent name>]
 # price = 1
 
+# Web Push (docs/web-push.md): notifications to browsers and installed web
+# apps with no tab open. Off. To turn it on, uncomment and set the contact;
+# the key is made in web-push.key next to the database and must be backed up.
+# [web_push]
+# enabled = true
+# subject = "mailto:admin@@DOMAIN@"
+
 # Wave apps run here for every account of the domain: a cap that fits the
 # droplet (each instance up to its manifest's memory_mb, 64 by default).
 [apps]

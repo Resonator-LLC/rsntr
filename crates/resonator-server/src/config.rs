@@ -29,6 +29,7 @@ mod integrations;
 mod ledger;
 mod person;
 mod push;
+mod web_push;
 mod webrtc;
 
 pub use apps::AppsConfig;
@@ -42,6 +43,7 @@ pub use ledger::{
 };
 pub use person::PersonConfig;
 pub use push::PushConfig;
+pub use web_push::WebPushConfig;
 pub use webrtc::WebRtcConfig;
 
 pub use integrations::{
@@ -259,6 +261,10 @@ pub struct Config {
     /// while `push.relay` is empty.
     #[serde(skip_serializing_if = "PushConfig::is_default")]
     pub push: PushConfig,
+    /// Notifications to browsers through their push services
+    /// (`[web_push]`); off by default, always off in device mode.
+    #[serde(skip_serializing_if = "WebPushConfig::is_default")]
+    pub web_push: WebPushConfig,
     /// Wave apps (`[apps]`); off by default, on in device mode's defaults.
     #[serde(skip_serializing_if = "AppsConfig::is_default")]
     pub apps: AppsConfig,
@@ -431,6 +437,7 @@ impl Default for Config {
             person: PersonConfig::default(),
             device: DeviceConfig::default(),
             push: PushConfig::default(),
+            web_push: WebPushConfig::default(),
             apps: AppsConfig::default(),
             webrtc: WebRtcConfig::default(),
             ledger: LedgerConfig::default(),
@@ -1012,6 +1019,9 @@ impl Config {
         if let Err(message) = self.push.validate() {
             return invalid(message);
         }
+        if let Err(message) = self.web_push.validate() {
+            return invalid(message);
+        }
         if let Err(message) = self.apps.validate() {
             return invalid(message);
         }
@@ -1088,6 +1098,18 @@ impl Config {
     /// `federation.key` in the data directory.
     pub fn federation_key_path(&self) -> PathBuf {
         self.data_directory().join("federation.key")
+    }
+
+    /// Whether Web Push runs: `[web_push] enabled`, and never in device
+    /// mode (a phone's WebView has no Web Push).
+    pub fn web_push_on(&self) -> bool {
+        self.web_push.enabled && !self.is_device()
+    }
+
+    /// The file holding the Web Push (VAPID) key: `web-push.key` in the
+    /// data directory.
+    pub fn web_push_key_path(&self) -> PathBuf {
+        self.data_directory().join("web-push.key")
     }
 
     /// The file holding the person key on an admin device:

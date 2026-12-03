@@ -19,6 +19,7 @@ mod migrations;
 mod pending_store;
 mod profile_store;
 mod robot_store;
+mod web_push_store;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -48,6 +49,7 @@ pub use migrations::SCHEMA_VERSION;
 pub use pending_store::{PendingStore, PendingSubmit};
 pub use profile_store::{ProfileRecord, ProfileStore, StoredProfile};
 pub use robot_store::{AgentTrigger, AgentUsage, RobotRegistration, RobotStore, TriggerState};
+pub use web_push_store::{PutOutcome, WebPushStore, WebPushSubscription};
 
 /// Failure of the storage layer (`PersistenceException` in the original).
 #[derive(Debug, Error)]
@@ -355,6 +357,11 @@ impl Database {
     /// The ledger: balances and ledger entries.
     pub fn ledger_store(&self) -> LedgerStore {
         LedgerStore::new(self.clone())
+    }
+
+    /// The Web Push subscriptions of the accounts.
+    pub fn web_push_store(&self) -> WebPushStore {
+        WebPushStore::new(self.clone())
     }
 
     /// Number of writes queued or running; at most

@@ -124,6 +124,9 @@ pub(super) async fn session(State(state): State<AppState>, context: Context) -> 
         "id": id_seed,
         "websocket_address": state.config.websocket_address(),
         "registration_enabled": state.config.registration_open(),
+        // Where the client may load images from besides this server, such
+        // as map tiles; the content security policy allows the same.
+        "image_hosts": state.config.image_hosts,
     });
     // Where else one may register; only when configured.
     if state.config.registration_open() && !state.config.other_servers.is_empty() {

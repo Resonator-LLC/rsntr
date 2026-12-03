@@ -466,16 +466,25 @@ impl AppState {
     }
 }
 
-const SECURITY_HEADERS: [(&str, &str); 5] = [
+const SECURITY_HEADERS: [(&str, &str); 4] = [
     ("x-content-type-options", "nosniff"),
     ("x-frame-options", "DENY"),
     ("referrer-policy", "same-origin"),
     ("cross-origin-opener-policy", "same-origin"),
-    (
-        "content-security-policy",
-        "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
-    ),
 ];
+
+/// The content security policy of every response that sets none of its
+/// own. Images may also come from the configured `image_hosts` (map
+/// tiles); config validation keeps them plain origins.
+fn content_security_policy(config: &Config) -> String {
+    let mut policy = "default-src 'self'; img-src 'self'".to_owned();
+    for host in &config.image_hosts {
+        policy.push(' ');
+        policy.push_str(host);
+    }
+    policy.push_str("; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+    policy
+}
 
 /// Authenticates the request, rejects cross-site state changes, and sets
 /// the security headers on the response.
@@ -567,13 +576,17 @@ fn with_security_headers(
 ) -> Response {
     let headers = response.headers_mut();
     for (name, value) in SECURITY_HEADERS {
-        let name = HeaderName::from_static(name);
-        // A handler may set a stricter content security policy of its own
-        // (attachments are served sandboxed).
-        if name == header::CONTENT_SECURITY_POLICY && headers.contains_key(&name) {
-            continue;
-        }
-        headers.insert(name, HeaderValue::from_static(value));
+        headers.insert(
+            HeaderName::from_static(name),
+            HeaderValue::from_static(value),
+        );
+    }
+    // A handler may set a stricter content security policy of its own
+    // (attachments are served sandboxed).
+    if !headers.contains_key(header::CONTENT_SECURITY_POLICY)
+        && let Ok(policy) = HeaderValue::from_str(&content_security_policy(&state.config))
+    {
+        headers.insert(header::CONTENT_SECURITY_POLICY, policy);
     }
     if context.https {
         headers.insert(
@@ -907,6 +920,32 @@ mod tests {
         assert_eq!(
             session_cookie("abc", 0, true),
             "WSESSIONID=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure"
+        );
+    }
+
+    #[test]
+    fn image_hosts_go_into_img_src_only() {
+        const REST: &str = "; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+        let policy = |hosts: &[&str]| {
+            content_security_policy(&Config {
+                image_hosts: hosts.iter().map(|&host| host.to_owned()).collect(),
+                ..Config::default()
+            })
+        };
+        assert_eq!(
+            content_security_policy(&Config::default()),
+            format!("default-src 'self'; img-src 'self' https://tile.openstreetmap.org{REST}")
+        );
+        assert_eq!(
+            policy(&["https://tiles.example.com:8443", "https://*.example.org"]),
+            format!(
+                "default-src 'self'; img-src 'self' https://tiles.example.com:8443 \
+                 https://*.example.org{REST}"
+            )
+        );
+        assert_eq!(
+            policy(&[]),
+            format!("default-src 'self'; img-src 'self'{REST}")
         );
     }
 }

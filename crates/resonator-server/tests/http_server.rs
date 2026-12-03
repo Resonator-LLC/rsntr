@@ -2264,7 +2264,8 @@ async fn the_other_endpoints() {
     assert_eq!(headers["cross-origin-opener-policy"], "same-origin");
     assert_eq!(
         headers["content-security-policy"],
-        "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        "default-src 'self'; img-src 'self' https://tile.openstreetmap.org; \
+         frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     );
     assert_eq!(headers["cache-control"], "no-store");
     assert!(!headers.contains_key("strict-transport-security"));
@@ -2292,6 +2293,10 @@ async fn the_other_endpoints() {
     assert_eq!(session["domain"], "example.com");
     assert_eq!(session["websocket_address"], "wave.example.com:443");
     assert_eq!(session["registration_enabled"], true);
+    assert_eq!(
+        session["image_hosts"],
+        json!(["https://tile.openstreetmap.org"])
+    );
     assert_eq!(session.get("address"), None);
     assert_eq!(session.get("socket_token"), None);
     let seed = session["id"].as_str().unwrap();

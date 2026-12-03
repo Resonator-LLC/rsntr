@@ -50,6 +50,9 @@ pub const ENV_PREFIX: &str = "RESONATOR_";
 /// The config file read when none is named, if it exists.
 pub const DEFAULT_CONFIG_FILE: &str = "resonator.toml";
 
+/// The image host allowed by default: the OpenStreetMap tile server.
+pub const DEFAULT_IMAGE_HOST: &str = "https://tile.openstreetmap.org";
+
 /// A configuration that cannot be loaded or is invalid.
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -130,6 +133,10 @@ pub struct Config {
     /// Origins (`scheme://host[:port]`) besides the server's own that may
     /// make state-changing requests and open the WebSocket with cookies.
     pub allowed_origins: Vec<String>,
+    /// Origins (`https://host[:port]`, the host may start with `*.`)
+    /// besides the server's own that the web client may load images from,
+    /// such as map tiles. Empty for the server's own only.
+    pub image_hosts: Vec<String>,
     /// Shortest password accepted at registration (the original accepts
     /// any, including none).
     pub password_min_length: usize,
@@ -374,6 +381,7 @@ impl Default for Config {
             cookie_secure: CookieSecure::Auto,
             trusted_proxies: Vec::new(),
             allowed_origins: Vec::new(),
+            image_hosts: vec![DEFAULT_IMAGE_HOST.to_owned()],
             password_min_length: 8,
             login_max_failures: 5,
             login_backoff_base_secs: 5,
@@ -913,6 +921,14 @@ impl Config {
                 ));
             }
         }
+        for host in &self.image_hosts {
+            if !is_image_host(host) {
+                return invalid(format!(
+                    "image_hosts: '{host}' is not of the form https://host[:port] \
+                     (the host may start with '*.')"
+                ));
+            }
+        }
         for (name, value) in [
             ("http_max_body_size", self.http_max_body_size),
             (
@@ -1121,6 +1137,35 @@ impl Config {
     }
 }
 
+/// Whether `host` is an `https://host[:port]` origin fit for the content
+/// security policy: the host is DNS labels (letters, digits, hyphens),
+/// the first may be `*`; no path, quotes or separators.
+fn is_image_host(host: &str) -> bool {
+    let Some(authority) = host.strip_prefix("https://") else {
+        return false;
+    };
+    let (name, port) = match authority.rsplit_once(':') {
+        Some((name, port)) => (name, Some(port)),
+        None => (authority, None),
+    };
+    if let Some(port) = port
+        && !(port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|p| p > 0))
+    {
+        return false;
+    }
+    let name = name.strip_prefix("*.").unwrap_or(name);
+    !name.is_empty()
+        && name.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use clap::Parser;
@@ -1261,6 +1306,59 @@ mod tests {
         assert!(check("websocket_send_queue = 0"));
         assert!(check("websocket_send_queue_bytes = 100"));
         assert!(Config::from_toml("cookie_secure = \"sometimes\"").is_err());
+    }
+
+    #[test]
+    fn image_hosts_default_to_openstreetmap_and_are_checked() {
+        assert_eq!(Config::default().image_hosts, [DEFAULT_IMAGE_HOST]);
+        let parse = |text: &str| Config::from_toml(text).unwrap();
+        let config =
+            parse("image_hosts = [\"https://tiles.example.com:8443\", \"https://*.example.org\"]");
+        config.validate().unwrap();
+        assert_eq!(
+            config.image_hosts,
+            ["https://tiles.example.com:8443", "https://*.example.org"]
+        );
+        let config = parse("image_hosts = []");
+        config.validate().unwrap();
+        assert!(config.image_hosts.is_empty());
+        for bad in [
+            "",
+            "tile.openstreetmap.org",
+            "http://tile.openstreetmap.org",
+            "https://",
+            "https://tile.openstreetmap.org/",
+            "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            "https://tile.openstreetmap.org:",
+            "https://tile.openstreetmap.org:0",
+            "https://tile.openstreetmap.org:99999",
+            "https://tile.openstreetmap.org:+80",
+            "https://*",
+            "https://*.",
+            "https://a.*.example.com",
+            "https://tile..example.com",
+            "https://-tile.example.com",
+            "https://user@tile.example.com",
+            "https://[::1]",
+            "https://tile.example.com?x",
+            "https://tile.example.com#x",
+            "https://tile.example.com 'unsafe-inline'",
+            "https://tile.example.com;script-src *",
+            "https://tile.example.com,https://evil.example",
+            "https://'self'",
+            "https://tile.example.com\t",
+            "https://tile.example.com\n",
+            "'self'",
+            "*",
+            "data:",
+        ] {
+            let config = Config {
+                image_hosts: vec![bad.to_owned()],
+                ..Config::default()
+            };
+            let error = config.validate().unwrap_err().to_string();
+            assert!(error.contains("image_hosts"), "{bad:?}: {error}");
+        }
     }
 
     #[test]

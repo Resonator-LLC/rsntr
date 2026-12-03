@@ -568,3 +568,19 @@ fn a_device_takes_large_attachments_unless_told_otherwise() {
     .unwrap();
     assert_eq!(small.attachment_max_size, 1024);
 }
+
+#[test]
+fn a_device_loads_map_tiles_from_openstreetmap_unless_told_otherwise() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(
+        config(dir.path()).image_hosts,
+        ["https://tile.openstreetmap.org"]
+    );
+    let own = device_config(
+        dir.path(),
+        "image_hosts = [\"https://tiles.example.com\"]\n[federation]\nenabled = false\n[person]\nenabled = false\n",
+    )
+    .unwrap();
+    assert_eq!(own.image_hosts, ["https://tiles.example.com"]);
+    assert!(device_config(dir.path(), "image_hosts = [\"https://x.example/;\"]\n").is_err());
+}

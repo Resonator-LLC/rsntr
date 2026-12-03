@@ -596,6 +596,55 @@ CREATE TABLE web_push_subscriptions (
 CREATE INDEX web_push_subscriptions_address ON web_push_subscriptions(address);
 "#,
     },
+    Migration {
+        name: "planner: items, reminders and calendar addresses",
+        sql: r#"
+-- What the planner job keeps (docs/reminders.md). The first three tables
+-- are derived from the waves and are rebuilt from them; they stay empty
+-- while the job is off.
+
+-- The waves that are planner items, per local account on the wave. `wave`
+-- is the wave id as 'domain/id'.
+CREATE TABLE planner_items (
+    address TEXT NOT NULL,
+    wave    TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    PRIMARY KEY (address, wave)
+) WITHOUT ROWID;
+CREATE INDEX planner_items_wave ON planner_items(wave);
+
+-- One row per account, item and reminder that waits or has rung here.
+-- `reminder` names the reminder within the item ('m30': 30 minutes before
+-- the start, 'w2026-11-27T09:00': a time of its own). `fired_at` is NULL
+-- while it waits; it is the only record that a reminder rang.
+CREATE TABLE reminders (
+    address  TEXT NOT NULL,
+    wave     TEXT NOT NULL,
+    item_id  TEXT NOT NULL,
+    reminder TEXT NOT NULL,
+    due_at   INTEGER NOT NULL,
+    fired_at INTEGER,
+    PRIMARY KEY (address, wave, reminder)
+) WITHOUT ROWID;
+CREATE INDEX reminders_wave ON reminders(wave);
+CREATE INDEX reminders_due ON reminders(due_at) WHERE fired_at IS NULL;
+
+-- How far the job has read each root wavelet, to find at start what
+-- changed while it did not run.
+CREATE TABLE planner_scans (
+    wavelet INTEGER PRIMARY KEY REFERENCES wavelets(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL
+);
+
+-- Calendar addresses: a secret URL per account that gives its dated items
+-- as a calendar file. Only the SHA-256 of the token in the URL is stored.
+CREATE TABLE calendar_addresses (
+    address    TEXT PRIMARY KEY,
+    token_hash BLOB NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL
+) WITHOUT ROWID;
+"#,
+    },
 ];
 
 const INITIAL: Migration = Migration {

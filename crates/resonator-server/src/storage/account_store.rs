@@ -253,6 +253,10 @@ impl AccountStore {
                     .execute([id.address()])?;
                 conn.prepare_cached("DELETE FROM web_push_subscriptions WHERE address = ?1")?
                     .execute([id.address()])?;
+                for table in ["planner_items", "reminders", "calendar_addresses"] {
+                    conn.prepare_cached(&format!("DELETE FROM {table} WHERE address = ?1"))?
+                        .execute([id.address()])?;
+                }
                 Ok(())
             })
             .await

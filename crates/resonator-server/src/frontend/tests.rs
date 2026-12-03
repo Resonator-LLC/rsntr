@@ -1252,26 +1252,40 @@ async fn views_opened_during_updates_have_no_gaps_or_duplicates() {
     let alice = user("alice");
     let wavelet = name("conv+root");
     fx.create(&alice, &wavelet).await;
+    // The writer submits at least this many deltas, and goes on until
+    // this many views were opened while it wrote. So the test does not
+    // depend on which of the two tasks the machine runs faster.
     const DELTAS: u64 = 300;
+    const VIEWS: usize = 3;
+    // Far more than a run needs: a stuck opener fails the test.
+    const MOST_DELTAS: u64 = 200_000;
 
+    let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let writer = {
         let (fx, alice, wavelet) = (Arc::clone(&fx), alice.clone(), wavelet.clone());
+        let opened = Arc::clone(&opened);
         tokio::spawn(async move {
-            for _ in 0..DELTAS {
+            let mut written = 0;
+            while written < DELTAS || opened.load(std::sync::atomic::Ordering::SeqCst) < VIEWS {
+                assert!(written < MOST_DELTAS, "no view was opened");
                 fx.submit(&alice, &wavelet, vec![no_op(&alice)], None)
                     .await
                     .unwrap();
+                written += 1;
                 tokio::task::yield_now().await;
             }
+            written
         })
     };
     let mut views = Vec::new();
     while !writer.is_finished() {
         views.push(fx.open(&alice).await);
+        opened.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         tokio::task::yield_now().await;
     }
-    writer.await.unwrap();
-    assert!(views.len() > 1, "opened {} views", views.len());
+    let written = writer.await.unwrap();
+    assert!(written >= DELTAS, "wrote {written} deltas");
+    assert!(views.len() >= VIEWS, "opened {} views", views.len());
 
     for (_handle, recorder) in &views {
         let updates = recorder.updates();
@@ -1285,6 +1299,6 @@ async fn views_opened_during_updates_have_no_gaps_or_duplicates() {
                 version = end;
             }
         }
-        assert_eq!(version, DELTAS + 1, "view reaches the final version");
+        assert_eq!(version, written + 1, "view reaches the final version");
     }
 }

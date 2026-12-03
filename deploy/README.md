@@ -68,3 +68,34 @@ ssh root@<ip> systemctl reload caddy       # retry certificates right away
 - **Metrics:** only on the host: `curl 127.0.0.1:9898/metrics`,
   `curl 127.0.0.1:9090/metrics` (relay).
 - **Access:** ssh as root from the admin address in `provision.sh` only.
+
+## Android to Google Play
+
+The `release` workflow uploads the signed AAB of each tag to the Play
+internal testing track of `am.resonator.client.android`, next to the iOS
+job's TestFlight upload. It uses `deploy/play-upload.sh` (the Play
+Developer API with curl, openssl and jq). The step is skipped unless the
+Android signing secrets and `PLAY_SERVICE_ACCOUNT_JSON` are set.
+
+To set it up:
+
+1. In Google Cloud, in a project linked to the Play developer account:
+   enable the Google Play Android Developer API, make a service account,
+   and make a JSON key for it.
+2. In the Play Console, Users and permissions: invite the service
+   account's email, with access to the app and the permission to release
+   to testing tracks.
+3. In GitHub, add the repository secret `PLAY_SERVICE_ACCOUNT_JSON` with
+   the whole content of the JSON key. Delete the key file afterwards.
+4. To confirm: Play accepts API uploads only after the app's first bundle
+   was uploaded by hand in the Play Console. If the app has no release yet,
+   upload one AAB (from a GitHub release) by hand first.
+5. To confirm: while the app itself is still a draft in the console, Play
+   accepts only draft releases. Then set `PLAY_STATUS=draft` for the step
+   in `release.yml` until the app is out of draft.
+
+A bundle whose version code Play already has is reported and skipped, so
+a tag can be built again. The version code comes from the tag (0.4.0 is
+400), so every tag that goes to Play needs a new version.
+
+By hand: `PLAY_SERVICE_ACCOUNT_JSON_FILE=key.json deploy/play-upload.sh app-release.aab 0.4.1`.

@@ -1,14 +1,17 @@
 name: release
 
 # Push a tag like v0.4.0: builds the server binaries, the rsntr terminal
-# client, the desktop app's installers, the signed Android APK and AAB, and
-# the iOS app (uploaded to TestFlight), into a draft release that is
-# published only when every job has passed.
+# client, the desktop app's installers, the signed Android APK and AAB (the
+# AAB uploaded to Google Play's internal testing track), and the iOS app
+# (uploaded to TestFlight), into a draft release that is published only
+# when every job has passed.
 #
 # Signed steps need these repository secrets and are skipped without them
 # (forks still get the server binaries):
 #   Android: ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD,
 #            ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#   Play:    PLAY_SERVICE_ACCOUNT_JSON (see deploy/README.md, "Android to
+#            Google Play"); needs the Android secrets too
 #   iOS:     ASC_KEY_P8_B64, ASC_KEY_ID, ASC_ISSUER_ID, APPLE_TEAM_ID
 on:
   push:
@@ -174,6 +177,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+      HAS_PLAY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -221,7 +225,22 @@ jobs:
           cp apps/android/app/build/outputs/bundle/release/app-release.aab "resonator-$v.aab"
           sha256sum "resonator-$v.apk" > "resonator-$v.apk.sha256"
           gh release upload "${{ needs.create-release.outputs.tag }}" "resonator-$v.apk" "resonator-$v.apk.sha256" "resonator-$v.aab" --clobber
-      - run: rm -f "$RUNNER_TEMP/upload.jks"
+      # The Play Developer API with curl, openssl and jq; no third-party action.
+      - name: Upload to Google Play (internal testing)
+        if: env.HAS_KEY == 'true' && env.HAS_PLAY == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -eu
+          if [ ! -f deploy/play-upload.sh ]; then
+            echo "::warning::this tag has no deploy/play-upload.sh; not uploaded to Play"
+            exit 0
+          fi
+          (umask 077 && printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/play.json")
+          PLAY_SERVICE_ACCOUNT_JSON_FILE="$RUNNER_TEMP/play.json" PLAY_TRACK=internal \
+            bash deploy/play-upload.sh apps/android/app/build/outputs/bundle/release/app-release.aab \
+            "${{ needs.create-release.outputs.version }}"
+      - run: rm -f "$RUNNER_TEMP/upload.jks" "$RUNNER_TEMP/play.json"
         if: always()
 
   ios:

@@ -110,6 +110,8 @@ export function Notes({ services, route, topBarSlot }: ProjectionProps) {
   };
 
   const onKey = (event: KeyboardEvent, row: NoteRow, at: number): void => {
+    // keys on a button of the row are the button's
+    if (event.target !== event.currentTarget) return;
     const id = row.item.id;
     const isClosed = closed.has(id);
     const alt = event.altKey && !event.ctrlKey && !event.metaKey;

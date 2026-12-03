@@ -106,6 +106,13 @@
   }
 }
 
+/* the hidden words of a day's number stay inside it */
+.calendar-n,
+.calendar-tg-head,
+.calendar-mini-day {
+  position: relative;
+}
+
 /* ---- a month ---- */
 
 .calendar-month {

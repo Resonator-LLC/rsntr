@@ -37,6 +37,19 @@ const pad = (n: number): string => String(n).padStart(2, "0");
 /** Empty places before the first day of a month, so it starts under its weekday. */
 const lead = (day: string): number => WEEKDAYS.indexOf(dates.formatDay(day).slice(0, 3));
 
+/** The number of a day, and for a screen reader the whole day and how much is on it. */
+function DayNumber({ day, count }: { day: string; count: number }) {
+  return (
+    <>
+      <span aria-hidden="true">{Number(day.slice(8, 10))}</span>
+      <span class="visually-hidden">
+        {dates.formatDay(day)}
+        {count > 0 ? `, ${count} ${count === 1 ? "item" : "items"}` : ""}
+      </span>
+    </>
+  );
+}
+
 export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
   const { planner, nav } = services;
   const { store, ui } = planner;
@@ -200,7 +213,6 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
         <button
           type="button"
           class="calendar-n"
-          aria-label={`${dates.formatDay(day)}${list.length > 0 ? `, ${list.length} ${list.length === 1 ? "item" : "items"}` : ""}`}
           aria-pressed={day === selected}
           aria-current={day === today ? "date" : undefined}
           onClick={(e) => {
@@ -208,7 +220,7 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
             pick(day);
           }}
         >
-          {Number(day.slice(8, 10))}
+          <DayNumber day={day} count={list.length} />
         </button>
         {list.slice(0, 5).map(chip)}
         {list.length > 3 ? <span class="calendar-more calendar-more-3">+{list.length - 3} more</span> : null}
@@ -258,13 +270,12 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
                     type="button"
                     class={`calendar-mini-day${count > 0 ? " is-has" : ""}${day === today ? " is-today" : ""}${day === selected ? " is-selected" : ""}`}
                     data-day={day}
-                    aria-label={`${dates.formatDay(day)}${count > 0 ? `, ${count} ${count === 1 ? "item" : "items"}` : ""}`}
                     aria-pressed={day === selected}
                     aria-current={day === today ? "date" : undefined}
                     onClick={() => pick(day)}
                     onDblClick={() => add(day)}
                   >
-                    {Number(day.slice(8, 10))}
+                    <DayNumber day={day} count={count} />
                   </button>
                 );
               })}
@@ -287,7 +298,7 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
       empty="Pick an item in a day, or double-click a day to add one."
     >
       {topBarSlot !== null ? createPortal(bar, topBarSlot) : null}
-      <div class={`pl-view-inner calendar calendar-${span}`} data-span={span}>
+      <div class={`pl-view-inner calendar is-${span}`} data-span={span}>
         <h2 class="calendar-title">{titleOf(place)}</h2>
         {!ready ? (
           <p class="pl-hint" role="status">
@@ -317,7 +328,7 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
         <section class="calendar-list" aria-labelledby="calendar-list-head">
           <div class="calendar-list-bar">
             <h3 id="calendar-list-head">{dates.formatDay(selected)}</h3>
-            <button type="button" class="pl-link calendar-list-add" data-action="add-on-day" onClick={() => add(selected)}>
+            <button type="button" class="calendar-list-add" data-action="add-on-day" onClick={() => add(selected)}>
               <Icon name="plus" /> Add on this day
             </button>
           </div>

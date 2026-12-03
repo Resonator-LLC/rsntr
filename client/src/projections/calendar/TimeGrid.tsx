@@ -70,7 +70,8 @@ export function TimeGrid(props: TimeGridProps) {
 
   // opens at what matters: a little before now, the first thing, or the morning
   const opening = openingMinutes(
-    columns.flatMap((c) => c.placed),
+    // what goes on from the day before does not count: it starts at midnight
+    columns.flatMap((c) => c.placed.filter((p) => p.segment.first)),
     days.includes(today) ? nowAt : null,
   );
   const firstDay = days[0];
@@ -181,14 +182,18 @@ export function TimeGrid(props: TimeGridProps) {
             type="button"
             class={`calendar-tg-head${day === today ? " is-today" : ""}${day === selected ? " is-selected" : ""}${day === dropDay ? " is-drop" : ""}`}
             data-day={day}
-            aria-label={dates.formatDay(day)}
             aria-pressed={day === selected}
             aria-current={day === today ? "date" : undefined}
             onClick={() => props.onPick(day)}
             onDblClick={() => props.onAdd(day)}
           >
-            <span class="calendar-tg-wd">{weekday(day)}</span>
-            <span class="calendar-tg-n">{Number(day.slice(8, 10))}</span>
+            <span class="calendar-tg-wd" aria-hidden="true">
+              {weekday(day)}
+            </span>
+            <span class="calendar-tg-n" aria-hidden="true">
+              {Number(day.slice(8, 10))}
+            </span>
+            <span class="visually-hidden">{dates.formatDay(day)}</span>
           </button>
         ))}
       </div>
@@ -277,7 +282,7 @@ export function TimeGrid(props: TimeGridProps) {
                     type="button"
                     class={`${chipClass(s)} is-timed${p.to - p.from < 45 ? " is-short" : ""}${moving ? " is-moving" : ""}`}
                     data-item={s.item.id}
-                    title={`${s.time || clockOf(s.from)} ${itemTitle(s.item)}`}
+                    title={s.time ? `${s.time} ${itemTitle(s.item)}` : itemTitle(s.item)}
                     aria-current={s.item.waveId === chosen ? "true" : undefined}
                     style={{
                       top: pct(p.from),
@@ -293,7 +298,7 @@ export function TimeGrid(props: TimeGridProps) {
                       props.onOpen(s);
                     }}
                   >
-                    <span class="calendar-at">{s.time || clockOf(s.from)}</span>
+                    {s.time ? <span class="calendar-at">{s.time}</span> : null}
                     <span class="calendar-what">{itemTitle(s.item)}</span>
                     {s.more ? null : (
                       <span

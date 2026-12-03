@@ -83,6 +83,12 @@ export interface SessionStoreOptions {
   onEnter?: () => void;
   /** Called when the session ends. */
   onLeave?: () => void;
+  /**
+   * Awaited by `signOut` while the session is still good, for what must
+   * be undone on the server first (the push subscription). It must not
+   * take long and must not reject.
+   */
+  beforeSignOut?: () => Promise<void>;
   timers?: AppTimers;
   clock?: () => number;
   /** Asks the server for a newer client build; see `updateCheck.ts`. */
@@ -113,6 +119,7 @@ export class SessionStore {
   private readonly href: () => string;
   private readonly onEnter: () => void;
   private readonly onLeave: () => void;
+  private readonly beforeSignOut: () => Promise<void>;
   private readonly timers: AppTimers;
   private readonly clock: () => number;
   private readonly subscriptions: Unsubscribe[] = [];
@@ -130,6 +137,7 @@ export class SessionStore {
     this.href = options.href;
     this.onEnter = options.onEnter ?? (() => {});
     this.onLeave = options.onLeave ?? (() => {});
+    this.beforeSignOut = options.beforeSignOut ?? (async () => {});
     this.timers = options.timers ?? DEFAULT_TIMERS;
     this.clock = options.clock ?? Date.now;
     this.refreshProfilesLater();
@@ -270,6 +278,11 @@ export class SessionStore {
   }
 
   async signOut(): Promise<void> {
+    try {
+      await this.beforeSignOut();
+    } catch {
+      // Signing out goes on whatever happened.
+    }
     try {
       // Emits `signedOut` with no error.
       await this.client.signOut();

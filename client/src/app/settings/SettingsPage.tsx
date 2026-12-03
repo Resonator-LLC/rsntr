@@ -17,7 +17,9 @@ import { copyText } from "../clipboard";
 import { codeGroups, codeHint, completeCodeWord, suggestCodeWords } from "../../net/pairCode";
 import type { JoinStage, PersonDevice, PersonOverview } from "../../net/person";
 import type { MyProfile } from "../../net/http";
+import type { PushStore } from "../../platform/push/pushStore";
 import { BackIcon } from "../../shared/wave/icons";
+import { PushSettings, pushShown } from "./PushSettings";
 import {
   type SettingsApi,
   SettingsStore,
@@ -56,6 +58,8 @@ export interface SettingsPageProps {
   readonly onProfileChanged?: (profile: MyProfile) => void;
   /** The Notification API, for the notification preferences; none hides them. */
   readonly notifications?: NotificationApi | null;
+  /** Web Push of this browser; its part shows while the server has it. */
+  readonly push?: PushStore | null;
   /** For tests. */
   readonly store?: SettingsStore;
   readonly now?: () => number;
@@ -953,6 +957,8 @@ export function SettingsPage(props: SettingsPageProps) {
   const overview = store.overview.value;
   const message = store.message.value;
   const restart = store.restart.value;
+  const tabNotifications = props.prefs !== undefined && props.notifications != null;
+  const push = pushShown(props.push);
 
   let body;
   if (!device) {
@@ -1088,9 +1094,12 @@ export function SettingsPage(props: SettingsPageProps) {
               <Accessibility prefs={props.prefs} onShortcuts={props.onShortcuts} />
             </Section>
           ) : null}
-          {props.prefs !== undefined && props.notifications != null ? (
+          {tabNotifications || push ? (
             <Section title="Notifications" id="notifications">
-              <Notifications prefs={props.prefs} api={props.notifications} />
+              {props.prefs !== undefined && props.notifications != null ? (
+                <Notifications prefs={props.prefs} api={props.notifications} />
+              ) : null}
+              {pushShown(props.push) ? <PushSettings store={props.push} /> : null}
             </Section>
           ) : null}
           {body}

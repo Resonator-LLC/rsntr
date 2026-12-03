@@ -77,6 +77,8 @@ export interface SessionInfo {
    * contacts instead of the directory.
    */
   readonly device?: DeviceInfo;
+  /** The server has Web Push (docs/web-push.md). */
+  readonly webPush?: boolean;
 }
 
 /** What `/session` tells about a device node. */
@@ -533,6 +535,7 @@ export class WaveHttpApi {
       ...(body["federation"] === true ? { federation: true } : {}),
       socketToken: typeof socketToken === "string" ? socketToken : null,
       ...deviceInfo(body),
+      ...(body["web_push"] === true ? { webPush: true } : {}),
     };
   }
 

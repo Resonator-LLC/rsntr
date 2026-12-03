@@ -8,6 +8,9 @@ import { effect } from "@preact/signals";
 import { render } from "preact";
 
 import { WaveClient } from "../client";
+import { PushApi } from "../platform/push/api";
+import { PushStore, browserPushEnv } from "../platform/push/pushStore";
+import { browserFacts, pushSupport } from "../platform/push/support";
 import { applyRegistration, browserWorkers, listenToWorker } from "../platform/sw/page";
 import { ProfileStore } from "../shared/profiles/profileStore";
 import { App } from "./App";
@@ -35,6 +38,10 @@ export function startApp(root: HTMLElement, projections: readonly Projection[]):
   const update = browserUpdateCheck(() => unsaved());
   const attended = (): boolean => document.visibilityState === "visible" && document.hasFocus();
   const inApp = inResonatorApp();
+  const push = new PushStore(
+    new PushApi((path, options) => client.api.transport.request(path, options)),
+    browserPushEnv(pushSupport(browserFacts(inApp))),
+  );
   const services = createServices({
     client,
     profiles,
@@ -44,6 +51,7 @@ export function startApp(root: HTMLElement, projections: readonly Projection[]):
     prefs,
     notifications: browserNotifications(),
     attended,
+    push,
   });
   unsaved = () => services.session.hasUnsavedWork();
   // The service worker (`platform/sw`): registered once the session says

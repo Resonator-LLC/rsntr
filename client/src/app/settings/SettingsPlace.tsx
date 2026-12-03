@@ -21,6 +21,7 @@ export function SettingsPlace({ services }: { services: AppServices }) {
         app={inResonatorApp() ? { where: device ? "this device" : (info?.domain ?? "") } : undefined}
         prefs={services.prefs ?? undefined}
         notifications={services.notifications}
+        push={services.push}
         onShortcuts={() => (shell.shortcutsOpen.value = true)}
         profile={client.api}
         onProfileChanged={(profile) =>

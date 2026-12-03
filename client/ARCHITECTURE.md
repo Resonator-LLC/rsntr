@@ -18,7 +18,7 @@ All paths are under `client/src`.
 | `shared/` | UI used by more than one place: `editor/`, `wave/` (wave panel, dialogs, popups), `search/` (search store, digests, ensembles), `profiles/`, `waveapps/`, `styles/`, `icons.tsx`. | the library, `shared/` |
 | `app/` | The shell: entry, services, session, navigation, route, registry, chrome, sign-in, settings. | the library, `shared/` |
 | `projections/<id>/` | One folder per projection. `projections/index.ts` is the production list. | the library, `shared/`, `app/`, `planner/` |
-| `planner/` | Planner model, sync and stores. Owned by the planner work. | the library, `shared/`, `app/` types |
+| `planner/` | Planner model and sync (plain), `stores/` (signals), `ui/` (the UI kit). See "Planner". | the library, `shared/`, `app/` types |
 | `platform/` | Reserved: native bridge, notifications, service worker, push. Does not exist yet. | the library, `app/` types |
 | `integration/` | Tests of the library against a real server. | the library |
 
@@ -27,6 +27,11 @@ Rules:
 - `shared/` never imports `app/`, `projections/` or `planner/`.
 - `app/` never imports `projections/`. The two exceptions are
   `app/main.tsx` and `app/registry.test.ts`, which read the production list.
+- `app/` does not import `planner/`. The one exception is
+  `app/services.ts`, which makes `services.planner`.
+- `planner/` imports types only from `app/` (`import type`). What it needs
+  of the application is handed to its constructors.
+- `planner/model` and `planner/sync` import no Preact and no signals.
 - A projection never imports another projection. Move what two of them
   need to `shared/` or `planner/`.
 
@@ -48,6 +53,7 @@ Files in `app/`:
 | `chrome/` | `TopBar`, `ProjectionSwitcher` (+ `switcher.css`), `ShortcutsDialog`, `HostPendingIndicator`. |
 | `auth/` | Sign-in and registration screen. |
 | `settings/` | The settings page. `SettingsPlace.tsx` binds it to the services. |
+| `changesFeed.ts` | `ChangesFeed`: the long poll of `/search/changes`, as a service. |
 | `notifier.ts`, `prefs.ts`, `updateCheck.ts`, `viewport.ts`, `appShell.ts`, `clipboard.ts`, `typeAhead.ts` | Small services and helpers of the shell. |
 | `testing.tsx` | Fakes for unit tests. Not in the build. |
 
@@ -121,7 +127,10 @@ export interface AppServices {
   readonly nav: Navigation;               // the route and how to change it
   readonly projections: ProjectionRegistry;
   readonly update: UpdateCheck | null;
-  readonly shell: ShellState;             // problem line, shortcuts dialog
+  readonly shell: ShellState;             // problem line, notes, shortcuts dialog
+  readonly changes: ChangesFeed;          // tells when the account's waves changed
+  readonly waves: SharedWaves;            // who holds which wave open
+  readonly planner: PlannerServices;      // items, reminders; see "Planner"
   dispose(): void;
 }
 ```
@@ -140,6 +149,11 @@ Useful members:
   `nav.linkFor(route)`: absolute URL. `nav.hrefFor(route)`: `#...`.
 - `shell.report(text)`: show a problem line above the place.
   `shell.report(null)` clears it.
+- `shell.say(text, action?)`: show a note over the place until it is
+  dismissed (a reminder that rings, "The map knows no such place").
+  `action` is one button: `{ label, run }`.
+- `changes.onChange(listener)`: called after each change of the account's
+  waves. `waves`: see "Planner", "Services".
 
 All state is `@preact/signals`. Reading `.value` in a component
 subscribes it.
@@ -228,8 +242,9 @@ a reserved id. `#~settings/<segment>` parses and gives
 - The switcher is drawn twice by `ProjectionSwitcher`: in the top bar
   (`.switcher-top`, wide) and as the last child of `.app`
   (`.switcher-bottom`, phone). CSS shows one. With one projection
-  registered neither is drawn, and the app looks as it did before
-  projections.
+  registered neither is drawn. In a window narrower than 72em the top
+  switcher shows icons only, and "Saved" and the words "Sign out" go, so
+  the search box keeps its room (`switcher.css`).
 - The tab bar pads itself by the bottom safe area (`--safe-bottom`,
   set in `mobile.css`). While it shows, `.app-body` has no bottom padding.
 - At phone width the tab bar is hidden while `route.wave` is not null (a
@@ -281,7 +296,8 @@ a reserved id. `#~settings/<segment>` parses and gives
    from `route.wave`. To show a plain wave use `WavePanel` from
    `shared/wave/WavePanel.tsx`; `projections/conversations/Conversations.tsx`
    shows how to wire its props. To send the user to the wave in
-   Conversations instead: `nav.openWave(waveId)`.
+   Conversations instead: `nav.openWave(waveId)`. A planner projection
+   does none of this by hand: `PlannerLayout` shows the item or the wave.
 6. Put the projection's CSS in its folder and import it from the view.
    Use the tokens of `shared/styles/tokens.css`. Prefix the class names
    with the projection id. The bundle keeps style sheets in the order of
@@ -318,12 +334,307 @@ entry chunk: it finds the build name from its own script URL.
 - Do not make a second `WaveClient`. Do not keep state in module-level
   variables: tests make many services objects in one process.
 
-Known gap, for whoever builds the next projection: the long poll of
-`/search/changes` runs inside `SearchPanel` (Conversations). While another
-projection is shown, the list is not refreshed and no desktop notification
-is raised. Before a second projection ships, move that poll into a service
-(`watchChanges` in `projections/conversations/SearchPanel.tsx`; it feeds
-`services.notifier.add`). The Agenda's unread section needs the same feed.
+The long poll of `/search/changes` is such a service: `services.changes`.
+Desktop notifications and the planner's reminders are raised whichever
+place is shown.
+
+## Planner
+
+The planner is calendar, notes and reminders as one thing: an item. Every
+item is a wave. `planner/README.md` describes the part below the screen
+(`planner/model`, `planner/sync`: plain TypeScript, no Preact, no signals).
+This section is the part above it: the services, the UI kit, and how a
+planner projection is built. Agenda (`projections/agenda/`) is the example.
+
+| Path | What |
+|---|---|
+| `planner/stores/services.ts` | `PlannerServices`: `services.planner`. |
+| `planner/stores/plannerStore.ts` | `PlannerStore`: the items as signals, and every change. |
+| `planner/stores/reminders.ts` | `Reminders`: ringing while open, `nextReminders(n)`. |
+| `planner/stores/ui.ts` | `PlannerUi`: filter words and folds. |
+| `planner/stores/testing.ts` | `FakeSync`: items in memory, for unit tests. |
+| `planner/ui/` | The UI kit. Import from `planner/ui` (its `index.ts`). |
+| `planner/ui/planner.css` | Colour tokens and the shared classes. |
+
+### Services
+
+Three services were added for the planner. All are on `AppServices`.
+
+`services.changes` (`app/changesFeed.ts`) is the one long poll of
+`/search/changes`. It runs while someone is signed in, whatever is shown.
+
+```ts
+class ChangesFeed {
+  readonly generation: ReadonlySignal<number>;   // counts the changes heard
+  onChange(listener: () => void): Unsubscribe;   // after each change
+}
+```
+
+The notices in its answers go to `services.notifier`. A list of waves
+calls `onChange` and searches again (`SearchPanel`, the Agenda's unread
+section). The planner store reads its items again. Do not poll
+`/search/changes` anywhere else.
+
+`services.waves` (`shared/wave/sharedWaves.ts`) counts who holds which
+wave open.
+
+```ts
+class SharedWaves {
+  attach(waveId: string): OpenWave;            // at once; wavelets come later
+  open(waveId: string): Promise<OpenWave>;     // with its wavelets
+  create(): Promise<OpenWave>;
+  release(wave: OpenWave): void;               // one for each of the above
+}
+```
+
+`WaveClient` has one `OpenWave` per wave and `close()` closes it for all.
+So never call `client.openWave` and `wave.close()` in UI code: take the
+wave from `services.waves` and release it there. The wave panel, the
+search panel and the planner do. The wave is closed after the last
+release, once its changes went out. `sharedWaves(client)` gives the same
+object where there are no services (`shared/`).
+
+`services.planner` (`PlannerServices`):
+
+```ts
+class PlannerServices {
+  readonly store: PlannerStore;
+  readonly reminders: Reminders;
+  readonly ui: PlannerUi;
+
+  routeOf(item: Item | string, place?: string): Route | null;  // default place: "agenda"
+  itemOfRoute(route: Route): Item | undefined;
+  openItem(item: Item): void;            // nav.showWave: the item editor, in this place
+  closeItem(): void;                     // nav.showWave(null)
+  openAsConversation(item: Item): void;  // the wave, in Conversations
+  openAsItem(waveId: string): void;      // the item editor, in the Agenda
+  newItem(fields?: NewItem, role?: Role): Promise<Item | null>;  // make, open, drop if left empty
+}
+
+class PlannerStore {
+  readonly items: ReadonlySignal<readonly Item[]>;   // same array until something changes
+  readonly status: ReadonlySignal<PlannerStatus>;
+  readonly ready: ReadonlySignal<boolean>;           // the first round is done
+  readonly byId: ReadonlySignal<ReadonlyMap<string, Item>>;
+  readonly tree: ReadonlySignal<Node[]>;             // model/tree buildTree
+  readonly drafts: ReadonlySignal<ReadonlySet<string>>;
+
+  item(id: string): Item | undefined;
+  itemOfWave(waveId: string): Item | undefined;
+  adopt(waveId: string): Promise<Item | null>;
+  refresh(): Promise<void>;
+  whenSaved(): Promise<void>;
+
+  create(fields?: NewItem): Promise<Item>;
+  home(role: Role): Promise<Item>;                   // the "Scheduled" or "Map" note
+  createIn(role: Role, fields?: NewItem): Promise<Item>;
+  draft(fields?: NewItem, role?: Role): Promise<Item>;
+  leave(id: string): void;                           // drops a draft left empty
+  update(id: string, patch: ItemPatch): Promise<Item>;  // shows at once
+  moveTo(id: string, parent: string | undefined, index: number): Promise<Item>;
+  remove(id: string): Promise<void>;                 // shows at once
+  open(id: string): Promise<OpenItem>;               // for an editor; close() it
+  read(id: string, all?: boolean): void;             // marks the item's wave read
+}
+
+class Reminders {
+  nextReminders(n: number): DueReminder[];   // soonest first
+}
+interface DueReminder { itemId; waveId; at; title; body; tag }
+
+class PlannerUi {
+  readonly query: Signal<string>;                      // the filter words
+  readonly closed: ReadonlySignal<ReadonlySet<string>>;  // folded notes of the tree
+  fold(id: string, closed: boolean): void;
+  readonly folded: ReadonlySignal<ReadonlySet<string>>;  // folded sections, "agenda.todos"
+  foldSection(name: string, folded: boolean): void;
+}
+```
+
+Facts:
+
+- The store has one `PlannerSync` per session. It loads at sign-in and
+  clears at sign-out. It is made with `watch: false`; the changes feed
+  calls `refresh()`. The old robot `planator@<domain>` is ignored.
+- An `Item` object never changes. A change gives a new object and a new
+  `items` array. So `useMemo(() => ..., [items])` works.
+- `update` and `remove` show at once. A failure is told in the shell's
+  problem line and the item is read again. The promises reject too, but a
+  caller need not catch: `void store.update(id, { todo: true })` is fine.
+- Tidy: when the list is whole and a dated item has no parent, the store
+  makes the "Scheduled" note. A view never does that itself.
+- Drafts: `create()` makes a wave at once. `planner.newItem()` makes the
+  item, opens it, and remembers it as a draft. When its editor closes
+  with no text, place or people, the store removes it. A date alone does
+  not keep it.
+- Reminders ring once the list is whole: a note of the shell
+  (`shell.say`, with "Open") and, where the browser allows, a
+  notification (`notifier.show`). What rang is kept in `localStorage`,
+  so a reload does not ring it again. A reminder that passed while the
+  client was closed rings at the next start if it is under 12 hours late.
+- `reminders.nextReminders(n)` is the seam for ringing while the client
+  is closed. The native bridge schedules local notifications from it.
+  `routeOf(reminder.waveId)` is where a tap leads; `formatFragment`
+  (`app/route.ts`) makes the fragment. `tag` is `<waveId>|<ms>`, the same
+  on every path a reminder arrives by.
+- State that must outlive a switch of projection goes into `PlannerUi`.
+  Give a fold a name that starts with the projection id.
+
+### How a projection uses it
+
+```tsx
+import "./calendar.css";
+
+import type { ProjectionProps } from "../../app/projection";
+import { ItemRow, PlannerLayout } from "../../planner/ui";
+
+export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
+  const { planner } = services;
+  const items = planner.store.items.value;        // subscribes
+  const chosen = route.wave?.waveId ?? null;
+  return (
+    <PlannerLayout services={services} route={route} label="Calendar" shape="wide">
+      <div class="pl-view-inner">
+        {items.map((item) => (
+          <ItemRow key={item.id} item={item} chosen={item.waveId === chosen} onOpen={planner.openItem} />
+        ))}
+      </div>
+    </PlannerLayout>
+  );
+}
+```
+
+- List items: read `planner.store.items.value` (or `tree.value`) in the
+  component. Filter with `matches(item, planner.ui.query.value)`.
+- Show "Opening..." while `planner.store.ready.value` is false.
+- Open an item: `planner.openItem(item)`. It sets `route.wave`.
+  `PlannerLayout` then shows the item editor. Never keep "the open item"
+  in local state.
+- Mark the open item in the list: compare `item.waveId` with
+  `route.wave?.waveId`.
+- Create: `planner.newItem(fields, role)`. Use the role `"scheduled"` for
+  an item made on a day and `"map"` for a pin; none for a plain note. For
+  an item that is not to be opened, call `planner.store.create`.
+- Change: `planner.store.update(id, patch)`, `moveTo`, `remove`.
+- A wave that is not an item (the Agenda's unread waves): call
+  `nav.showWave(target)`. `PlannerLayout` shows the wave panel for it.
+- The item editor has "Open as conversation". In Conversations a wave
+  that is an item has the line "Open as item" (`ItemJump`).
+
+### The UI kit
+
+Everything is exported by `planner/ui/index.ts`.
+
+| Export | What |
+|---|---|
+| `PlannerLayout` | The frame of a planner projection: `<main class="app-body">`, the view, and the item or wave of the route beside it. `shape="list"`: the view is a column at the left (Agenda, Notes). `shape="wide"`: the view takes the room, the item opens in a column at the right (Calendar, Map). At phone width one of the two shows. |
+| `ItemPane` | What `PlannerLayout` shows for `route.wave`: `ItemEditor` for an item, `WavePanel` for any other wave. Use it alone only with a layout of your own. |
+| `ItemEditor` | Text, to do, when, how long, remind, where, who, place in the tree, delete. Keyed by item id. |
+| `ItemJump` | The "Open as item" line for the wave panel's `banner`. |
+| `ItemRow`, `ItemMarks` | An item as a row; the reminder, attachment and shared marks. |
+| `DateField` | A date `YYYY-MM-DD` and a time `HH:MM` with a small calendar. |
+| `Icon`, `iconPath` | The planner's icons by name. `iconPath` is for a switcher icon. |
+| `itemTitle`, `firstLine`, `itemDetails`, `itemStart`, `itemWhen`, `away`, `clockNow`, `useClock` | Words about an item and its day. `useClock()` gives today and `HH:mm` and redraws as they move on. |
+| `reminderLabel` | The words of a reminder. |
+
+Dates and the tree are in the model: `import { dates, tree, lanes }
+from "../../planner"`.
+
+### CSS conventions
+
+- `planner/ui/planner.css` holds the tokens `--pl-bg`, `--pl-card`,
+  `--pl-tint`, `--pl-line`, `--pl-text`, `--pl-dim`, `--pl-accent`,
+  `--pl-accent-text`, `--pl-fill`, `--pl-on-accent`, `--pl-danger`,
+  `--pl-ok`, `--pl-shadow`. They are planator's colours, set for the
+  light and the dark theme and for more contrast. Use them, not hex
+  values.
+- The accent has three tokens, so that text passes WCAG AA (the a11y
+  spec checks it): `--pl-accent` for lines, borders and marks without
+  text; `--pl-accent-text` for text in the accent colour; `--pl-fill`
+  for a background that carries `--pl-on-accent` text.
+- The class `pl` on a root gives it the planner's background and text
+  colour, and maps the client's `--c-*` tokens to the planner's inside
+  it. `PlannerLayout` and the editor set it. Outside `pl` nothing
+  changes: Conversations and Settings keep their look.
+- Shared classes start with `pl-`: `pl-view-inner`, `pl-row`, `pl-label`,
+  `pl-hint`, `pl-line`, `pl-input`, `pl-select`, `pl-small`, `pl-chip`,
+  `pl-add`, `pl-link`, `pl-icon`. A projection's own classes start with
+  its id.
+- Tree lines: `pl-rail`, `is-on`, `pl-elbow`, `is-last`. The comment in
+  `planner.css` says how a row uses them with `tree.flatten`.
+- Sizes are rem and em, never px for text or spacing, so the text size
+  setting scales them. A phone target is at least 2.75rem high.
+- Phone first. Write the phone layout plain and put the wide one in
+  `@container app (min-width: 48em)`.
+
+### How to port a planator view
+
+The source is `planator/web/src/lib/ui/<View>.svelte`.
+
+1. Make the projection (see "How to add a projection"). Register it after
+   `agenda`. The id is already in `app/registry.test.ts`.
+2. Render `PlannerLayout` as the root. It is the `main` element.
+3. Replace planator's stores:
+
+   | planator | here |
+   |---|---|
+   | `visible()`, `store.items` | `planner.store.items.value` |
+   | `store.ready` | `planner.store.ready.value` |
+   | `find(id)` | `planner.store.item(id)` |
+   | `ui.open = id` | `planner.openItem(item)` |
+   | `ui.open === id` | `route.wave?.waveId === item.waveId` |
+   | `ui.open = null` | `planner.closeItem()` |
+   | `ui.query` | `planner.ui.query.value` |
+   | `create(fields)` then open | `planner.newItem(fields)` |
+   | `createIn(role, fields)` then open | `planner.newItem(fields, role)` |
+   | `change(id, key, value)` | `planner.store.update(id, { [key]: value })` |
+   | `moveTo`, `remove` | `planner.store.moveTo`, `planner.store.remove` |
+   | `tree.closed[id]`, `fold(id, on)` | `planner.ui.closed.value.has(id)`, `planner.ui.fold(id, on)` |
+   | `toast(text)` | `services.shell.say(text)` |
+   | `<Editor id panes>` | nothing: `PlannerLayout` shows it |
+   | `<Icon name size={16}>` | `<Icon name />` (`size` is in em) |
+   | `item.remote`, `item.deleted` | gone: every item is a wave; a removed item is not in the list |
+
+   Several `change` calls in a row become one `update` with one patch.
+4. `$derived` becomes `useMemo` over `items` (or a plain expression).
+   `$state` becomes `useState`. `$effect` becomes `useEffect`.
+5. Move the view's `<style>` into `<id>.css`. Prefix the classes with the
+   id. Replace `var(--bg)` and the like by `var(--pl-bg)`. Turn px into
+   rem (16px is 1rem). Replace `@media (max-width: ...)` by the container
+   queries of "Layout".
+6. Put the view's controls (filter, "New", a month switcher) into the top
+   bar: `createPortal(<...>, topBarSlot)`. `Agenda.tsx` reuses the
+   classes `search-head`, `search-box` and `search-new` there.
+7. Sub-views (month and week, a day) go into `route.path`, not into state.
+8. Write `e2e/app/<id>.spec.ts` and `e2e/app/<id>.phone.spec.ts`.
+   `e2e/app/support/planner.ts` has `switchTo`, `newItem`, `editor`,
+   `itemText`, `setDate`, `wallIn`, `realProblems`, `noSidewaysScroll`.
+   For unit tests of a view use `FakeSync`:
+   `testServices(PROJECTIONS, { plannerSync: () => sync })`.
+9. Add screenshots to `e2e/visual/planner.spec.ts` and look at them.
+
+Pitfalls:
+
+- Do not call `PlannerSync` or make a second one. Use the store.
+- Do not make the "Scheduled" or "Map" note yourself. Use `newItem` with
+  a role, or `store.home(role)`.
+- Do not open or close waves with the client. `store.open(id)` is only
+  for an editor of the text; the item editor has it already.
+- No "Planator" in text the user sees. The data document keeps that name.
+- `findPlace` (the Map's place search) and map tiles are blocked by the
+  content security policy until the server allows their hosts. The
+  editor shows "Find" and "On the map" only when a projection with the
+  id `map` is registered.
+- A text typed into the item editor shows in `items` a moment later, not
+  at once: it goes through the wave.
+- An item is a wave, and what its owner writes would make it an unread
+  wave. `create` and `update` of the store mark the owner's own writing
+  read (the text and the info line, not what others wrote under it), and
+  the item editor marks all of it read. A view that writes to an item's
+  wave in another way calls `store.read(id)` after it.
+- The a11y spec
+  (`e2e/app/a11y.spec.ts`) checks the Agenda and the item editor with
+  axe; add a new view there.
 
 ## Testing
 
@@ -365,8 +676,9 @@ Each projection gets a `<id>.phone.spec.ts` next to its desktop spec.
   registry must never hold a fake projection, so `e2e/shell/harness/` is
   a page that starts the real app with one more projection ("Probe"),
   served by Vite with the API proxied to the test server
-  (`e2e/shell/support.ts`). Once a second real projection is registered,
-  the built client can be tested directly.
+  (`e2e/shell/support.ts`). The built client has two projections now
+  (Conversations, Agenda); `e2e/app/agenda*.spec.ts` test its switcher
+  and tab bar directly.
 - Screenshot tests (`npm run test:visual`) compare pixels of the built
   client. They need Docker (`DOCKER="sudo -n docker"` where it needs
   sudo). CI runs them. Run them after any change to CSS or to the order of

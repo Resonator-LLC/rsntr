@@ -251,6 +251,8 @@ impl AccountStore {
                     .execute([id.address()])?;
                 conn.prepare_cached("DELETE FROM access_tokens WHERE address = ?1")?
                     .execute([id.address()])?;
+                conn.prepare_cached("DELETE FROM web_push_subscriptions WHERE address = ?1")?
+                    .execute([id.address()])?;
                 Ok(())
             })
             .await

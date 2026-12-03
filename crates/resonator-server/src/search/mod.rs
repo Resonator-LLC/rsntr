@@ -478,6 +478,15 @@ impl SearchService {
         self.inner.notice_sink.set(Box::new(sink)).is_ok()
     }
 
+    /// Hands `user` a notice made elsewhere (the planner job's
+    /// reminders). It reaches open clients like the notices made here: it
+    /// waits for `/search/changes` and wakes a waiting request. It is not
+    /// given to the [`SearchService::on_notice`] sink: whoever makes a
+    /// notice also decides about pushing it.
+    pub fn notify(&self, user: &ParticipantId, notice: Notice) {
+        self.inner.hand_out(vec![(user.clone(), notice)]);
+    }
+
     /// Detaches from the wave bus and stops the indexer.
     pub fn shutdown(&self) {
         if let Some(id) = lock(&self.inner.bus_subscription).take() {
@@ -646,6 +655,11 @@ impl Inner {
                 sink(user, notice);
             }
         }
+        self.hand_out(out);
+    }
+
+    /// Keeps notices for their people and wakes their waiting requests.
+    fn hand_out(&self, out: Vec<(ParticipantId, Notice)>) {
         let now = tokio::time::Instant::now();
         {
             let mut users = lock(&self.generations.users);

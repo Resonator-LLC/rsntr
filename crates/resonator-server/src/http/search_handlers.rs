@@ -304,9 +304,12 @@ pub(super) async fn changes(
 }
 
 /// A notice as `/search/changes` lists it.
+///
+/// A `reminder` notice has three more fields, `itemId`, `route` and
+/// `tag`, and its `author` is null (`docs/reminders.md`).
 fn notice_json(notice: &Notice) -> serde_json::Value {
     let ids = ModernIdSerialiser;
-    json!({
+    let mut out = json!({
         "kind": notice.kind.as_str(),
         "waveId": ids.serialise_wave_id(&notice.wavelet.wave_id).ok(),
         "waveletId": ids.serialise_wavelet_id(&notice.wavelet.wavelet_id).ok(),
@@ -315,7 +318,14 @@ fn notice_json(notice: &Notice) -> serde_json::Value {
         "title": notice.title,
         "snippet": notice.snippet,
         "time": notice.time,
-    })
+    });
+    if let Some(reminder) = &notice.reminder {
+        out["author"] = serde_json::Value::Null;
+        out["itemId"] = json!(reminder.item_id);
+        out["route"] = json!(reminder.route);
+        out["tag"] = json!(reminder.tag);
+    }
+    out
 }
 
 #[cfg(test)]

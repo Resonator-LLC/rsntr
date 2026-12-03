@@ -65,14 +65,14 @@
 .calendar-spans {
   display: none;
 }
-@container app (min-width: 48em) {
-  .calendar-bar {
-    padding-bottom: 0;
-  }
-  .calendar-bar-btn {
-    min-height: 2.125rem;
-    min-width: 2.125rem;
-  }
+/* The spans are buttons side by side where the bar has room for all of
+   them, and a menu where it has not: the room is what the switcher and
+   the status leave in the top bar, so it is measured, not guessed from
+   the width of the window. */
+.topbar-search:has(> .calendar-bar) {
+  container: calendar-bar / inline-size;
+}
+@container calendar-bar (min-width: 31em) {
   .calendar-span-pick {
     display: none;
   }
@@ -83,6 +83,16 @@
     padding: 0.125rem;
     border: 1px solid var(--c-topbar-text-2);
     border-radius: 0.5625rem;
+  }
+}
+@container app (min-width: 48em) {
+  .calendar-bar {
+    padding-bottom: 0;
+  }
+  .calendar-bar-btn,
+  .calendar-span-select {
+    min-height: 2.125rem;
+    min-width: 2.125rem;
   }
   .calendar-span {
     min-height: 1.875rem;

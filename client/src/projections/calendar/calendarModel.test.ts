@@ -4,9 +4,11 @@ import { newItem, type Item } from "../../planner";
 import {
   addWallMinutes,
   byDay,
+  chosen,
   clockOf,
   column,
   inMonth,
+  isSpan,
   minutesAt,
   moveByDays,
   moveSegment,
@@ -41,6 +43,56 @@ describe("the place in the route", () => {
     expect(step({ span: "week", day: "2026-12-03" }, -1).day).toBe("2026-11-26");
     expect(step({ span: "month", day: "2026-03-31" }, -1).day).toBe("2026-02-28");
     expect(step({ span: "year", day: "2026-12-03" }, 1)).toEqual({ span: "year", day: "2027-12-03" });
+  });
+
+  test("a path with no span shows the span last looked at", () => {
+    expect(placeOf([], "2026-12-04", "week")).toEqual({ span: "week", day: "2026-12-04" });
+    expect(placeOf([], "2026-12-04", null)).toEqual({ span: "month", day: "2026-12-04" });
+    // what was kept is not a span any more: a month
+    expect(placeOf([], "2026-12-04", "decade")).toEqual({ span: "month", day: "2026-12-04" });
+    // the path's own span comes first
+    expect(placeOf(["day"], "2026-12-04", "week")).toEqual({ span: "day", day: "2026-12-04" });
+    expect(isSpan("ahead")).toBe(true);
+    expect(isSpan("soon")).toBe(false);
+    expect(isSpan(null)).toBe(false);
+  });
+
+  test("the week ahead is seven days from a day on, and a day chosen in it does not move it", () => {
+    // a Thursday: the seven days start there, not on the Monday
+    const ahead = placeOf(["ahead", "2026-12-03"], "2026-01-01");
+    expect(ahead).toEqual({ span: "ahead", day: "2026-12-03" });
+    expect(shownDays(ahead)).toEqual([
+      "2026-12-03",
+      "2026-12-04",
+      "2026-12-05",
+      "2026-12-06",
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+    ]);
+    expect(titleOf(ahead)).toBe("2026-12-03 to 2026-12-09");
+    // a day chosen in it: the same seven days, and the path says both
+    const picked = chosen(ahead, "2026-12-05");
+    expect(picked).toEqual({ span: "ahead", day: "2026-12-05", from: "2026-12-03" });
+    expect(pathOf(picked)).toEqual(["ahead", "2026-12-05", "2026-12-03"]);
+    expect(placeOf(pathOf(picked), "2026-01-01")).toEqual(picked);
+    expect(shownDays(picked)).toEqual(shownDays(ahead));
+    expect(titleOf(picked)).toBe("2026-12-03 to 2026-12-09");
+    // the first day chosen again: the short path
+    expect(pathOf(chosen(picked, "2026-12-03"))).toEqual(["ahead", "2026-12-03"]);
+    // a day outside the seven starts seven new days
+    expect(chosen(picked, "2026-12-20")).toEqual({ span: "ahead", day: "2026-12-20" });
+    expect(chosen(picked, "2026-12-01")).toEqual({ span: "ahead", day: "2026-12-01" });
+    // a step moves the seven days and the chosen day with them
+    expect(step(ahead, 1)).toEqual({ span: "ahead", day: "2026-12-10" });
+    expect(step(picked, -1)).toEqual({ span: "ahead", day: "2026-11-28", from: "2026-11-26" });
+    // a first day the chosen day is not within seven days of is dropped
+    expect(placeOf(["ahead", "2026-12-05", "2026-11-01"], "2026-01-01")).toEqual({ span: "ahead", day: "2026-12-05" });
+    expect(placeOf(["ahead", "2026-12-05", "2026-12-09"], "2026-01-01")).toEqual({ span: "ahead", day: "2026-12-05" });
+    expect(placeOf(["ahead", "2026-12-05", "soon"], "2026-01-01")).toEqual({ span: "ahead", day: "2026-12-05" });
+    // in the other spans a chosen day is just the day
+    expect(chosen({ span: "month", day: "2026-12-03" }, "2026-12-05")).toEqual({ span: "month", day: "2026-12-05" });
+    expect(placeOf(["week", "2026-12-05", "2026-12-03"], "2026-01-01")).toEqual({ span: "week", day: "2026-12-05" });
   });
 
   test("the days shown and the heading", () => {

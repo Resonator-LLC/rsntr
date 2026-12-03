@@ -1,6 +1,7 @@
-// The Calendar projection: a day, a week, a month or a year of days, each
-// with what is on it. The span and the chosen day are the route's path
-// (`#~calendar/week/2026-12-03`). A day and a week are days side by side
+// The Calendar projection: a day, a week, the week ahead, a month or a
+// year of days, each with what is on it. The span and the chosen day are
+// the route's path (`#~calendar/week/2026-12-03`); a path with no span
+// (`#~calendar`, the switcher's link) shows the span last looked at. A day and a week are days side by side
 // with the hours down them (TimeGrid). The chosen day lists its items
 // underneath. An item opens beside the calendar, or over it at phone
 // width. Ported from planator's Month and TimeGrid.
@@ -19,8 +20,10 @@ import {
   type Span,
   SPANS,
   byDay,
+  chosen as chosenIn,
   daysBetween,
   inMonth,
+  isSpan,
   moveByDays,
   pathOf,
   placeOf,
@@ -55,8 +58,13 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
   const { store, ui } = planner;
   const { today, clock } = useClock();
 
-  const place = placeOf(route.path, today);
+  const place = placeOf(route.path, today, ui.calendarSpan.value);
   const { span, day: selected } = place;
+  // the span of the route is the one to come back to
+  const named = route.path[0];
+  useEffect(() => {
+    if (isSpan(named)) ui.keepCalendarSpan(named);
+  }, [named]);
   const items = store.items.value;
   const ready = store.ready.value;
   const words = ui.query.value;
@@ -70,20 +78,20 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
   // a day chosen stays in what is shown where it can; a day of another
   // month shows that month
   const pick = (day: string): void => {
-    if (day !== selected) go({ span, day });
+    if (day !== selected) go(chosenIn(place, day));
   };
   const open = (segment: Segment): void => {
     const keep = span === "month" ? inMonth(place, segment.day) : span === "year" || days.includes(segment.day);
     const item = segment.item;
     if (item.waveId === undefined) return;
     if (keep && segment.day !== selected) {
-      go({ span, day: segment.day }, { waveId: item.waveId, waveletId: null, blipId: null });
+      go(chosenIn(place, segment.day), { waveId: item.waveId, waveletId: null, blipId: null });
     } else {
       planner.openItem(item);
     }
   };
   const add = (day: string, time?: string, duration?: number): void => {
-    if (day !== selected) go({ span, day });
+    if (day !== selected) go(chosenIn(place, day));
     void planner.newItem(
       { start: time ? `${day}T${time}` : day, ...(duration !== undefined ? { duration } : {}) },
       "scheduled",
@@ -119,7 +127,7 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
 
   // ---- the top bar: before, today, after, and how much to show ----
 
-  const spanName = SPANS.find((s) => s.span === span)!.name.toLowerCase();
+  const spanName = span === "ahead" ? "seven days" : SPANS.find((s) => s.span === span)!.name.toLowerCase();
   const bar = (
     <div class="calendar-bar">
       <button
@@ -308,7 +316,7 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
 
         {span === "month" ? month : null}
         {span === "year" ? yearView : null}
-        {span === "day" || span === "week" ? (
+        {span === "day" || span === "week" || span === "ahead" ? (
           <TimeGrid
             days={days}
             segments={segments}

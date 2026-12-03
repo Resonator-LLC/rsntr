@@ -102,3 +102,16 @@ export async function addNote(page: Page, text: string, under?: string): Promise
   await page.locator("[data-action=done]").click();
   await expect(noteNode(page, text)).toBeVisible();
 }
+
+/**
+ * Shows a span of the Calendar ("week", "month"): by its button where the
+ * top bar has room for the buttons, else by the menu.
+ */
+export async function showSpan(page: Page, span: string): Promise<void> {
+  const button = page.locator(`.calendar-span[data-span=${span}]`);
+  if (await button.isVisible()) {
+    await button.click();
+  } else {
+    await page.locator(".calendar-span-select").selectOption(span);
+  }
+}

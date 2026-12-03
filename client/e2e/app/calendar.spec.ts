@@ -7,7 +7,8 @@
 import { type Page, expect, test } from "@playwright/test";
 
 import { type User, createUser, shoot, signIn, watchProblems } from "./support/app";
-import { editor, hash, itemText, newItem, realProblems, setDate, switchTo } from "./support/planner";
+import { editor, hash, itemText, newItem, noSidewaysScroll, realProblems } from "./support/planner";
+import { setDate, showSpan, switchTo } from "./support/planner";
 import { TestServers } from "./support/servers";
 
 test.describe.configure({ mode: "serial" });
@@ -35,6 +36,30 @@ async function open(page: Page, user: User): Promise<void> {
 const cell = (page: Page, day: string) => page.locator(`.calendar-cell[data-day="${day}"]`);
 const column = (page: Page, day: string) => page.locator(`.calendar-tg-day[data-day="${day}"]`);
 const saved = (page: Page) => expect(page.locator(".topbar-saved")).toHaveText("Saved", { timeout: 15_000 });
+
+/** The parts of the top bar are side by side, inside the bar and the window, and none lies over another. */
+async function barHolds(page: Page): Promise<void> {
+  const off = await page.evaluate(() => {
+    const shown = (el: Element): boolean => el.getClientRects().length > 0;
+    const parts = [
+      ...document.querySelectorAll(".topbar > *, .calendar-bar > *"),
+    ].filter((el) => shown(el) && !el.classList.contains("topbar-search"));
+    const out: string[] = [];
+    parts.forEach((part, i) => {
+      const r = part.getBoundingClientRect();
+      if (r.left < -1 || r.right > window.innerWidth + 1) out.push(`${part.className} leaves the window`);
+      for (const other of parts.slice(i + 1)) {
+        const q = other.getBoundingClientRect();
+        const across = Math.min(r.right, q.right) - Math.max(r.left, q.left);
+        const down = Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top);
+        if (across > 1 && down > 1) out.push(`${part.className} is over ${other.className}`);
+      }
+    });
+    return out;
+  });
+  expect(off, `the top bar at ${page.viewportSize()!.width}px`).toEqual([]);
+  await noSidewaysScroll(page);
+}
 
 /** Scrolls the hours so that a minute of the day is in the middle. */
 async function scrollTo(page: Page, minutes: number): Promise<void> {
@@ -83,7 +108,7 @@ test("an item made in the Agenda: in the month and the week, opened, and the rou
   await shoot(page, "calendar-month-wide");
 
   // The week: the span and the day go into the route.
-  await page.locator(".calendar-span[data-span=week]").click();
+  await showSpan(page, "week");
   expect(hash(page)).toBe("#~calendar/week/2026-12-03");
   await expect(page.locator(".calendar-title")).toHaveText("2026-11-30 to 2026-12-06");
   const timed = column(page, "2026-12-03").locator(".calendar-tchip");
@@ -121,16 +146,81 @@ test("an item made in the Agenda: in the month and the week, opened, and the rou
   expect(hash(page)).toBe("#~calendar/week/2026-12-03");
 
   // A day, then the month again; the browser's back button goes back.
-  await page.locator(".calendar-span[data-span=day]").click();
+  await showSpan(page, "day");
   expect(hash(page)).toBe("#~calendar/day/2026-12-03");
   await expect(page.locator(".calendar-title")).toHaveText("Thu 2026-12-03");
   await expect(page.locator(".calendar-tchip")).toContainText("Dinner with Ben");
   await page.goBack();
   expect(hash(page)).toBe("#~calendar/week/2026-12-03");
-  await page.locator(".calendar-span[data-span=month]").click();
+  await showSpan(page, "month");
   expect(hash(page)).toBe("#~calendar/month/2026-12-03");
   await page.reload();
   await expect(cell(page, "2026-12-03").locator(".calendar-chip")).toContainText("Dinner with Ben");
+  expect(realProblems(problems)).toEqual([]);
+});
+
+test("the week ahead; the calendar comes back as it was left", async ({ page }) => {
+  const problems = watchProblems(page);
+  await open(page, alice);
+  await switchTo(page, "calendar");
+  // A browser that has not seen the Calendar shows a month.
+  await expect(page.locator(".calendar")).toHaveAttribute("data-span", "month");
+
+  // Seven days from the chosen day on (a Thursday), not from the Monday.
+  await showSpan(page, "ahead");
+  expect(hash(page)).toBe("#~calendar/ahead/2026-12-03");
+  await expect(page.locator(".calendar-title")).toHaveText("2026-12-03 to 2026-12-09");
+  await expect(page.locator(".calendar-tg-head")).toHaveCount(7);
+  await expect(page.locator(".calendar-tg-head").first()).toHaveAttribute("data-day", "2026-12-03");
+  await expect(column(page, "2026-12-03").locator(".calendar-tchip")).toContainText("Dinner with Ben");
+  // In this window the top bar has no room for five buttons: the spans
+  // are a menu, and nothing of the bar lies over anything else.
+  await expect(page.locator(".calendar-spans")).toBeHidden();
+  await expect(page.locator(".calendar-span-select")).toHaveValue("ahead");
+  await barHolds(page);
+  // A wider window has the room: buttons, and still nothing runs over.
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await expect(page.locator(".calendar-spans")).toBeVisible();
+  await expect(page.locator(".calendar-span-select")).toBeHidden();
+  await expect(page.locator(".calendar-span[data-span=ahead]")).toHaveAttribute("aria-pressed", "true");
+  await barHolds(page);
+  // A narrow one, and very large text: the menu again.
+  for (const width of [800, 1000, 1150]) {
+    await page.setViewportSize({ width, height: 800 });
+    await barHolds(page);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // A day chosen in them does not move them; the route names both days.
+  await page.locator('.calendar-tg-head[data-day="2026-12-05"]').click();
+  expect(hash(page)).toBe("#~calendar/ahead/2026-12-05/2026-12-03");
+  await expect(page.locator(".calendar-title")).toHaveText("2026-12-03 to 2026-12-09");
+  await expect(page.locator("#calendar-list-head")).toHaveText("Sat 2026-12-05");
+  await expect(page.locator(".calendar-tg-head").first()).toHaveAttribute("data-day", "2026-12-03");
+  // On: the next seven days, the chosen day with them.
+  await page.locator("[data-action=after]").click();
+  expect(hash(page)).toBe("#~calendar/ahead/2026-12-12/2026-12-10");
+  await expect(page.locator(".calendar-title")).toHaveText("2026-12-10 to 2026-12-16");
+  await page.locator("[data-action=today]").click();
+  expect(hash(page)).toBe("#~calendar/ahead/2026-12-03");
+
+  // Left for another view and come back through the switcher: the route
+  // names no span, and the Calendar shows the one it was left on.
+  await switchTo(page, "agenda");
+  await switchTo(page, "calendar");
+  expect(hash(page)).toBe("#~calendar");
+  await expect(page.locator(".calendar")).toHaveAttribute("data-span", "ahead");
+  await expect(page.locator(".calendar-title")).toHaveText("2026-12-03 to 2026-12-09");
+  await expect(page.locator(".calendar-span-select")).toHaveValue("ahead");
+  // And after a reload: the browser keeps it.
+  await page.reload();
+  await expect(page.locator(".calendar")).toHaveAttribute("data-span", "ahead");
+  // A route that names a span wins over what was kept.
+  await page.evaluate(() => (location.hash = "#~calendar/year/2026-12-03"));
+  await expect(page.locator(".calendar")).toHaveAttribute("data-span", "year");
+  await switchTo(page, "agenda");
+  await switchTo(page, "calendar");
+  await expect(page.locator(".calendar")).toHaveAttribute("data-span", "year");
   expect(realProblems(problems)).toEqual([]);
 });
 
@@ -160,7 +250,7 @@ test("make an item on a day, and over a range of hours", async ({ page }) => {
   await expect(cell(page, "2026-12-14").locator(".calendar-chip")).toHaveCount(0);
 
   // A drag over the hours of Friday, 09:00 to 10:30.
-  await page.locator(".calendar-span[data-span=week]").click();
+  await showSpan(page, "week");
   expect(hash(page)).toBe("#~calendar/week/2026-12-14");
   await page.locator("[data-action=before]").click();
   expect(hash(page)).toBe("#~calendar/week/2026-12-07");
@@ -199,7 +289,7 @@ test("move an item to another day and time, and make it longer", async ({ page }
   await expect(editor(page)).toHaveCount(0);
 
   // In the week: Planning from Friday 09:00 to Thursday 11:00.
-  await page.locator(".calendar-span[data-span=week]").click();
+  await showSpan(page, "week");
   const planning = page.locator(".calendar-tchip", { hasText: "Planning" });
   await expect(planning).toBeVisible();
   await scrollTo(page, 10 * 60);
@@ -228,7 +318,7 @@ test("move an item to another day and time, and make it longer", async ({ page }
   await expect(editor(page).getByLabel("Time", { exact: true })).toHaveValue("11:00");
   await expect(editor(page).getByLabel("Hours")).toHaveValue("2");
   await page.locator("[data-action=done]").click();
-  await page.locator(".calendar-span[data-span=month]").click();
+  await showSpan(page, "month");
   await cell(page, "2026-12-05").locator(".calendar-chip").click();
   await expect(editor(page).getByLabel("Date", { exact: true })).toHaveValue("2026-12-05");
   await expect(editor(page).getByLabel("Time", { exact: true })).toHaveValue("18:00");

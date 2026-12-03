@@ -11,6 +11,8 @@
     <string name="on_this_phone">On this phone</string>
     <string name="on_this_phone_hint">Resonator runs inside the app. No account to make; your waves stay here and sync with your other devices.</string>
     <string name="use_this_phone">Use this phone</string>
+    <string name="channel_reminders">Reminders</string>
+    <string name="channel_messages">Messages</string>
     <string name="on_a_server">On a server</string>
     <string name="on_a_server_hint">Sign in to an account on a server, or make one.</string>
     <string name="server_address">Server address</string>

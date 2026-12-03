@@ -80,4 +80,10 @@ android {
 
 dependencies {
     implementation("net.java.dev.jna:jna:5.15.0@aar")
+    // WebMessageListener: the bridge to the client's page, for one origin.
+    implementation("androidx.webkit:webkit:1.12.1")
+
+    testImplementation("junit:junit:4.13.2")
+    // org.json as on the phone (the android.jar of unit tests has only stubs).
+    testImplementation("org.json:json:20240303")
 }

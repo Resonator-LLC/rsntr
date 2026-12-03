@@ -11,6 +11,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -46,6 +47,12 @@ class MainActivity : Activity() {
     private lateinit var serverField: EditText
     private lateinit var serverError: TextView
     private lateinit var chooserButtons: List<Button>
+    private lateinit var bridge: NativeBridge
+    /** Whether the activity is shown (between onStart and onStop). */
+    var inFront = false
+        private set
+    /** Called with Android's answer to the notification question. */
+    private var notificationAsked: (() -> Unit)? = null
     private var loadedUrl: String? = null
     /** Set when another start page loads: Back must not lead to the old one. */
     private var clearHistory = false
@@ -56,9 +63,22 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildViews()
+        bridge = NativeBridge(this) { host.isNodeUrl(it) }
         host = NodeHost(applicationContext) { render(it) }
         host.start()
-        intent?.data?.let { host.open(it.toString()) }
+        // Not again when Android brings the activity back from the recents.
+        val replayed = savedInstanceState != null ||
+            ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        handle(intent, route = !replayed)
+    }
+
+    /** A tapped notification opens its route; a `resonator:` link goes to the host. */
+    private fun handle(intent: Intent?, route: Boolean) {
+        if (intent?.action == Notifications.ACTION_OPEN) {
+            if (route) Notifications.routeOf(intent)?.let { bridge.opened(it) }
+        } else {
+            intent?.data?.let { host.open(it.toString()) }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -220,6 +240,8 @@ class MainActivity : Activity() {
                 if (state.url != loadedUrl) {
                     loadedUrl = state.url
                     clearHistory = true
+                    // Only this origin gets the bridge, from this load on.
+                    bridge.allow(webView, state.url)
                     webView.loadUrl(state.url)
                 }
             }
@@ -258,17 +280,27 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.data?.let { host.open(it.toString()) }
+        handle(intent, route = true)
     }
 
     override fun onStart() {
         super.onStart()
+        inFront = true
         host.foreground()
     }
 
     override fun onStop() {
         super.onStop()
+        inFront = false
         host.background()
+    }
+
+    /** Asks for the notification permission (Android 13 and later); `done` runs after the answer. */
+    fun askNotificationPermission(done: () -> Unit) {
+        if (Build.VERSION.SDK_INT < 33) return done()
+        notificationAsked?.invoke()
+        notificationAsked = done
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS)
     }
 
     override fun onDestroy() {
@@ -306,6 +338,12 @@ class MainActivity : Activity() {
             grantAllowed(request)
             return
         }
+        if (requestCode == NOTIFICATIONS) {
+            val done = notificationAsked
+            notificationAsked = null
+            done?.invoke()
+            return
+        }
         super.onRequestPermissionsResult(requestCode, permissions, results)
     }
 
@@ -319,6 +357,10 @@ class MainActivity : Activity() {
 
     private inner class Client : WebViewClient() {
         override fun onPageCommitVisible(view: WebView, url: String) = applyTextScale(view)
+
+        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+            bridge.pageStarted()
+        }
 
         override fun onPageFinished(view: WebView, url: String) {
             applyTextScale(view)
@@ -410,6 +452,7 @@ class MainActivity : Activity() {
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         private const val PICK_FILES = 1
         private const val MEDIA_CAPTURE = 2
+        private const val NOTIFICATIONS = 3
 
         /** The page's media resources and the Android permission each needs. */
         private val MEDIA_PERMISSIONS = mapOf(

@@ -71,6 +71,16 @@ Caddy setup used for the official servers.
 
   Each entry is `https://host[:port]`; the host may start with `*.`. No
   paths. Other entries are refused at startup.
+- `place_search_hosts` lists the origins the web client may connect to
+  to find a place by its name (a Nominatim service, used by the map). The
+  content security policy allows them in `connect-src`, and `GET /session`
+  hands them to the client, which uses the first. The default is
+  OpenStreetMap's Nominatim; name your own instead, or `[]` to turn place
+  search off. The entries are checked as for `image_hosts`:
+
+  ```toml
+  place_search_hosts = ["https://nominatim.openstreetmap.org"]
+  ```
 - `resonator backup <path>` copies the database safely while the server
   runs.
 - `GET /healthz` answers when the server is up.

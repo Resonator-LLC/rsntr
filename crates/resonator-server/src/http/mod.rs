@@ -540,10 +540,18 @@ const SECURITY_HEADERS: [(&str, &str); 4] = [
 
 /// The content security policy of every response that sets none of its
 /// own. Images may also come from the configured `image_hosts` (map
-/// tiles); config validation keeps them plain origins.
+/// tiles), and the page may connect to the `place_search_hosts` (place
+/// search). `connect-src 'self'` keeps the WebSocket to the server's own
+/// origin, as `default-src 'self'` did. Config validation keeps the hosts
+/// plain origins.
 fn content_security_policy(config: &Config) -> String {
     let mut policy = "default-src 'self'; img-src 'self'".to_owned();
     for host in &config.image_hosts {
+        policy.push(' ');
+        policy.push_str(host);
+    }
+    policy.push_str("; connect-src 'self'");
+    for host in &config.place_search_hosts {
         policy.push(' ');
         policy.push_str(host);
     }
@@ -1015,7 +1023,8 @@ mod tests {
 
     #[test]
     fn image_hosts_go_into_img_src_only() {
-        const REST: &str = "; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+        const REST: &str = "; connect-src 'self' https://nominatim.openstreetmap.org; \
+                            frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
         let policy = |hosts: &[&str]| {
             content_security_policy(&Config {
                 image_hosts: hosts.iter().map(|&host| host.to_owned()).collect(),
@@ -1037,5 +1046,25 @@ mod tests {
             policy(&[]),
             format!("default-src 'self'; img-src 'self'{REST}")
         );
+    }
+
+    #[test]
+    fn place_search_hosts_go_into_connect_src_only() {
+        const HEAD: &str = "default-src 'self'; img-src 'self' https://tile.openstreetmap.org";
+        const TAIL: &str = "; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+        let policy = |hosts: &[&str]| {
+            content_security_policy(&Config {
+                place_search_hosts: hosts.iter().map(|&host| host.to_owned()).collect(),
+                ..Config::default()
+            })
+        };
+        assert_eq!(
+            policy(&["https://search.example.com:8443", "https://*.example.org"]),
+            format!(
+                "{HEAD}; connect-src 'self' https://search.example.com:8443 \
+                 https://*.example.org{TAIL}"
+            )
+        );
+        assert_eq!(policy(&[]), format!("{HEAD}; connect-src 'self'{TAIL}"));
     }
 }

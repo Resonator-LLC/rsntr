@@ -174,6 +174,27 @@ describe("session", () => {
     expect((await none.getSession()).otherServers).toBe(undefined);
   });
 
+  test("getSession names the image and place search hosts", async () => {
+    const { api: http } = api(
+      json({
+        domain: "a.example",
+        id: "seed",
+        websocket_address: "x:1",
+        image_hosts: ["https://tile.openstreetmap.org", "http://plain.example", "https://x/;", 3],
+        place_search_hosts: ["https://search.example.com:8443"],
+      }),
+    );
+    const session = await http.getSession();
+    expect(session.imageHosts).toEqual(["https://tile.openstreetmap.org"]);
+    expect(session.placeSearchHosts).toEqual(["https://search.example.com:8443"]);
+    const { api: none } = api(
+      json({ domain: "a.example", id: "seed", websocket_address: "x:1", image_hosts: [] }),
+    );
+    const bare = await none.getSession();
+    expect(bare.imageHosts).toBe(undefined);
+    expect(bare.placeSearchHosts).toBe(undefined);
+  });
+
   test("getSession tells whether the server federates", async () => {
     const { api: http } = api(
       json({ domain: "a.example", id: "seed", websocket_address: "x:1", federation: true }),

@@ -312,6 +312,8 @@ A large projection (Map) can load its code when first shown: make
 `component` a small wrapper that does `import("./MapView")` and renders a
 "Loading..." line until it resolves. Keep `app/updateCheck.ts` in the
 entry chunk: it finds the build name from its own script URL.
+`projections/map/index.tsx` does this; its e2e spec checks that the
+entry chunk holds no Leaflet.
 
 ## Stores
 
@@ -446,6 +448,7 @@ interface DueReminder { itemId; waveId; at; title; body; tag }
 
 class PlannerUi {
   readonly query: Signal<string>;                      // the filter words
+  readonly mapPosition: Signal<MapPosition | null>;    // where the Map last looked
   readonly closed: ReadonlySignal<ReadonlySet<string>>;  // folded notes of the tree
   fold(id: string, closed: boolean): void;
   readonly folded: ReadonlySignal<ReadonlySet<string>>;  // folded sections, "agenda.todos"
@@ -623,10 +626,16 @@ Pitfalls:
 - Do not open or close waves with the client. `store.open(id)` is only
   for an editor of the text; the item editor has it already.
 - No "Planator" in text the user sees. The data document keeps that name.
-- `findPlace` (the Map's place search) and map tiles are blocked by the
-  content security policy until the server allows their hosts. The
-  editor shows "Find" and "On the map" only when a projection with the
-  id `map` is registered.
+- The content security policy allows map tiles only from the server's
+  `image_hosts` and place search only to its `place_search_hosts`; both
+  come in the session info (`imageHosts`, `placeSearchHosts`). Use the
+  first entry, never a host of your own. The editor shows "On the map"
+  only when a projection with the id `map` is registered, and "Find" only
+  when place search is allowed too.
+- The CSP has no `data:` in `img-src`. A library that sets a data: URL on
+  an image breaks it (Leaflet does to stop a tile:
+  `projections/map/quietTiles.ts`). The e2e specs fail on any
+  `securitypolicyviolation` (`e2e/app/support/map.ts`, `watchCsp`).
 - A text typed into the item editor shows in `items` a moment later, not
   at once: it goes through the wave.
 - An item is a wave, and what its owner writes would make it an unread

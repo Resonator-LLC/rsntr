@@ -1,0 +1,225 @@
+/* The Map. Colours are the planner's tokens (planner/ui/planner.css); the
+   pins are planator's. Leaflet's own sheet comes with the map's chunk. */
+
+.map {
+  gap: 0.75rem;
+}
+.map-frame {
+  position: relative;
+}
+.map-canvas {
+  height: max(18rem, calc(100dvh - 18rem));
+  border: 1px solid var(--pl-line);
+  border-radius: 0.625rem;
+  overflow: hidden;
+  background: var(--pl-tint);
+  /* under the top bar and the dialogs, whatever Leaflet stacks inside */
+  isolation: isolate;
+  z-index: 0;
+  font: inherit;
+}
+.map-canvas.is-pinning,
+.map-canvas.is-pinning .leaflet-grab {
+  cursor: crosshair;
+}
+.map-tools {
+  position: absolute;
+  top: 0.625rem;
+  right: 0.625rem;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.375rem;
+  max-width: calc(100% - 4.5rem);
+}
+.map-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.5rem;
+  background: var(--pl-card);
+  color: var(--pl-text);
+  font: inherit;
+  font-size: 0.875em;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+  cursor: pointer;
+}
+.map-tool.is-on {
+  border-color: var(--pl-fill);
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+}
+.map-tool:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.map-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  font-size: 0.9em;
+}
+.map-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.map-kind input {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--pl-accent);
+}
+.map .pl-hint {
+  margin: 0;
+}
+.map-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.map-section-head {
+  margin: 0;
+  color: var(--pl-dim);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.map-listed {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.map-at {
+  padding: 0 0.75rem;
+  font-size: 0.85em;
+}
+.map-named {
+  display: flex;
+  gap: 0.375rem;
+  align-items: stretch;
+}
+.map-named-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.625rem;
+  background: var(--pl-card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.map-named-open:hover {
+  border-color: var(--pl-accent);
+}
+.map-named-open.is-chosen {
+  box-shadow: 0 0 0 1.5px var(--pl-accent);
+}
+.map-named-title {
+  font-weight: 600;
+}
+.map-find {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.625rem;
+  background: var(--pl-card);
+  color: var(--pl-text);
+  font: inherit;
+  font-size: 0.88em;
+  cursor: pointer;
+}
+.map-find:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---- inside the map: Leaflet makes these, outside the view's markup ---- */
+
+.map-canvas .leaflet-control-attribution {
+  font-size: 0.75rem;
+}
+.map-canvas .leaflet-control-attribution a {
+  color: #0b57a8;
+}
+.map-canvas .map-pin-wrap {
+  overflow: visible;
+}
+/* The marker is a 28px box centred on the point (PIN_BOX in MapView.tsx):
+   the dot in its middle, the name to the right of it. */
+.map-pin {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.map-pin-dot {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--pl-fill);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 50%);
+}
+.map-pin-name {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + 0.75rem);
+  max-width: 11rem;
+  overflow: hidden;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.3rem;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+  color: #1b1b1f;
+  font: 600 0.75rem/1.2 system-ui, sans-serif;
+  text-overflow: ellipsis;
+}
+.map-pin.is-open .map-pin-dot {
+  background: #1b1b1f;
+}
+.map-pin.is-open .map-pin-name {
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+}
+.leaflet-marker-icon:focus-visible .map-pin-name {
+  outline: 2px solid var(--pl-accent);
+  outline-offset: 1px;
+}
+.map-me {
+  position: absolute;
+  top: -0.5rem;
+  left: -0.5rem;
+  width: 1rem;
+  height: 1rem;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #2f7de1;
+  box-shadow:
+    0 0 0 6px rgb(47 125 225 / 25%),
+    0 1px 4px rgb(0 0 0 / 50%);
+}
+
+@container app (min-width: 48em) {
+  .map-canvas {
+    height: max(24rem, calc(100dvh - 13rem));
+  }
+}

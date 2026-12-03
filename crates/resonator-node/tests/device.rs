@@ -584,3 +584,19 @@ fn a_device_loads_map_tiles_from_openstreetmap_unless_told_otherwise() {
     assert_eq!(own.image_hosts, ["https://tiles.example.com"]);
     assert!(device_config(dir.path(), "image_hosts = [\"https://x.example/;\"]\n").is_err());
 }
+
+#[test]
+fn a_device_searches_places_with_nominatim_unless_told_otherwise() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(
+        config(dir.path()).place_search_hosts,
+        ["https://nominatim.openstreetmap.org"]
+    );
+    let none = device_config(
+        dir.path(),
+        "place_search_hosts = []\n[federation]\nenabled = false\n[person]\nenabled = false\n",
+    )
+    .unwrap();
+    assert!(none.place_search_hosts.is_empty());
+    assert!(device_config(dir.path(), "place_search_hosts = [\"http://x.example\"]\n").is_err());
+}

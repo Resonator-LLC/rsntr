@@ -6,6 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { type Browser, type BrowserContextOptions, type Page, chromium, devices, expect, test, webkit } from "@playwright/test";
 
 import { type User, createUser, signIn } from "./support/app";
+import { pin as mapPin, routeMap } from "./support/map";
 import { editor, itemText, newItem, section, switchTo } from "./support/planner";
 import { TestServers } from "./support/servers";
 
@@ -136,6 +137,40 @@ for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
       await editor(page).locator("[data-action=done]").click();
       await expect(section(page, "todos").locator(".agenda-card")).toContainText("Buy bread");
       expect.soft(await violations(page), "agenda, with an item").toEqual([]);
+      await context.close();
+    });
+  }
+}
+
+for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${client} ${colorScheme}: no WCAG violations in the Map`, async () => {
+      const user = await createUser(servers, `map${client}${colorScheme}`);
+      const context = await browsers[engine]!.newContext({ ...options, colorScheme });
+      const page = await context.newPage();
+      await routeMap(page, servers.baseUrl);
+      await page.goto(servers.baseUrl);
+      await signIn(page, user);
+      await switchTo(page, "map");
+      await expect(page.locator(".leaflet-tile-loaded").first()).toBeVisible();
+      expect.soft(await violations(page), "map, empty").toEqual([]);
+
+      await page.locator("[data-action=pin]").click();
+      await page.locator(".map-canvas").click({ position: { x: 120, y: 160 } });
+      await expect(itemText(page)).toBeVisible();
+      await itemText(page).click();
+      await page.keyboard.type("Picnic");
+      await expect(mapPin(page, "Picnic")).toHaveCount(1);
+      await editor(page).locator("[data-action=done]").click();
+      await switchTo(page, "agenda");
+      await newItem(page, "Visit Gyumri");
+      await editor(page).getByLabel("Place").fill("Gyumri");
+      await editor(page).getByLabel("Place").press("Enter");
+      await editor(page).locator("[data-action=done]").click();
+      await switchTo(page, "map");
+      await expect(page.locator(".map-named")).toHaveCount(1);
+      await expect(mapPin(page, "Picnic")).toBeVisible();
+      expect.soft(await violations(page), "map, with a pin and a place to find").toEqual([]);
       await context.close();
     });
   }

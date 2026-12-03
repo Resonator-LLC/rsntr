@@ -68,7 +68,7 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
 
   const go = (to: Place, wave = route.wave): void => nav.go(projectionRoute(route.place, pathOf(to), wave));
   // a day chosen stays in what is shown where it can; a day of another
-  // month turns the month
+  // month shows that month
   const pick = (day: string): void => {
     if (day !== selected) go({ span, day });
   };

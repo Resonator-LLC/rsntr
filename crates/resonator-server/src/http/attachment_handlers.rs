@@ -481,7 +481,7 @@ pub(super) async fn info(
 /// Room for the parts of an upload form that are not the file.
 const FORM_OVERHEAD: u64 = 64 * 1024;
 
-fn upload_error(error: AttachmentError) -> Response {
+pub(super) fn upload_error(error: AttachmentError) -> Response {
     match error {
         AttachmentError::TooLarge { max } => failure(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -499,7 +499,7 @@ fn upload_error(error: AttachmentError) -> Response {
     }
 }
 
-fn multipart_error(error: MultipartError) -> Response {
+pub(super) fn multipart_error(error: MultipartError) -> Response {
     let status = error.status();
     if status == StatusCode::PAYLOAD_TOO_LARGE {
         failure(status, "The upload is too large.")

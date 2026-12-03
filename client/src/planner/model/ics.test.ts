@@ -54,12 +54,14 @@ describe("the calendar file", () => {
         event({
           title: "Wine; bread, cheese",
           note: "line one\nline two",
+          location: "Abovyan 1; back room \\ yard",
           url: "https://rsntr.net/planator/#wave=x",
         }),
       ],
       NOW,
     );
-    expect(ics).toContain("SUMMARY:Wine\; bread\\, cheese");
+    expect(ics).toContain("SUMMARY:Wine\\; bread\\, cheese\r\n");
+    expect(ics).toContain("LOCATION:Abovyan 1\\; back room \\\\ yard\r\n");
     expect(ics).toContain(
       "DESCRIPTION:line one\\nline two\\n\\nhttps://rsntr.net/planator/#wave=x",
     );

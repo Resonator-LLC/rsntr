@@ -302,6 +302,28 @@ calendar = true           # let accounts have a calendar address
 A reminder rings once per account, at most 15 minutes late. See
 [`docs/reminders.md`](docs/reminders.md).
 
+### The inbox address
+
+The server can give each account a secret inbox address
+(`/inbox/<token>`). What is posted there becomes a planner item of the
+account: a text, a link, a picture or a file. It is for Shortcuts,
+scripts and other services. Off by default:
+
+```toml
+[planner]
+inbox = true                      # let accounts have an inbox address
+# inbox_max_bytes = 26214400      # largest post; default 25 MiB
+# inbox_posts_per_hour = 60       # per address; 0 = no limit
+```
+
+```sh
+curl -d 'buy milk' https://example.com/inbox/<token>
+```
+
+Whoever has the address can add items, so keep it out of proxy logs.
+Accepted bodies, limits and an iOS Shortcut are in
+[`docs/inbox-address.md`](docs/inbox-address.md).
+
 ## Wave apps
 
 Small programs that live in a wave: a gadget in a blip names a bundle (a

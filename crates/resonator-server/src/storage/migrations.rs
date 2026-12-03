@@ -645,6 +645,19 @@ CREATE TABLE calendar_addresses (
 ) WITHOUT ROWID;
 "#,
     },
+    Migration {
+        name: "planner: inbox addresses",
+        sql: r#"
+-- Inbox addresses (docs/inbox-address.md): a secret URL per account;
+-- what is posted there becomes a planner item of the account. Only the
+-- SHA-256 of the token in the URL is stored.
+CREATE TABLE inbox_addresses (
+    address    TEXT PRIMARY KEY,
+    token_hash BLOB NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL
+) WITHOUT ROWID;
+"#,
+    },
 ];
 
 const INITIAL: Migration = Migration {

@@ -25,7 +25,7 @@ use resonator_model::operation::WaveletOperation;
 use resonator_server::clock::ManualClock;
 use resonator_server::config::{Config, Mode};
 use resonator_server::planner::{GRACE, Planner};
-use resonator_server::storage::ReminderRow;
+use resonator_server::storage::{ReminderRow, SecretKind};
 use resonator_server::waveserver::WaveServer;
 use resonator_server::web_push::crypto::{
     decrypt, encode_base64url, generate_secret, public_bytes,
@@ -950,7 +950,10 @@ async fn the_calendar_address_is_made_renewed_and_dropped() {
     assert_eq!(status, json!({"exists": true, "created_at": NOW}));
     let store = rig.planner().store();
     let stored = store
-        .calendar_address_by_hash(Sha256::digest(token.as_bytes()).to_vec())
+        .secret_address_by_hash(
+            SecretKind::Calendar,
+            Sha256::digest(token.as_bytes()).to_vec(),
+        )
         .await
         .unwrap()
         .expect("stored by its hash");
@@ -1159,7 +1162,7 @@ async fn on_a_device_the_calendar_file_is_for_loopback_only() {
         let hash = Sha256::digest(token.as_bytes()).to_vec();
         let store = rig.planner().store();
         store
-            .set_calendar_address(me.address(), hash, NOW)
+            .set_secret_address(SecretKind::Calendar, me.address(), hash, NOW)
             .await
             .unwrap();
         let local = rig.server.get(&path, None).await;

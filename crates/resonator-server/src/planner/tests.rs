@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 use resonator_model::docop::{Attributes, BootstrapDocument, DocOpBuilder};
 use serde::Deserialize;
 
+use resonator_model::doc::{DocumentSink, StandaloneDocument, XmlFragment};
+
 use super::ics::{Event, calendar};
+use super::inbox::{Picture, item_document, item_fields};
 use super::item::{Item, read_item_from};
 
 /// A node of a document: text, or an element.
@@ -63,6 +66,24 @@ struct Case {
     text_time: i64,
     /// What is read; null if this is not an item.
     expect: Option<Expected>,
+    /// Set if the node writes this item itself, for a post to an inbox
+    /// address: what it writes it from.
+    inbox: Option<Posted>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Posted {
+    id: String,
+    text: String,
+    files: Vec<PostedFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PostedFile {
+    attachment: String,
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -161,6 +182,66 @@ fn items_are_read_as_the_client_reads_them() {
         assert_eq!(due, wanted, "{name}: reminders");
         assert_eq!(item.when_line(), expected.line, "{name}: line");
     }
+}
+
+/// The cases marked `inbox` are items as the node writes them. The
+/// client's test of the same file reads them, so what is written here is
+/// what the client reads.
+#[test]
+fn the_inbox_writes_items_the_client_reads() {
+    let fixtures = fixtures();
+    let mut seen = 0;
+    for case in &fixtures.cases {
+        let Some(posted) = &case.inbox else {
+            continue;
+        };
+        seen += 1;
+        let name = &case.name;
+        let files: Vec<Picture> = posted
+            .files
+            .iter()
+            .map(|file| Picture {
+                attachment: file.attachment.clone(),
+                name: file.name.clone(),
+            })
+            .collect();
+        let content = item_document(&posted.text, &files).expect("the text");
+        let mut text = BootstrapDocument::new();
+        text.consume(content.as_op()).expect("content");
+        // The elements and the text; the fixtures hold no annotations.
+        assert_eq!(
+            XmlFragment::from_initialization(&content),
+            XmlFragment::from_initialization(
+                &document(case.text.as_deref().expect("text")).as_operation()
+            ),
+            "{name}: text"
+        );
+        let mut fields = StandaloneDocument::default();
+        fields
+            .mutable()
+            .append_xml(&item_fields(&posted.id).expect("the fields"))
+            .expect("fields");
+        assert_eq!(
+            fields.document().to_xml_string(),
+            document(case.fields.as_deref().expect("fields")).to_xml_string(),
+            "{name}: fields"
+        );
+        // And the node reads back what it wrote.
+        let item = read_item_from(Some(fields.document()), Some(&text), case.text_time)
+            .unwrap_or_else(|| panic!("{name}: an item"));
+        let expected = case.expect.as_ref().expect("an item");
+        assert_eq!(item.id, posted.id, "{name}: id");
+        assert_eq!(item.title, expected.title, "{name}: title");
+        assert_eq!(item.note, expected.note, "{name}: note");
+        assert!(item.reminders.is_empty() && item.start.is_none(), "{name}");
+        // The first line is marked as the wave's title.
+        assert_eq!(
+            resonator_model::conversation::title::extract_title(&text),
+            expected.title,
+            "{name}: wave title"
+        );
+    }
+    assert!(seen >= 3, "the test file lost its inbox cases");
 }
 
 #[test]

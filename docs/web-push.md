@@ -23,8 +23,8 @@ service worker receives, and what the client has to do. The node side is
   [notifications.md](notifications.md), made at the same moment and for the
   same people: local participants, not the author, not people who muted
   the wave (for messages).
-- **Reminders.** The node has a function for them (see "Reminders"). The
-  job that knows when a reminder is due is not built yet.
+- **Reminders.** The planner job pushes a reminder when it is due, if
+  `[planner] reminders` is on. See [reminders.md](reminders.md).
 
 A subscription says which kinds it wants: `message`, `added`, `reminder`.
 The node sends a browser only the kinds it asked for.
@@ -181,6 +181,7 @@ The `push` event carries one JSON object, UTF-8, at most 2048 bytes
   "waveId": "example.com/w+abc",
   "waveletId": "example.com/conv+root",
   "blipId": "b+x1",
+  "itemId": null,
   "route": null,
   "tag": "example.com/w+abc/b+x1",
   "time": 1795702683000
@@ -197,9 +198,10 @@ Every field is always present; some are `null`.
 | `snippet` | string | For `message`: the start of the message's text. For `added`: the message the adder wrote, or empty. For `reminder`: the reminder's text, may be empty. At most 600 bytes. |
 | `author` | string or null | The address of who wrote the message or added the person. `null` for `reminder`. |
 | `authorName` | string or null | The author's display name: the name they set, else the name made from the address (`alice.smith@...` gives `Alice Smith`). At most 100 bytes. `null` for `reminder`. |
-| `waveId` | string or null | The wave, as in `/search/changes`. `null` for `reminder`. |
+| `waveId` | string or null | The wave, as in `/search/changes`. For `reminder`: the wave of the planner item, or `null` if the caller gave none. |
 | `waveletId` | string or null | The wavelet. `null` for `reminder`. |
 | `blipId` | string or null | The message to open. `null` for `added` without a message, and for `reminder`. |
+| `itemId` | string or null | For `reminder`: the id of the planner item, or `null` if the caller gave none. `null` for `message` and `added`. |
 | `route` | string or null | For `reminder`: the path in the client to open on a tap. It starts with `/` and is at most 512 bytes. `null` for `message` and `added`: the client builds the address from `waveId` and `blipId`. |
 | `tag` | string | Pass it as the notification's `tag`. See below. At most 200 bytes for `reminder`. |
 | `time` | number | Milliseconds since the epoch. For notices: the time of the last change of the message. For reminders: when the node pushed it. |
@@ -213,7 +215,8 @@ title are cut further.
 notification of the same notice (`Notifier.tag` in
 `client/src/ui/app/notifier.ts`). So when a tab is open and also shows the
 notice, the two notifications replace each other and the person sees one.
-For `reminder` the tag is what the reminder job chose.
+For `reminder` the tag is what the reminder job chose:
+`<waveId>/reminder/<due time in ms>`, the tag of the `reminder` notice.
 
 **What to show.** The text the open client shows today is: title = the
 wave's title (or a fallback when empty); body = `<authorName>: <snippet>`
@@ -364,8 +367,8 @@ When an account is removed, its subscriptions go with it.
 
 ## Reminders
 
-The node has one function for pushing a reminder. A later job (reminders
-due) will call it:
+The node has one function for pushing a reminder. The planner job
+([reminders.md](reminders.md)) calls it when a reminder is due:
 
 ```rust
 impl WebPush {
@@ -381,13 +384,16 @@ pub struct Reminder {
     pub body: String,
     pub route: String,
     pub tag: String,
+    pub wave_id: Option<String>,   // `waveId` of the message
+    pub item_id: Option<String>,   // `itemId` of the message
 }
 ```
 
 `WebPush` is `AppState::web_push` (an `Option`; `None` when Web Push is
 off). The call only queues and returns at once. It fails if `route` does
 not start with `/` or is over 512 bytes, if `tag` is empty or over 200
-bytes, or if the queue is full. The reminder goes to every browser of the
+bytes, if `wave_id` or `item_id` is over 200 bytes, or if the queue is
+full. The reminder goes to every browser of the
 account that wants the `reminder` kind, with the retries and limits above.
 Nothing is reported back about delivery.
 
@@ -395,7 +401,6 @@ Nothing is reported back about delivery.
 
 - The service worker, the Settings switch and the "Add to Home Screen"
   help are the client's part.
-- The job that reads items and knows when a reminder is due.
 - Real push services (Apple, Google, Mozilla) were not contacted. The
   tests use a push service inside the test.
 - Changing the server key on purpose. There is one key; a new one means

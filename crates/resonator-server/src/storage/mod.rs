@@ -17,6 +17,7 @@ mod federation_store;
 mod ledger_store;
 mod migrations;
 mod pending_store;
+mod planner_store;
 mod profile_store;
 mod robot_store;
 mod web_push_store;
@@ -47,6 +48,7 @@ pub use ledger_store::{
 };
 pub use migrations::SCHEMA_VERSION;
 pub use pending_store::{PendingStore, PendingSubmit};
+pub use planner_store::{CalendarAddress, PlannerStore, ReminderRow};
 pub use profile_store::{ProfileRecord, ProfileStore, StoredProfile};
 pub use robot_store::{AgentTrigger, AgentUsage, RobotRegistration, RobotStore, TriggerState};
 pub use web_push_store::{PutOutcome, WebPushStore, WebPushSubscription};
@@ -362,6 +364,11 @@ impl Database {
     /// The Web Push subscriptions of the accounts.
     pub fn web_push_store(&self) -> WebPushStore {
         WebPushStore::new(self.clone())
+    }
+
+    /// What the planner job keeps, and the calendar addresses.
+    pub fn planner_store(&self) -> PlannerStore {
+        PlannerStore::new(self.clone())
     }
 
     /// Number of writes queued or running; at most

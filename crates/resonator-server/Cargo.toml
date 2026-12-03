@@ -40,6 +40,10 @@ clap = { version = "4", features = ["derive", "env"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 getrandom = "0.3"
 async-trait = "0.1"
+# Time zones for planner items (docs/reminders.md). The zone database is
+# compiled in, so nothing is read from the system: the same on a server and
+# in a phone's sandbox. Pure Rust.
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 rusqlite = { version = "0.41", features = ["bundled", "hooks", "limits"] }
 serde = { version = "1", features = ["derive"] }

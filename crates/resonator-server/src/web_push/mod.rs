@@ -88,7 +88,7 @@ impl PushKind {
 }
 
 /// A reminder to push, see [`WebPush::push_reminder`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reminder {
     /// The notification's title. Cut to [`MAX_TITLE_BYTES`].
     pub title: String,
@@ -102,6 +102,11 @@ pub struct Reminder {
     /// and (while undelivered) at the push service. At most
     /// [`MAX_TAG_BYTES`], not empty.
     pub tag: String,
+    /// The wave the reminder is about, as `domain/id`, for a client that
+    /// opens it without the route. At most [`MAX_ID_BYTES`].
+    pub wave_id: Option<String>,
+    /// The planner item the reminder is of. At most [`MAX_ID_BYTES`].
+    pub item_id: Option<String>,
 }
 
 /// Why a push was not queued.
@@ -113,6 +118,8 @@ pub enum PushError {
     BadRoute,
     #[error("the reminder's tag must be 1 to 200 bytes")]
     BadTag,
+    #[error("the reminder's wave id and item id must be at most 200 bytes each")]
+    BadId,
 }
 
 /// Limits of the message a browser gets, in bytes of UTF-8.
@@ -121,6 +128,7 @@ pub const MAX_SNIPPET_BYTES: usize = 600;
 pub const MAX_NAME_BYTES: usize = 100;
 pub const MAX_ROUTE_BYTES: usize = 512;
 pub const MAX_TAG_BYTES: usize = 200;
+pub const MAX_ID_BYTES: usize = 200;
 /// The whole message as JSON is at most this; push services take about
 /// 4 KB.
 pub const MAX_PAYLOAD_BYTES: usize = 2048;
@@ -261,6 +269,11 @@ fn notice_payload(notice: &Notice, author_name: &str) -> serde_json::Value {
     let tag = match notice.kind {
         NoticeKind::Added => format!("{wave_id}/added"),
         NoticeKind::Message => format!("{wave_id}/{}", notice.blip_id.as_deref().unwrap_or("")),
+        // Reminders are pushed with `push_reminder`, not as notices.
+        NoticeKind::Reminder => match &notice.reminder {
+            Some(reminder) => reminder.tag.clone(),
+            None => format!("{wave_id}/reminder"),
+        },
     };
     json!({
         "v": PAYLOAD_VERSION,
@@ -272,6 +285,7 @@ fn notice_payload(notice: &Notice, author_name: &str) -> serde_json::Value {
         "waveId": wave_id,
         "waveletId": ids.serialise_wavelet_id(&notice.wavelet.wavelet_id).ok(),
         "blipId": notice.blip_id,
+        "itemId": notice.reminder.as_ref().map(|reminder| reminder.item_id.as_str()),
         "route": null,
         "tag": tag,
         "time": notice.time,
@@ -286,9 +300,10 @@ fn reminder_payload(reminder: &Reminder, time: i64) -> serde_json::Value {
         "snippet": truncate(&reminder.body, MAX_SNIPPET_BYTES),
         "author": null,
         "authorName": null,
-        "waveId": null,
+        "waveId": reminder.wave_id,
         "waveletId": null,
         "blipId": null,
+        "itemId": reminder.item_id,
         "route": reminder.route,
         "tag": reminder.tag,
         "time": time,
@@ -461,6 +476,10 @@ impl WebPush {
         if reminder.tag.is_empty() || reminder.tag.len() > MAX_TAG_BYTES {
             return Err(PushError::BadTag);
         }
+        let too_long = |id: &Option<String>| id.as_ref().is_some_and(|id| id.len() > MAX_ID_BYTES);
+        if too_long(&reminder.wave_id) || too_long(&reminder.item_id) {
+            return Err(PushError::BadId);
+        }
         self.enqueue(account, Content::Reminder(reminder))
     }
 
@@ -496,6 +515,7 @@ impl Inner {
             Content::Notice(notice) => match notice.kind {
                 NoticeKind::Message => PushKind::Message,
                 NoticeKind::Added => PushKind::Added,
+                NoticeKind::Reminder => PushKind::Reminder,
             },
             Content::Reminder(_) => PushKind::Reminder,
         };
@@ -671,6 +691,7 @@ mod tests {
             title: title.to_owned(),
             snippet: snippet.to_owned(),
             time: 1_795_702_683_000,
+            reminder: None,
         }
     }
 
@@ -713,6 +734,7 @@ mod tests {
                 "waveId": "example.com/w+abc",
                 "waveletId": "example.com/conv+root",
                 "blipId": "b+x1",
+                "itemId": null,
                 "route": null,
                 "tag": "example.com/w+abc/b+x1",
                 "time": 1_795_702_683_000_i64,
@@ -733,8 +755,10 @@ mod tests {
             &Reminder {
                 title: "Dentist".to_owned(),
                 body: "In 30 minutes".to_owned(),
-                route: "/#/agenda/example.com/w+abc".to_owned(),
-                tag: "reminder/example.com/w+abc".to_owned(),
+                route: "/waveref/example.com/w+abc".to_owned(),
+                tag: "example.com/w+abc/reminder/5".to_owned(),
+                wave_id: Some("example.com/w+abc".to_owned()),
+                item_id: Some("mx7nkf9r0fvnm".to_owned()),
             },
             5,
         );
@@ -747,11 +771,12 @@ mod tests {
                 "snippet": "In 30 minutes",
                 "author": null,
                 "authorName": null,
-                "waveId": null,
+                "waveId": "example.com/w+abc",
                 "waveletId": null,
                 "blipId": null,
-                "route": "/#/agenda/example.com/w+abc",
-                "tag": "reminder/example.com/w+abc",
+                "itemId": "mx7nkf9r0fvnm",
+                "route": "/waveref/example.com/w+abc",
+                "tag": "example.com/w+abc/reminder/5",
                 "time": 5,
             })
         );

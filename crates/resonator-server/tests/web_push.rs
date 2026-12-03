@@ -738,6 +738,7 @@ async fn finished_messages_and_being_added_are_pushed_encrypted() {
             "waveId": "example.com/w+one",
             "waveletId": "example.com/conv+root",
             "blipId": blip,
+            "itemId": null,
             "route": null,
             "tag": format!("example.com/w+one/{blip}"),
             "time": message["time"],
@@ -904,6 +905,8 @@ fn reminder(title: &str) -> Reminder {
         body: "In 30 minutes".to_owned(),
         route: "/#/agenda/example.com/w+abc".to_owned(),
         tag: "reminder/example.com/w+abc".to_owned(),
+        wave_id: None,
+        item_id: None,
     }
 }
 
@@ -955,6 +958,7 @@ async fn reminders_reach_the_browsers_that_want_them() {
             "waveId": null,
             "waveletId": null,
             "blipId": null,
+            "itemId": null,
             "route": "/#/agenda/example.com/w+abc",
             "tag": "reminder/example.com/w+abc",
             "time": message["time"],

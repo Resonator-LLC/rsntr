@@ -200,6 +200,9 @@ pub enum NoticeKind {
     Message,
     /// Someone added the user to the wave.
     Added,
+    /// A reminder of a planner item is due (`docs/reminders.md`). Not
+    /// made here: the planner job hands these in.
+    Reminder,
 }
 
 impl NoticeKind {
@@ -207,6 +210,7 @@ impl NoticeKind {
         match self {
             NoticeKind::Message => "message",
             NoticeKind::Added => "added",
+            NoticeKind::Reminder => "reminder",
         }
     }
 }
@@ -225,6 +229,22 @@ pub struct Notice {
     pub snippet: String,
     /// Milliseconds since the epoch.
     pub time: i64,
+    /// Set for [`NoticeKind::Reminder`] only.
+    pub reminder: Option<ReminderNotice>,
+}
+
+/// What a reminder notice says beyond the wave: for these `blip_id` is
+/// `None` and `author` empty, `title` is the item's title, `snippet` its
+/// when and where, and `time` the moment the reminder was due.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReminderNotice {
+    /// The id of the planner item.
+    pub item_id: String,
+    /// A path of this server that opens the item's wave.
+    pub route: String,
+    /// The tag of the notification: the same in the notice and in the
+    /// push of one reminder, so that the two replace each other.
+    pub tag: String,
 }
 
 /// The notices of a candidate, from the wavelet as it is now: for every
@@ -285,6 +305,7 @@ pub(crate) fn resolve(
         title: title.clone(),
         snippet: snippet.clone(),
         time: candidate.time,
+        reminder: None,
     };
     let participants = wavelet.participants();
     let local = |p: &ParticipantId| p.domain() == local_domain;

@@ -73,6 +73,34 @@ impl TestServer {
         }
     }
 
+    /// [`TestServer::start_in`] with the clock of the services given, for
+    /// tests that move time.
+    pub async fn start_in_with_clock(
+        dir: TempDir,
+        clock: std::sync::Arc<dyn resonator_server::clock::Clock>,
+        configure: impl FnOnce(&mut Config),
+    ) -> Self {
+        let mut config = Self::config_in(&dir);
+        configure(&mut config);
+        let options = resonator_server::waveserver::WaveServerOptions::from_config(&config);
+        let app = App::prepare_with_clock(&config, options, clock)
+            .await
+            .expect("prepare server")
+            .serve(resonator_server::http::placeholder_routes())
+            .await
+            .expect("start server");
+        let addr = app.local_addrs()[0];
+        TestServer {
+            app: Some(app),
+            addr,
+            http: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("http client"),
+            dir,
+        }
+    }
+
     /// Shuts the server down and hands back its directory.
     pub async fn stop(mut self) -> TempDir {
         if let Some(app) = self.app.take() {

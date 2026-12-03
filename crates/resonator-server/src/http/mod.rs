@@ -17,6 +17,7 @@
 
 mod attachment_handlers;
 mod auth_handlers;
+mod calendar_handlers;
 mod device_handlers;
 mod ledger_handlers;
 mod person_handlers;
@@ -73,6 +74,9 @@ pub struct AppInner {
     pub socket: Arc<SocketContext>,
     /// Web Push; `None` unless `[web_push] enabled` (never in device mode).
     pub web_push: Option<crate::web_push::WebPush>,
+    /// The planner job (reminders, the calendar address); `None` unless
+    /// `[planner]` sets one of them.
+    pub planner: Option<crate::planner::Planner>,
     /// Wave apps; `None` unless `[apps] enabled`.
     #[cfg(feature = "apps")]
     pub apps: Option<crate::apps::AppManager>,
@@ -81,6 +85,8 @@ pub struct AppInner {
     /// Set by federation: answers `/federation/probe`.
     remote_probe: std::sync::OnceLock<Arc<dyn RemoteProbe>>,
     probe_limiter: std::sync::Mutex<crate::auth::rate_limit::WindowLimiter>,
+    /// Requests for calendar files, per client address.
+    calendar_limiter: std::sync::Mutex<crate::auth::rate_limit::WindowLimiter>,
     /// Device mode: the one account and the loopback token.
     device: Option<DeviceAccess>,
     /// Set by federation in person mode: the person settings and
@@ -109,7 +115,19 @@ impl AppState {
     /// attachments directory cannot be used. Must be called within a tokio
     /// runtime.
     pub fn new(config: Config, server: WaveServer) -> std::io::Result<Self> {
-        let auth = AuthService::new(server.database(), AuthSettings::from_config(&config));
+        Self::new_with_clock(config, server, Arc::new(crate::clock::SystemClock))
+    }
+
+    /// [`AppState::new`] with the time source given: sessions, the
+    /// ledger, Web Push and the planner job take their time from it.
+    /// Tests pass a clock they move.
+    pub fn new_with_clock(
+        config: Config,
+        server: WaveServer,
+        clock: Arc<dyn crate::clock::Clock>,
+    ) -> std::io::Result<Self> {
+        let auth =
+            AuthService::with_clock(server.database(), AuthSettings::from_config(&config), clock);
         let frontend = ClientFrontend::new(server.clone());
         let search = SearchService::with_policy(
             server.clone(),
@@ -190,6 +208,13 @@ impl AppState {
         if let Some(push) = web_push.clone() {
             search.on_notice(move |user, notice| push.push_notice(user, notice));
         }
+        let planner = crate::planner::Planner::from_config(
+            &config,
+            &server,
+            &search,
+            web_push.clone(),
+            Arc::clone(auth.clock()),
+        );
         let kept = config.device_token.as_ref().map(|token| token.0.clone());
         let device = config
             .device_address()
@@ -245,6 +270,7 @@ impl AppState {
             ledger,
             socket,
             web_push,
+            planner,
             #[cfg(feature = "apps")]
             apps,
             shutdown,
@@ -252,6 +278,10 @@ impl AppState {
             probe_limiter: std::sync::Mutex::new(crate::auth::rate_limit::WindowLimiter::new(
                 probe_handlers::PROBES_PER_MINUTE,
                 60_000,
+            )),
+            calendar_limiter: std::sync::Mutex::new(crate::auth::rate_limit::WindowLimiter::new(
+                calendar_handlers::FILES_PER_TEN_MINUTES,
+                10 * 60 * 1000,
             )),
             device,
             person_control: std::sync::OnceLock::new(),
@@ -665,6 +695,11 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         Some(_) => web_push_handlers::routes(),
         None => Router::new(),
     };
+    // Absent unless the calendar address is on.
+    let calendar = match &state.planner {
+        Some(planner) if planner.settings().calendar => calendar_handlers::routes(),
+        _ => Router::new(),
+    };
     Router::new()
         .route("/healthz", get(wave::healthz))
         .route("/metrics", get(wave::metrics))
@@ -770,6 +805,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .route("/waves/delete", axum::routing::post(wave::delete_wave))
         .merge(ledger_handlers::routes(&state))
         .merge(web_push)
+        .merge(calendar)
         .merge(extra)
         .layer(DefaultBodyLimit::max(state.config.http_max_body_size))
         .layer(axum::middleware::from_fn_with_state(

@@ -19,7 +19,7 @@ All paths are under `client/src`.
 | `app/` | The shell: entry, services, session, navigation, route, registry, chrome, sign-in, settings. | the library, `shared/` |
 | `projections/<id>/` | One folder per projection. `projections/index.ts` is the production list. | the library, `shared/`, `app/`, `planner/` |
 | `planner/` | Planner model, sync and stores. Owned by the planner work. | the library, `shared/`, `app/` types |
-| `platform/` | Reserved: native bridge, notifications, service worker, push. Does not exist yet. | the library, `app/` types |
+| `platform/` | What the page asks of what runs it: the native bridge of the apps and the reminder scheduler today; service worker and push later. See "Platform". | the library, `app/` types, `app/appShell.ts` |
 | `integration/` | Tests of the library against a real server. | the library |
 
 Rules:
@@ -29,6 +29,8 @@ Rules:
   `app/main.tsx` and `app/registry.test.ts`, which read the production list.
 - A projection never imports another projection. Move what two of them
   need to `shared/` or `planner/`.
+- Only `app/start.tsx` imports `platform/` from the shell. It wires the
+  platform to the services.
 
 Files in `app/`:
 
@@ -324,6 +326,32 @@ projection is shown, the list is not refreshed and no desktop notification
 is raised. Before a second projection ships, move that poll into a service
 (`watchChanges` in `projections/conversations/SearchPanel.tsx`; it feeds
 `services.notifier.add`). The Agenda's unread section needs the same feed.
+
+## Platform
+
+`platform/` holds what depends on where the page runs. Nothing in it
+knows a projection or the planner.
+
+- `platform/native.ts`: the bridge to the Resonator apps (`apps/ios`,
+  `apps/android`). `nativeBridge(window)` gives the one `NativeBridge` of
+  the window. It has `available()`, `permissionStatus()`,
+  `requestPermission()`, `schedule(reminders)`, `cancel(id)`,
+  `notify(notice)`, `onOpened(listener)` and `onWake(listener)`. In a
+  plain browser, and in an app that is older or speaks another protocol
+  version, it is "not available": every call resolves to a harmless value
+  and nothing throws. The protocol is in `docs/native-bridge.md`.
+- `platform/reminderScheduler.ts`:
+  `startReminderScheduler(bridge, nextReminders, options?)` keeps the
+  app's local notifications topped up from a function that returns the
+  reminders to come. Signals that function reads are followed.
+- `app/start.tsx` wires `onOpened` to `nav.go(parseFragment(fragment))`:
+  a tapped notification opens its route.
+
+A `Reminder` is `{ id, at, title, body, route }`: `at` in milliseconds
+since the epoch, `route` a fragment as `formatFragment` writes it.
+
+Tests use a fake `NativePort` (`platform/native.test.ts`); no app is
+needed.
 
 ## Testing
 

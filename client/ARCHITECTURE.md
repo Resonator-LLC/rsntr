@@ -854,5 +854,25 @@ address, with the entries behind a button. The server's side is
   or `balance` in `unit.decimals` with `unit.name`.
 - A session only reads. Nothing in the client changes a balance.
 
+## Calendar address and inbox address
+
+When `/session` has `calendar: true` or `inbox: true`, Settings shows the
+section "Calendar and inbox". The server's side is `docs/reminders.md`
+("The calendar address") and `docs/inbox-address.md`.
+
+- `app/settings/addressStore.ts`: `AddressApi` (`GET`, `POST` and
+  `DELETE /<kind>/address`, the kind being `calendar` or `inbox`) and
+  `AddressStore`, one per kind. `app/settings/AddressSettings.tsx` draws
+  one.
+- The stores are made in `SettingsPlace` for each showing of the page,
+  like the ledger's. They are not services.
+- The server tells an address once. The store keeps the whole URL in
+  `fresh` while the page shows it, and drops it at "I have copied it" and
+  when the page is left. It is never written to storage and never logged.
+- The URL is the server's `path` on the origin the client runs at. A
+  `path` outside `/<kind>/` is refused.
+- Making a new address and dropping one ask once more.
+- `app/settings/addressTesting.ts` has a stand-in for the routes.
+
 Words: code says "ledger" and "balance" for money, never other names.
 Comments and docs are plain short sentences in ASCII.

@@ -143,6 +143,14 @@ pub(super) async fn session(State(state): State<AppState>, context: Context) -> 
     if state.web_push.is_some() {
         body["web_push"] = json!(true);
     }
+    // Which secret addresses an account can have here, so that a client
+    // need not probe `/calendar/address` and `/inbox/address`.
+    if matches!(&state.planner, Some(planner) if planner.settings().calendar) {
+        body["calendar"] = json!(true);
+    }
+    if state.config.planner.inbox {
+        body["inbox"] = json!(true);
+    }
     // Device mode only: one person's device, signed in by its app.
     if let Some(device) = super::device_handlers::session_info(&state) {
         body["mode"] = json!("device");

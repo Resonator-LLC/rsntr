@@ -64,10 +64,15 @@ These are the same rules as for the calendar address
 (`/calendar/address`), and the same code (`http/secret_address.rs`). An
 account has one address of each kind; they are not the same token.
 
+`GET /session` has `"inbox": true` while the inbox address is on, and
+`"calendar": true` while the calendar address is on. A client reads that
+and need not probe the routes. With them off the keys are absent.
+
 ### What the client's Settings must offer
 
-For each of the two addresses, where the server has it on (the route
-`GET /calendar/address` or `GET /inbox/address` does not answer 404):
+For each of the two addresses, where the server has it on (`/session`
+says so; the route `GET /calendar/address` or `GET /inbox/address` does
+not answer 404):
 
 - With no address: a button to make one.
 - After making one: the full address, once, with a way to copy it, and
@@ -77,6 +82,14 @@ For each of the two addresses, where the server has it on (the route
   drop it.
 - For the inbox address, a line on what to do with it, or a link to the
   recipes below.
+
+The web client has this in Settings, section "Calendar and inbox"
+(`client/src/app/settings/addressStore.ts`, `AddressSettings.tsx`). The
+address is shown until the person says "I have copied it" or leaves
+Settings. It is held in memory only. Both "Make a new one" and "Drop"
+ask once more, with the words that the address stops working at once.
+The inbox address comes with three short recipes (curl, a Shortcut, any
+post).
 
 ## Posting
 
@@ -299,7 +312,6 @@ CREATE TABLE inbox_addresses (
 
 ## What is not done
 
-- The client's part: the Settings page for the two addresses.
 - The share sheet and the action for other apps on phones.
 - Fetching a posted link for its title. The node fetches nothing.
 - Character references in the title of a posted page (`&amp;`) are left

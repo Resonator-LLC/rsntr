@@ -342,6 +342,9 @@ async fn off_means_nothing_runs() {
     for path in ["/calendar/address", "/calendar/abc.ics"] {
         assert_eq!(off.get(path, Some(&cookie)).await.status(), 404, "{path}");
     }
+    let session: Value = off.get("/session", None).await.json().await.unwrap();
+    assert!(session.get("calendar").is_none());
+    assert!(session.get("inbox").is_none());
     let subscribers = waves.bus().subscriber_count();
     off.shutdown().await;
 
@@ -900,6 +903,11 @@ async fn the_calendar_address_is_made_renewed_and_dropped() {
     let server = &rig.server;
     let alice_cookie = server.user("alice").await;
     let bob_cookie = server.user("bob").await;
+
+    // `/session` says the calendar address is on here, and not the inbox.
+    let session: Value = server.get("/session", None).await.json().await.unwrap();
+    assert_eq!(session["calendar"], true);
+    assert!(session.get("inbox").is_none());
 
     // Only for someone signed in, and changing needs the write scope.
     assert_eq!(server.get("/calendar/address", None).await.status(), 401);

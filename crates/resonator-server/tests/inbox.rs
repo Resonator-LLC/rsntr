@@ -213,11 +213,18 @@ async fn off_means_no_routes() {
         assert_eq!(with_cookie(request, Some(&cookie)).await.status(), 404);
         assert_eq!(post_text(&server, &path, "Buy milk").await.status(), 404);
         assert!(item_waves(&server, &cookie).await.is_empty());
+        // `/session` names the addresses that are on, and only those.
+        let session: Value = server.get("/session", None).await.json().await.unwrap();
+        assert!(session.get("inbox").is_none());
+        assert_eq!(session.get("calendar").is_some(), calendar);
         server.shutdown().await;
     }
     // The inbox address needs no job, and does not start one.
     let on = start(inbox_on).await;
     assert!(on.server.app().state().planner.is_none());
+    let session: Value = on.server.get("/session", None).await.json().await.unwrap();
+    assert_eq!(session["inbox"], true);
+    assert!(session.get("calendar").is_none());
     assert_eq!(on.server.get("/calendar/address", None).await.status(), 404);
     assert_eq!(on.server.get("/inbox/address", None).await.status(), 401);
     on.server.shutdown().await;

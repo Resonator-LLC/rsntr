@@ -477,7 +477,11 @@ request.
 `path` is told once, in the answer to `POST`. The client makes the full
 address from it and the origin it runs at, and shows it to the person
 then: it cannot be asked for again. A Settings page shows "made on
-<date>", a button to make a new one and a button to drop it.
+<date>", a button to make a new one and a button to drop it. The web
+client's is in Settings, "Calendar and inbox"; see
+[inbox-address.md](inbox-address.md), "What the client's Settings must
+offer". `GET /session` has `"calendar": true` while the calendar address
+is on.
 
 ### The file
 
@@ -552,8 +556,6 @@ calendar.
 
 ## What is not done
 
-- The client's Settings page for the calendar address (what Settings
-  must offer for an address is in [inbox-address.md](inbox-address.md)).
 - The node's `route` is still `/waveref/<waveId>`. The client does not
   need it: it opens the item from `waveId`.
 - Repeating items. The item format has none.

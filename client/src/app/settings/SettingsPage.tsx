@@ -20,6 +20,8 @@ import type { JoinStage, PersonDevice, PersonOverview } from "../../net/person";
 import type { MyProfile } from "../../net/http";
 import type { PushStore } from "../../platform/push/pushStore";
 import { BackIcon } from "../../shared/wave/icons";
+import { AddressSettings, addressShown, useAddresses } from "./AddressSettings";
+import type { AddressStore } from "./addressStore";
 import { LedgerBalance, LedgerSwitch, useLedger } from "./LedgerSettings";
 import type { LedgerStore } from "./ledgerStore";
 import { NativeSettings, nativeShown } from "./NativeSettings";
@@ -68,6 +70,10 @@ export interface SettingsPageProps {
   readonly native?: NativeLink | null;
   /** The ledger; the balance shows while the server keeps one. */
   readonly ledger?: LedgerStore;
+  /** The calendar address; its part shows while the server has it on. */
+  readonly calendarAddress?: AddressStore;
+  /** The inbox address; its part shows while the server has it on. */
+  readonly inboxAddress?: AddressStore;
   /** For tests. */
   readonly store?: SettingsStore;
   readonly now?: () => number;
@@ -985,6 +991,11 @@ export function SettingsPage(props: SettingsPageProps) {
   const message = store.message.value;
   const restart = store.restart.value;
   useLedger(props.ledger);
+  const addresses = useMemo(
+    () => [props.calendarAddress, props.inboxAddress].filter((store) => store !== undefined),
+    [props.calendarAddress, props.inboxAddress],
+  );
+  useAddresses(addresses);
   const balance = props.ledger !== undefined ? <LedgerBalance store={props.ledger} /> : null;
   const push = pushShown(props.push);
   const native = nativeShown(props.native);
@@ -1144,6 +1155,12 @@ export function SettingsPage(props: SettingsPageProps) {
             </Section>
           ) : null}
           {body}
+          {addressShown(props.calendarAddress) || addressShown(props.inboxAddress) ? (
+            <Section title="Calendar and inbox" id="addresses">
+              {addressShown(props.calendarAddress) ? <AddressSettings store={props.calendarAddress} /> : null}
+              {addressShown(props.inboxAddress) ? <AddressSettings store={props.inboxAddress} /> : null}
+            </Section>
+          ) : null}
           {props.ledger !== undefined && props.ledger.settings.value !== null ? (
             <Section title="Ledger" id="ledger">
               <LedgerSwitch store={props.ledger} />

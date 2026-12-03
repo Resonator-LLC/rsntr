@@ -27,20 +27,66 @@ enabled = true
 listen = "0.0.0.0:@RTCPORT@"
 advertise = "@PUBLIC_IP@:@RTCPORT@"
 
-# TODO(ledger): switch the ledger on here, before rsntr.net gets it. Its
-# config keys are being added on another branch; fill them in when that
-# branch is merged, not before (a key this build does not know may stop
-# the server from starting).
+# The ledger of balances (docs/ledger.md), tried here before rsntr.net
+# gets it. A balance is a whole number of the unit below. Balances here
+# are for trying things out. A new account starts with none; the operator
+# credits one on the host:
+#   cd /var/lib/resonator/@DOMAIN@ && sudo -u resonator resonator \
+#     --config /etc/resonator/@DOMAIN@.toml ledger credit <name> <amount>
+# No outside service may change balances here: there is no
+# [[ledger.services]] entry. To add one, put its token in a file of its
+# own on the host (mode 600, owner resonator) and name the file here.
+[ledger]
+enabled = true
+unit_name = "Credits"
+unit_decimals = 0
+
+# Web Push (docs/web-push.md): notifications to browsers and installed web
+# apps with no tab open. The server makes its key by itself at the first
+# start, in web-push.key next to the database (mode 600). It is a secret
+# and is part of the backup; if it is lost, every browser must subscribe
+# again. The subject is the operator's contact, which push services get
+# with every push.
+[web_push]
+enabled = true
+subject = "@PUSH_CONTACT@"
+
+# The planner (docs/reminders.md, docs/inbox-address.md): reminders ring
+# when they are due, as a notice to open clients and as a push; accounts
+# can have a secret calendar address and a secret inbox address. Caddy
+# here keeps no access log, so the paths of /calendar/ and /inbox/ are
+# written nowhere; keep it that way. The zone is for items that name
+# none.
+[planner]
+reminders = true
+calendar = true
+inbox = true
+zone = "UTC"
+
+# AI agents: off. Registration is open here, so an agent must be paid from
+# the asker's balance, never by the operator. With the ledger on that is
+# the rule: every answer debits the asker, and an agent without a price
+# stops the server from starting. Nothing below is filled in, because it
+# is the owner's to supply:
+# - a provider: its base_url, and the name of the environment variable
+#   that holds its API key (api_key_env). Give the server the variable
+#   with a systemd drop-in that names a root-owned file of mode 600
+#   (EnvironmentFile=), never in this file;
+# - each agent: its name, provider and model;
+# - a price for each agent, in the unit of the ledger above.
+# The shape (README.md, "AI agents"; docs/ledger.md, "Configuration"):
 #
-# TODO(ledger): AI agents ([ai] providers and [[ai.agents]]) stay off until
-# they are paid from the account's balance through the ledger. Registration
-# is open here, so an agent paid by the operator would let anyone spend the
-# operator's money. Keep the provider API key in a root-owned file named in
-# config, never in this template.
+# [ai.providers.<provider>]
+# base_url = "<the provider's API address>"
+# api_key_env = "<NAME_OF_THE_VARIABLE>"
 #
-# TODO(web-push): Web Push keys for browsers. The config keys are being
-# added on another branch. The keys themselves are secrets: put them in a
-# file on the host, mode 600, owned by resonator, and name it here.
+# [[ai.agents]]
+# name = "<name>"                # <name>@@DOMAIN@
+# provider = "<provider>"
+# model = "<the provider's model name>"
+#
+# [ledger.agents.<name>]
+# price = <amount per answer>
 #
 # Not set: [push] relay (APNs/FCM through psh.rsntr.net). Add it when the
 # push relay is meant to serve this server too.

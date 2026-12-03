@@ -10,6 +10,8 @@
 # BACKUP_PUBKEY only resonator-dev-snapshot (stream a backup). Either can be
 # left out and added by a later run. PUBLIC_IP is read from the droplet
 # metadata unless set; it is the address browsers reach WebRTC on.
+# PUSH_CONTACT is the operator's contact that Web Push services are given
+# (a mailto: or https: address); it must be one that is read.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 DOMAIN=${DOMAIN:-1.rsntr.net}
@@ -17,6 +19,7 @@ PORT=${PORT:-9898}
 FEDPORT=${FEDPORT:-7777}
 RTCPORT=${RTCPORT:-7779}
 PUBLIC_IP=${PUBLIC_IP:-$(curl -fsS http://169.254.169.254/metadata/v1/interfaces/public/0/ipv4/address)}
+PUSH_CONTACT=${PUSH_CONTACT:-mailto:admin@$DOMAIN}
 
 export DEBIAN_FRONTEND=noninteractive
 cloud-init status --wait >/dev/null 2>&1 || true
@@ -31,6 +34,7 @@ install -d -m 750 -o resonator -g resonator "/var/lib/resonator/$DOMAIN" "/var/b
 printf 'DOMAIN=%s\nPORT=%s\n' "$DOMAIN" "$PORT" >/etc/default/resonator-dev
 sed -e "s/@DOMAIN@/$DOMAIN/g" -e "s/@PORT@/$PORT/g" -e "s/@FEDPORT@/$FEDPORT/g" \
   -e "s/@RTCPORT@/$RTCPORT/g" -e "s/@PUBLIC_IP@/$PUBLIC_IP/g" \
+  -e "s|@PUSH_CONTACT@|$PUSH_CONTACT|g" \
   "$here/config/server.toml.in" >"/etc/resonator/$DOMAIN.toml"
 chmod 644 "/etc/resonator/$DOMAIN.toml"
 sed -e "s/@DOMAIN@/$DOMAIN/g" -e "s/@PORT@/$PORT/g" "$here/Caddyfile.in" >/etc/caddy/Caddyfile

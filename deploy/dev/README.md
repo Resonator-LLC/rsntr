@@ -10,11 +10,17 @@ It is kept like a second production server:
 - Data survives deploys, so every push to `main` must migrate cleanly.
 - Federation is on, with rsntr.net, resonator.network and standalone
   phones. A broken build can reach other servers.
-- The ledger is meant to be on here before rsntr.net gets it, and AI
-  agents are paid from the account's balance. Both wait for their config
-  keys (see the `TODO(ledger)` block in `config/server.toml.in`). Until
-  then no AI agent is configured, so open registration cannot spend the
-  operator's money.
+- The ledger is on here before rsntr.net gets it
+  (`config/server.toml.in`, `[ledger]`). The operator credits accounts on
+  the host; no outside service may.
+- Web Push is on, and so is the planner: reminders, the calendar address
+  and the inbox address (`[web_push]`, `[planner]`). The Web Push key is
+  made by the server in the data directory and is part of the backup.
+- No AI agent is configured. With the ledger on, an agent is paid from
+  the asker's balance, so open registration cannot spend the operator's
+  money. The template has the shape of an agent as a comment; the
+  provider, its API key, the agents and their prices are the owner's to
+  supply.
 - Backups run hourly from another machine to an S3-compatible bucket
   (Wasabi), and a restore is tried weekly.
 
@@ -138,6 +144,12 @@ app cache. Deploys and snapshots take one lock, so they do not overlap.
 - **Config change:** edit `config/server.toml.in`, copy `deploy/` to the
   host and run `setup.sh` again (the keys need not be given again), then
   `systemctl restart resonator@1.rsntr.net`. Deploys do not touch config.
+  So a host set up before the template got `[ledger]`, `[web_push]` and
+  `[planner]` has none of them until `setup.sh` is run again. Give it
+  `PUSH_CONTACT=mailto:<an address that is read>` then; without it the
+  Web Push contact is `mailto:admin@1.rsntr.net`.
+- **Credit an account:**
+  `cd /var/lib/resonator/1.rsntr.net && sudo -u resonator resonator --config /etc/resonator/1.rsntr.net.toml ledger credit <name> <amount>`.
 - **Backup now:** `~/.local/lib/resonator-dev-backup/backup.sh`.
 - **Old backups:** kept until deleted. With `KEEP_DAYS` set, `backup.sh`
   deletes objects older than that. Wasabi bills each object for at least

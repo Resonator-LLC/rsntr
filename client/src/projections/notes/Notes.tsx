@@ -344,8 +344,12 @@ export function Notes({ services, route, topBarSlot }: ProjectionProps) {
           onClick={() => open(item)}
         >
           {item.todo ? (
-            <span class="pl-row-todo" title="To do">
+            // words of its own, not a title: a title joins the name of the
+            // row without a space ("To doBuy bread"), and the name then no
+            // longer holds the text that shows
+            <span class="pl-row-todo">
               <Icon name="todo" />
+              <span class="visually-hidden">To do: </span>
             </span>
           ) : null}
           {when ? <span class="pl-row-when notes-when">{when}</span> : null}

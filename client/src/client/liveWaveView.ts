@@ -68,6 +68,14 @@ export class WaveFailedError extends Error {
   get notAuthorized(): boolean {
     return this.code === ResponseCode.NOT_AUTHORIZED.name;
   }
+
+  /**
+   * Nothing failed: the view was closed while something waited for it
+   * (by its owner, or by a sign-out, which closes every wave).
+   */
+  get closed(): boolean {
+    return this.code === ResponseCode.OK.name;
+  }
 }
 
 export type LiveWaveViewState = "new" | "opening" | "open" | "failed" | "closed";

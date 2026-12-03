@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -65,6 +66,8 @@ class MainActivity : Activity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     /** A page's request for the microphone, waiting for the system's answer. */
     private var mediaRequest: PermissionRequest? = null
+    /** A page's request for the position, waiting for the system's answer. */
+    private var locationRequest: LocationRequest? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -105,6 +108,8 @@ class MainActivity : Activity() {
             settings.mediaPlaybackRequiresUserGesture = true
             settings.allowFileAccess = false
             settings.allowContentAccess = true
+            // The page may ask; Chrome() below decides who gets an answer.
+            settings.setGeolocationEnabled(true)
             // The page scales its whole layout with the system font size
             // (--system-text-scale, below), not only the text.
             settings.textZoom = 100
@@ -425,6 +430,12 @@ class MainActivity : Activity() {
             grantAllowed(request)
             return
         }
+        if (requestCode == LOCATION) {
+            val request = locationRequest ?: return
+            locationRequest = null
+            request.answer(hasLocationPermission())
+            return
+        }
         if (requestCode == NOTIFICATIONS) {
             val done = notificationAsked
             notificationAsked = null
@@ -495,7 +506,36 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Whether Android lets the app read the position, roughly or exactly. */
+    private fun hasLocationPermission(): Boolean = LOCATION_PERMISSIONS.any {
+        checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /** A page's question for the position: its origin and where the answer goes. */
+    private class LocationRequest(val origin: String, val callback: GeolocationPermissions.Callback) {
+        /** Answers for this request only: the WebView asks again the next time. */
+        fun answer(allow: Boolean) = callback.invoke(origin, allow, false)
+    }
+
     private inner class Chrome : WebChromeClient() {
+        // The node's pages (or the chosen server's) may learn where the
+        // phone is, for the map's "Where I am" and an item's "Here", once
+        // Android allows it. Android is asked only when the page asks.
+        // Nothing else may: the same origin rule as the bridge.
+        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+            val request = LocationRequest(origin, callback)
+            if (!LocationRule.mayAsk(origin) { host.isNodeUrl(it) }) return request.answer(false)
+            if (hasLocationPermission()) return request.answer(true)
+            locationRequest?.answer(false)
+            locationRequest = request
+            requestPermissions(LOCATION_PERMISSIONS, LOCATION)
+        }
+
+        override fun onGeolocationPermissionsHidePrompt() {
+            // The page went away or took its question back.
+            locationRequest = null
+        }
+
         // The node's pages may use the microphone and camera (a wave
         // app's Mic and camera buttons), once Android allows them; nothing
         // else may.
@@ -541,6 +581,13 @@ class MainActivity : Activity() {
         private const val MEDIA_CAPTURE = 2
         private const val NOTIFICATIONS = 3
         private const val SCAN = 4
+        private const val LOCATION = 5
+
+        /** Either is enough for the page; the person chooses which to give. */
+        private val LOCATION_PERMISSIONS = arrayOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
 
         /** The page's media resources and the Android permission each needs. */
         private val MEDIA_PERMISSIONS = mapOf(

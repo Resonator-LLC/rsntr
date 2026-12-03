@@ -147,9 +147,11 @@ for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`${client} ${colorScheme}: no WCAG violations in the Map`, async () => {
       const user = await createUser(servers, `map${client}${colorScheme}`);
-      const context = await browsers[engine]!.newContext({ ...options, colorScheme });
+      // no service worker: WebKit would send the tile requests of a page
+      // it controls past the fixtures, to the real host
+      const context = await browsers[engine]!.newContext({ ...options, colorScheme, serviceWorkers: "block" });
       const page = await context.newPage();
-      await routeMap(page, servers.baseUrl);
+      const net = await routeMap(page, servers.baseUrl);
       await page.goto(servers.baseUrl);
       await signIn(page, user);
       await switchTo(page, "map");
@@ -172,6 +174,7 @@ for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
       await expect(page.locator(".map-named")).toHaveCount(1);
       await expect(mapPin(page, "Picnic")).toBeVisible();
       expect.soft(await violations(page), "map, with a pin and a place to find").toEqual([]);
+      expect(net.leaked, "map requests that left the machine").toEqual([]);
       await context.close();
     });
   }
@@ -321,3 +324,72 @@ for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
   }
 }
 
+
+// The look "Ember" (Settings, Look) on every kind of screen: the list, a
+// wave with its tree lines, Settings, and the planner views, which wear
+// their own palette there.
+for (const [client, { engine, options }] of Object.entries(CLIENTS)) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${client} ${colorScheme}: no WCAG violations in the look Ember`, async () => {
+      test.slow();
+      const context = await browsers[engine]!.newContext({ ...options, colorScheme });
+      await context.addInitScript(() => localStorage.setItem("resonator.prefs", '{"look":"ember"}'));
+      const page = await context.newPage();
+      await page.goto(servers.baseUrl);
+      await page.locator(".auth-form").waitFor();
+      await expect(page.locator("html")).toHaveAttribute("data-look", "ember");
+      expect.soft(await violations(page), "sign-in").toEqual([]);
+
+      await signIn(page, alice);
+      await expect(page.locator(".digest").first()).toBeVisible();
+      expect.soft(await violations(page), "list").toEqual([]);
+      await page.locator(".digest-link").first().click();
+      await expect(page.locator(".blip-main").nth(2)).toBeVisible();
+      expect.soft(await violations(page), "wave").toEqual([]);
+      await page.locator(".blip-main").first().focus();
+      await page.keyboard.press("Control+e");
+      await expect(page.locator(".blip-editing .doc[contenteditable=true]")).toBeFocused();
+      expect.soft(await violations(page), "wave, editing").toEqual([]);
+      await page.keyboard.press("Escape");
+
+      await page.locator(".topbar-net").click();
+      await expect(page.locator("[data-section=accessibility]")).toBeVisible();
+      await expect(page.locator("select[data-pref=look]")).toHaveValue("ember");
+      expect.soft(await violations(page), "settings").toEqual([]);
+      await page.locator(".settings-back").click();
+      await context.close();
+
+      // The planner views, with an account of their own.
+      const user = await createUser(servers, `ember${client}${colorScheme}`);
+      const planner = await browsers[engine]!.newContext({ ...options, colorScheme });
+      await planner.addInitScript(() => localStorage.setItem("resonator.prefs", '{"look":"ember"}'));
+      const p = await planner.newPage();
+      await p.goto(servers.baseUrl);
+      await signIn(p, user);
+      await switchTo(p, "agenda");
+      await newItem(p, "Buy bread");
+      await editor(p).getByRole("switch", { name: /To do/ }).click();
+      await editor(p).getByRole("button", { name: "Tomorrow", exact: true }).click();
+      await expect(itemText(p)).toContainText("Buy bread");
+      expect.soft(await violations(p), "item editor").toEqual([]);
+      await editor(p).locator("[data-action=done]").click();
+      await expect(section(p, "todos").locator(".agenda-card")).toContainText("Buy bread");
+      expect.soft(await violations(p), "agenda").toEqual([]);
+
+      await switchTo(p, "notes");
+      await addNote(p, "Home");
+      await addNote(p, "Work", "Home");
+      await addNote(p, "Plan", "Work");
+      await expect(noteNode(p, "Plan")).toBeVisible();
+      expect.soft(await violations(p), "notes").toEqual([]);
+
+      await switchTo(p, "calendar");
+      await expect(p.locator(".calendar-month")).toBeVisible();
+      expect.soft(await violations(p), "calendar, month").toEqual([]);
+      await p.evaluate(() => (location.hash = "#~calendar/week"));
+      await expect(p.locator(".calendar-tg")).toBeVisible();
+      expect.soft(await violations(p), "calendar, week").toEqual([]);
+      await planner.close();
+    });
+  }
+}

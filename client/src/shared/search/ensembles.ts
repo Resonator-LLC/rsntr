@@ -13,7 +13,7 @@
 
 import { type ReadonlySignal, signal } from "@preact/signals";
 
-import type { OpenWave, WaveClient } from "../../client";
+import { type OpenWave, type WaveClient, WaveFailedError } from "../../client";
 import type { DocView, MutableDocument, NodeId } from "../../model/doc";
 import type { Unsubscribe } from "../../util/events";
 
@@ -186,7 +186,17 @@ export class EnsembleStore {
     if (address === null || this.wave !== null) {
       return;
     }
-    const wave = await this.client.openWave(settingsWaveId(address.address));
+    let wave: OpenWave;
+    try {
+      wave = await this.client.openWave(settingsWaveId(address.address));
+    } catch (error) {
+      // Closed before it was open: the store was disposed, or the person
+      // signed out meanwhile, which closes every wave. Nothing failed.
+      if (this.disposed || (error instanceof WaveFailedError && error.closed)) {
+        return;
+      }
+      throw error;
+    }
     if (this.disposed) {
       wave.close();
       return;

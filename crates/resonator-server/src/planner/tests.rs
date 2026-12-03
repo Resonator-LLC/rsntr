@@ -98,6 +98,18 @@ struct Calendar {
     ics: String,
 }
 
+/// The tag of a reminder's notification.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Tag {
+    name: String,
+    #[allow(dead_code)]
+    about: String,
+    wave_id: String,
+    at: i64,
+    tag: String,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Fixtures {
@@ -105,6 +117,7 @@ struct Fixtures {
     about: Vec<String>,
     cases: Vec<Case>,
     calendars: Vec<Calendar>,
+    tags: Vec<Tag>,
 }
 
 fn fixtures() -> Fixtures {
@@ -269,4 +282,21 @@ fn calendar_files_are_the_bytes_the_client_writes() {
             wanted.name
         );
     }
+}
+
+/// The client makes the same tags (`reminderTag`), so that its own ring
+/// and the node's notice and push of one reminder show as one.
+#[test]
+fn reminder_tags_are_those_of_the_shared_file() {
+    let fixtures = fixtures();
+    assert!(fixtures.tags.len() >= 6);
+    for case in &fixtures.tags {
+        let tag = super::job::tag(&case.wave_id, case.at);
+        assert_eq!(tag, case.tag, "{}", case.name);
+        assert!(tag.len() <= crate::web_push::MAX_TAG_BYTES, "{}", case.name);
+    }
+    // Both kinds are in the file: kept as it is, and with a hash.
+    let kept = |case: &&Tag| case.tag.starts_with(&case.wave_id);
+    assert!(fixtures.tags.iter().any(|case| kept(&case)));
+    assert!(fixtures.tags.iter().any(|case| !kept(&case)));
 }

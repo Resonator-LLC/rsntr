@@ -30,6 +30,26 @@ describe("the planner's UI state", () => {
     expect([...odd.folded.value]).toEqual(["x"]);
   });
 
+  test("how much the Calendar shows is kept and read back", () => {
+    const store = storage();
+    const ui = new PlannerUi(store);
+    expect(ui.calendarSpan.value).toBeNull();
+    ui.keepCalendarSpan("week");
+    expect(ui.calendarSpan.value).toBe("week");
+    expect(new PlannerUi(store).calendarSpan.value).toBe("week");
+    // no storage: kept while the page lives
+    const bare = new PlannerUi(null);
+    bare.keepCalendarSpan("year");
+    expect(bare.calendarSpan.value).toBe("year");
+    // garbage in the storage is not a span
+    expect(new PlannerUi(storage({ "resonator.planner.calendarSpan": "<b>" })).calendarSpan.value).toBeNull();
+    // a storage that refuses: still kept for the page
+    const full = { getItem: () => null, setItem: () => { throw new Error("full"); } };
+    const ui2 = new PlannerUi(full);
+    ui2.keepCalendarSpan("day");
+    expect(ui2.calendarSpan.value).toBe("day");
+  });
+
   test("a fold that changes nothing keeps the same set", () => {
     const ui = new PlannerUi(null);
     const before = ui.closed.value;

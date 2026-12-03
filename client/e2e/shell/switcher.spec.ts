@@ -33,7 +33,7 @@ test("the built client shows its projections; a route to an unknown one leads ho
   await page.goto(servers.baseUrl);
   await signIn(page, user);
   await expect(page.locator(".app-search")).toBeVisible();
-  await expect(top(page).getByRole("link")).toHaveText(["Conversations", "Agenda"]);
+  await expect(top(page).getByRole("link")).toHaveText(["Conversations", "Agenda", "Calendar", "Notes", "Map"]);
   // A route to a projection this build does not have leads home.
   await page.goto(`${servers.baseUrl}/#~probe/x`);
   await expect(page.locator(".app-search")).toBeVisible();
@@ -48,7 +48,7 @@ test("the switcher is in the top bar and switches", async ({ page }) => {
   await expect(page.locator(".app-search")).toBeVisible();
   await expect(top(page)).toBeVisible();
   await expect(bottom(page)).toBeHidden();
-  await expect(top(page).getByRole("link")).toHaveText(["Conversations", "Agenda", "Probe"]);
+  await expect(top(page).getByRole("link")).toHaveText(["Conversations", "Agenda", "Calendar", "Notes", "Map", "Probe"]);
   await expect(top(page).getByRole("link", { name: "Conversations" })).toHaveAttribute("aria-current", "page");
 
   // The bar is one row: the switcher sits between the brand and the status.

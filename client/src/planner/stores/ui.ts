@@ -1,6 +1,7 @@
 // What the planner views remember that is not in the route and must
 // outlive a switch of projection: the filter words, the folded notes, the
-// folded sections of a view. Folds are kept in the browser.
+// folded sections of a view, how much the Calendar shows. Folds and the
+// Calendar's span are kept in the browser.
 import { type ReadonlySignal, type Signal, signal } from "@preact/signals";
 
 /** The part of `localStorage` the planner uses. */
@@ -8,6 +9,16 @@ export type PlannerStorage = Pick<Storage, "getItem" | "setItem">;
 
 const CLOSED_KEY = "resonator.planner.closed";
 const FOLDED_KEY = "resonator.planner.folded";
+const CALENDAR_SPAN_KEY = "resonator.planner.calendarSpan";
+
+function readWord(storage: PlannerStorage | null, key: string): string | null {
+  try {
+    const value = storage?.getItem(key) ?? null;
+    return value !== null && /^[a-z]{1,16}$/.test(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 function readList(storage: PlannerStorage | null, key: string): Set<string> {
   try {
@@ -34,10 +45,33 @@ export class PlannerUi {
 
   private readonly closedSignal: Signal<ReadonlySet<string>>;
   private readonly foldedSignal: Signal<ReadonlySet<string>>;
+  private readonly calendarSpanSignal: Signal<string | null>;
 
   constructor(private readonly storage: PlannerStorage | null = null) {
     this.closedSignal = signal(readList(storage, CLOSED_KEY));
     this.foldedSignal = signal(readList(storage, FOLDED_KEY));
+    this.calendarSpanSignal = signal(readWord(storage, CALENDAR_SPAN_KEY));
+  }
+
+  /**
+   * How much the Calendar last showed ("week", "month"; the Calendar's own
+   * words, it checks them), or null. `#~calendar` opens on it.
+   */
+  get calendarSpan(): ReadonlySignal<string | null> {
+    return this.calendarSpanSignal;
+  }
+
+  /** Remembers how much the Calendar shows. */
+  keepCalendarSpan(span: string): void {
+    if (this.calendarSpanSignal.peek() === span) {
+      return;
+    }
+    this.calendarSpanSignal.value = span;
+    try {
+      this.storage?.setItem(CALENDAR_SPAN_KEY, span);
+    } catch {
+      // No storage: it is forgotten with the page.
+    }
   }
 
   /** The ids of notes whose children are folded away (the notes tree). */

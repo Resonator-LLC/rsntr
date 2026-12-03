@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { type OpenWave, type WaveClient, WaveFailedError } from "../../client";
 import { StandaloneDocument } from "../../model/doc";
 import {
   type Ensemble,
+  EnsembleStore,
   FIRST_LABEL,
   deleteEnsemble,
   ensembleQuery,
@@ -78,5 +80,43 @@ describe("ensembles", () => {
         "ORDER BY last_modified DESC",
     );
     expect(isSqlQuery(sql)).toBe(true);
+  });
+});
+
+describe("the ensemble store while its settings wave opens", () => {
+  const address = { address: "alice@example.com" } as NonNullable<WaveClient["address"]>;
+  const storeOver = (openWave: WaveClient["openWave"]): EnsembleStore => new EnsembleStore({ address, openWave });
+
+  it("is quiet when the wave is closed first, as a sign-out does", async () => {
+    const store = storeOver(() => Promise.reject(new WaveFailedError("OK", "wave view closed")));
+    await expect(store.start()).resolves.toBeUndefined();
+    expect(store.ready.value).toBe(false);
+    expect(store.list.value).toEqual([]);
+  });
+
+  it("is quiet when it was disposed first, whatever the wave says", async () => {
+    let fail: (error: unknown) => void = () => {};
+    const store = storeOver(() => new Promise((_resolve, reject) => (fail = reject)));
+    const started = store.start();
+    store.dispose();
+    fail(new Error("connection lost"));
+    await expect(started).resolves.toBeUndefined();
+  });
+
+  it("closes a wave that opens after it was disposed", async () => {
+    let closed = 0;
+    let opened: (wave: OpenWave) => void = () => {};
+    const store = storeOver(() => new Promise((resolve) => (opened = resolve)));
+    const started = store.start();
+    store.dispose();
+    opened({ close: () => closed++ } as unknown as OpenWave);
+    await started;
+    expect(closed).toBe(1);
+  });
+
+  it("still tells of a wave that failed", async () => {
+    const failure = new WaveFailedError("NOT_AUTHORIZED", "no access");
+    const store = storeOver(() => Promise.reject(failure));
+    await expect(store.start()).rejects.toBe(failure);
   });
 });

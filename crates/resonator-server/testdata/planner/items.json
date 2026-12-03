@@ -5,7 +5,8 @@
     "client/src/planner/fixtures.test.ts (TypeScript, the client). See docs/reminders.md.",
     "A document is a list of nodes: a string is text, an object is an element (tag, attrs, children).",
     "The expectations are written by the TypeScript side: UPDATE_PLANNER_FIXTURES=1 npx vitest run src/planner/fixtures.test.ts",
-    "A case with `inbox` is an item as the node writes it for a post to an inbox address: the node's tests check that `fields` and `text` are what it writes for that input."
+    "A case with `inbox` is an item as the node writes it for a post to an inbox address: the node's tests check that `fields` and `text` are what it writes for that input.",
+    "`tags` holds the tag of a reminder's notification for a wave id and a due time: the node (planner/job.rs) and the client (reminderTag) must make the same, also where a hash stands for a long wave id."
   ],
   "cases": [
     {
@@ -2667,6 +2668,64 @@
         "start that is no date"
       ],
       "ics": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Resonator//Planator//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:Notes\\, only\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "tags": [
+    {
+      "name": "a short wave id",
+      "about": "The wave id and the time.",
+      "waveId": "example.com/w+abc",
+      "at": 5,
+      "tag": "example.com/w+abc/reminder/5"
+    },
+    {
+      "name": "a usual wave id",
+      "about": "As the node makes them.",
+      "waveId": "example.com/w+f01",
+      "at": 1795786200000,
+      "tag": "example.com/w+f01/reminder/1795786200000"
+    },
+    {
+      "name": "200 bytes",
+      "about": "The longest tag that is kept as it is.",
+      "waveId": "example.com/w+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "at": 1795786200000,
+      "tag": "example.com/w+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/reminder/1795786200000"
+    },
+    {
+      "name": "201 bytes",
+      "about": "One byte more: a hash stands for the wave id.",
+      "waveId": "example.com/w+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "at": 1795786200000,
+      "tag": "f4406aa7b58b5610e8bec4832d4f64cb/reminder/1795786200000"
+    },
+    {
+      "name": "a long wave id",
+      "about": "Far over the limit.",
+      "waveId": "example.com/w+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "at": 1795786200000,
+      "tag": "c51f32a9ccdd9deb4b5903e43b68e121/reminder/1795786200000"
+    },
+    {
+      "name": "two bytes a letter",
+      "about": "Counted in bytes of UTF-8: 137 UTF-16 units, 237 bytes.",
+      "waveId": "example.com/w+éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "at": 1795786200000,
+      "tag": "dad4ddb8405508c7e9e2709f2129bce6/reminder/1795786200000"
+    },
+    {
+      "name": "four bytes a letter",
+      "about": "Counted in bytes of UTF-8: 147 UTF-16 units, 257 bytes.",
+      "waveId": "example.com/w+😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "at": 1795786200000,
+      "tag": "43201763bc3228a2020c767c4b79ceef/reminder/1795786200000"
+    },
+    {
+      "name": "another time",
+      "about": "The time is not hashed, so two reminders of one item differ.",
+      "waveId": "example.com/w+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "at": 1795786260000,
+      "tag": "c51f32a9ccdd9deb4b5903e43b68e121/reminder/1795786260000"
     }
   ]
 }

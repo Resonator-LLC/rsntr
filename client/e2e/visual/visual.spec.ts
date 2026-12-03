@@ -140,3 +140,37 @@ for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
     }
   }
 }
+
+// The look "Ember" (Settings, Look): the list and a wave, at phone and
+// desktop size, in light and dark. The wave shows the lines of a tree that
+// this look draws for reply threads.
+for (const size of ["phone", "desktop"] as const) {
+  const { width, height, mobile } = SIZES[size];
+  for (const colorScheme of ["light", "dark"] as const) {
+    const name = `${size}-${colorScheme}-ember`;
+    test(name, async ({ browser }) => {
+      const context = await browser.newContext({
+        viewport: { width, height },
+        isMobile: mobile,
+        hasTouch: mobile,
+        colorScheme,
+        reducedMotion: "reduce",
+      });
+      await context.addInitScript(() => localStorage.setItem("resonator.prefs", '{"look":"ember"}'));
+      const page = await context.newPage();
+      await page.goto(servers.baseUrl);
+      await signIn(page, anna);
+      await expect(page.locator("html")).toHaveAttribute("data-look", "ember");
+      await expect(page.locator(".digest")).toHaveCount(1);
+      await expect(page.locator(".topbar-net")).toHaveText(/Online/);
+      await expect(page).toHaveScreenshot(`${name}-list.png`, await shot(page));
+      await noSidewaysScroll(page, "list");
+
+      await page.locator(".digest-link").first().click();
+      await expect(page.locator(".blip-main")).toHaveCount(3);
+      await expect(page).toHaveScreenshot(`${name}-wave.png`, await shot(page));
+      await noSidewaysScroll(page, "wave");
+      await context.close();
+    });
+  }
+}

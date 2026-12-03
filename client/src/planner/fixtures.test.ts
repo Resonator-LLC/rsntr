@@ -21,6 +21,7 @@ import {
   type Item,
   type Reminder,
 } from "./model/item";
+import { reminderTag } from "./stores/reminders";
 import { PRIVATE } from "./sync/fields";
 import { readItem } from "./sync/read";
 
@@ -80,10 +81,20 @@ interface Calendar {
   ics: string;
 }
 
+// the tag of a reminder's notification, for a wave id and a due time
+interface Tag {
+  name: string;
+  about: string;
+  waveId: string;
+  at: number;
+  tag: string;
+}
+
 interface Fixtures {
   about: string[];
   cases: Case[];
   calendars: Calendar[];
+  tags: Tag[];
 }
 
 const fixtures = JSON.parse(readFileSync(FILE, "utf8")) as Fixtures;
@@ -220,6 +231,20 @@ describe("the shared test file of the planner", () => {
   for (const wanted of fixtures.calendars) {
     it.skipIf(update)(`writes the calendar: ${wanted.name}`, () => {
       expect(file(wanted)).toBe(wanted.ics);
+    });
+  }
+
+  // written by hand, not by the update: the node's `tag` must make the same
+  it("has tags, kept as they are and with a hash", () => {
+    expect(fixtures.tags.length).toBeGreaterThanOrEqual(6);
+    expect(fixtures.tags.some((t) => t.tag.startsWith(t.waveId))).toBe(true);
+    expect(fixtures.tags.some((t) => !t.tag.startsWith(t.waveId))).toBe(true);
+  });
+  for (const wanted of fixtures.tags) {
+    it(`tags a reminder: ${wanted.name}`, () => {
+      const tag = reminderTag(wanted.waveId, wanted.at);
+      expect(tag).toBe(wanted.tag);
+      expect(new TextEncoder().encode(tag).length).toBeLessThanOrEqual(200);
     });
   }
 });

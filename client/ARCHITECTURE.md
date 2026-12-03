@@ -1,8 +1,8 @@
 # Client architecture
 
 The web client is one shell and a list of projections. A projection is a
-view over the user's waves: Conversations today; Agenda, Calendar, Notes
-and Map later. The shell knows no projection by name. It draws what the
+view over the user's waves: Conversations, Agenda, Calendar, Notes and
+Map. The shell knows no projection by name. It draws what the
 registry holds.
 
 Read this file and the code it names. Nothing else is needed to add a
@@ -207,6 +207,7 @@ Examples:
 | `#settings` | `{ place: "settings", path: [], wave: null }` |
 | `#~agenda` | `{ place: "agenda", path: [], wave: null }` |
 | `#~calendar/week/2026-12-03` | `{ place: "calendar", path: ["week", "2026-12-03"], wave: null }` |
+| `#~calendar` | `{ place: "calendar", path: [], wave: null }`: the Calendar shows the span it last showed (`PlannerUi.calendarSpan`) |
 | `#~notes:example.com/w+abc` | `{ place: "notes", path: [], wave: { waveId: "example.com/w+abc", ... } }` |
 
 Facts:
@@ -250,9 +251,19 @@ a reserved id. `#~settings/<segment>` parses and gives
 - The switcher is drawn twice by `ProjectionSwitcher`: in the top bar
   (`.switcher-top`, wide) and as the last child of `.app`
   (`.switcher-bottom`, phone). CSS shows one. With one projection
-  registered neither is drawn. In a window narrower than 72em the top
+  registered neither is drawn. In a window narrower than 80em the top
   switcher shows icons only, and "Saved" and the words "Sign out" go, so
-  the search box keeps its room (`switcher.css`).
+  the search box keeps its room; under 60em the mark stands for the
+  product's name and the dot for the state of the connection
+  (`switcher.css`). Only the search box gives way when the bar is full.
+- A tab of the tab bar is as wide as its name needs. Where the names do
+  not fit side by side (under 22em: very large text) the tabs show icons.
+- At phone width the first row of the top bar is always one row.
+  "Unsaved..." is a dot on the status button there, not words: words
+  would wrap sign out to a second row and move the page each time a
+  change is saved. `e2e/shell/bars.spec.ts` measures all of this at eight
+  widths, at 200% text and in high contrast. Run it after adding a
+  projection or anything to the top bar.
 - The tab bar pads itself by the bottom safe area (`--safe-bottom`,
   set in `mobile.css`). While it shows, `.app-body` has no bottom padding.
 - At phone width the tab bar is hidden while `route.wave` is not null (a
@@ -361,7 +372,7 @@ planner projection is built. Agenda (`projections/agenda/`) is the example.
 | `planner/stores/services.ts` | `PlannerServices`: `services.planner`. |
 | `planner/stores/plannerStore.ts` | `PlannerStore`: the items as signals, and every change. |
 | `planner/stores/reminders.ts` | `Reminders`: ringing while open, `nextReminders(n)`. |
-| `planner/stores/ui.ts` | `PlannerUi`: filter words and folds. |
+| `planner/stores/ui.ts` | `PlannerUi`: filter words, folds, the Calendar's span. |
 | `planner/stores/testing.ts` | `FakeSync`: items in memory, for unit tests. |
 | `planner/ui/` | The UI kit. Import from `planner/ui` (its `index.ts`). |
 | `planner/ui/planner.css` | Colour tokens and the shared classes. |
@@ -460,6 +471,8 @@ class PlannerUi {
   fold(id: string, closed: boolean): void;
   readonly folded: ReadonlySignal<ReadonlySet<string>>;  // folded sections, "agenda.todos"
   foldSection(name: string, folded: boolean): void;
+  readonly calendarSpan: ReadonlySignal<string | null>;  // how much the Calendar last showed
+  keepCalendarSpan(span: string): void;
 }
 ```
 
@@ -563,17 +576,29 @@ from "../../planner"`.
 - `planner/ui/planner.css` holds the tokens `--pl-bg`, `--pl-card`,
   `--pl-tint`, `--pl-line`, `--pl-text`, `--pl-dim`, `--pl-accent`,
   `--pl-accent-text`, `--pl-fill`, `--pl-on-accent`, `--pl-danger`,
-  `--pl-ok`, `--pl-shadow`. They are planator's colours, set for the
-  light and the dark theme and for more contrast. Use them, not hex
-  values.
+  `--pl-ok`, `--pl-shadow`. Use them, not hex values.
+- The tokens take the colours of the look chosen in Settings (`--c-*`
+  of `shared/styles/tokens.css` and `looks.css`), so a planner view looks
+  like the rest of the client in every look, in light and dark and in
+  high contrast. A look needs nothing for the planner.
+- The look "Ember" (`data-look="ember"`) is the palette of the planner
+  the views were ported from, for the whole client. Its `--c-*` side is
+  in `looks.css`, its `--pl-*` side in `planner.css`; keep the two in
+  step. Only there the three accent tokens differ, and only there the
+  class `pl` maps the client's `--c-*` tokens to the planner's inside a
+  planner view. Ember also draws reply threads with the lines of a tree
+  (`looks.css`); no other look does.
 - The accent has three tokens, so that text passes WCAG AA (the a11y
   spec checks it): `--pl-accent` for lines, borders and marks without
   text; `--pl-accent-text` for text in the accent colour; `--pl-fill`
   for a background that carries `--pl-on-accent` text.
 - The class `pl` on a root gives it the planner's background and text
-  colour, and maps the client's `--c-*` tokens to the planner's inside
-  it. `PlannerLayout` and the editor set it. Outside `pl` nothing
-  changes: Conversations and Settings keep their look.
+  colour. `PlannerLayout` and the editor set it.
+- A new look: add its two blocks to `looks.css`, its name to `prefs.ts`
+  and to the labels in `SettingsPage.tsx`, and to the list in
+  `shared/styles/contrast.test.ts`, which checks every pair of its
+  colours. Then add screenshots and an axe run for it (see "Ember" in
+  `e2e/visual/` and `e2e/app/a11y.spec.ts`).
 - Shared classes start with `pl-`: `pl-view-inner`, `pl-row`, `pl-label`,
   `pl-hint`, `pl-line`, `pl-input`, `pl-select`, `pl-small`, `pl-chip`,
   `pl-add`, `pl-link`, `pl-icon`. A projection's own classes start with
@@ -748,9 +773,9 @@ Each projection gets a `<id>.phone.spec.ts` next to its desktop spec.
   registry must never hold a fake projection, so `e2e/shell/harness/` is
   a page that starts the real app with one more projection ("Probe"),
   served by Vite with the API proxied to the test server
-  (`e2e/shell/support.ts`). The built client has two projections now
-  (Conversations, Agenda); `e2e/app/agenda*.spec.ts` test its switcher
-  and tab bar directly.
+  (`e2e/shell/support.ts`). The built client has five projections
+  (Conversations, Agenda, Calendar, Notes, Map); the specs of each in
+  `e2e/app/` go through its switcher and tab bar.
 - Screenshot tests (`npm run test:visual`) compare pixels of the built
   client. They need Docker (`DOCKER="sudo -n docker"` where it needs
   sudo). CI runs them. Run them after any change to CSS or to the order of

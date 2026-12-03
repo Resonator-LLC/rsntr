@@ -214,8 +214,9 @@ the rules below; they are the contract for any client:
 6. A client that also rings by itself from the items it has loaded should
    use the same tag, `<waveId>/reminder/<due time in ms>`, so that its own
    notification and the node's show as one. For a wave id so long that
-   the tag would pass 200 bytes the node uses a hash in place of the wave
-   id; a client can take the tag from the notice then.
+   the tag would pass 200 bytes of UTF-8, the first 16 bytes of the
+   SHA-256 of the wave id, in hex, stand for the wave id. The web client
+   makes the same tag (`reminderTag` in `client/src/util/reminderTag.ts`).
 
 ### One reminder, one ring
 
@@ -245,9 +246,11 @@ notification and a later copy replaces an earlier one:
   a later copy arrives (the notice within 5 seconds, the push a little
   later). The client's own text is written on the device (its own zone
   and words) and the node's by the node, so the wording may change when
-  one replaces the other. A wave id too long for the tag gets a hashed
-  tag from the node and a plain one from the client's own ring, so such
-  a reminder can show twice.
+  one replaces the other.
+- A wave id too long for the tag: the node and the client put the same
+  hash in its place, so such a reminder shows once too. If the wave id
+  alone is over 200 bytes, the push names no wave, and a tap opens
+  `route`.
 
 In the Resonator apps (iOS, Android) none of the three shows: a webview
 has no `Notification` and no service worker. There the phone rings with a
@@ -425,6 +428,10 @@ The file is JSON:
   the snippet of the notice. `changed` is the item's last change.
 - A calendar names cases; `ics` is the exact file for those that have a
   date, with links under `origin`.
+- `tags` lists tags of reminders: for a `waveId` and a due time `at`,
+  the `tag` both sides must make, also where a hash stands for a long
+  wave id. Rust: `tag` in `planner/job.rs`. TypeScript: `reminderTag`.
+  These are written by hand, not by the update command.
 - A case may have `inbox`: then it is an item as the node writes it for
   a post to an inbox address, and `inbox` is what was posted (`id`,
   `text`, `files`). The Rust test checks that the node writes exactly

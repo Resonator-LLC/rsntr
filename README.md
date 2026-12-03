@@ -20,14 +20,43 @@ and nodes talk to each other directly over [iroh](https://iroh.computer)
 Resonator is inspired by Google Wave and derived from Apache Wave ("Wave in
 a Box"). It is a complete rewrite in Rust and TypeScript.
 
+## What is in it
+
+The web client shows the same waves in five views. Switch between them in
+the top bar, or in the tab bar on a phone:
+
+- **Conversations:** the inbox, search, and waves with threads, live
+  editing, attachments and mentions.
+- **Agenda:** what is coming up, to-dos, and unread waves, in one list.
+- **Calendar:** a day, a week, the week ahead, a month or a year. Drag an
+  item to another day or hour.
+- **Notes:** a tree of notes. Any note can get a date, a reminder, a place
+  or people, and then shows in the other views too.
+- **Map:** the items that have a place, on OpenStreetMap.
+
+An item of the Agenda, Calendar, Notes and Map is a wave. It can be opened
+as a conversation, shared with people, and edited by several at once. An
+item can remind you when it is due.
+
+The web client can be installed like an app (Add to Home Screen on a
+phone, Install in a desktop browser). With Web Push on at the server, an
+installed client is told about new messages and due reminders while it is
+closed. See [Notifications](#notifications).
+
+Settings has the look (seven of them, each light and dark), text size, high
+contrast and the other accessibility choices.
+
 ## Contents
 
+- [What is in it](#what-is-in-it)
 - [Run a server](#run-a-server)
+- [What is off by default](#what-is-off-by-default)
 - [From the terminal](#from-the-terminal)
 - [For AI agents](#for-ai-agents)
 - [Federation](#federation)
 - [AI agents on the server](#ai-agents)
 - [Ledger](#ledger)
+- [Notifications](#notifications)
 - [Wave apps](#wave-apps)
 - [Apps](#apps)
 - [Development](#development)
@@ -84,6 +113,38 @@ Caddy setup used for the official servers.
 - `resonator backup <path>` copies the database safely while the server
   runs.
 - `GET /healthz` answers when the server is up.
+
+## What is off by default
+
+A new server serves the web client with all five views, registration and
+search. Everything in this table is off until the configuration turns it
+on. Each line names the switch and where it is described.
+
+| What | Switch | More |
+|---|---|---|
+| Federation with other servers | `[federation] enabled = true` | [Federation](#federation) |
+| AI agents | a provider and an agent under `[ai]` | [AI agents](#ai-agents) |
+| Ledger of balances | `[ledger] enabled = true` | [Ledger](#ledger), [`docs/ledger.md`](docs/ledger.md) |
+| Web Push to browsers and installed web apps | `[web_push] enabled = true` and a `subject` | [Notifications](#notifications), [`docs/web-push.md`](docs/web-push.md) |
+| Reminders rung by the server | `[planner] reminders = true` | [`docs/reminders.md`](docs/reminders.md) |
+| Calendar address (`/calendar/<token>.ics`) | `[planner] calendar = true` | [`docs/reminders.md`](docs/reminders.md) |
+| Inbox address (`/inbox/<token>`) | `[planner] inbox = true` | [`docs/inbox-address.md`](docs/inbox-address.md) |
+| Wave apps | `[apps] enabled = true` | [Wave apps](#wave-apps), [`docs/wave-apps.md`](docs/wave-apps.md) |
+
+Notes:
+
+- Web Push is always off in device mode (a node inside a phone or desktop
+  app). The apps notify through the system instead.
+- Reminders with no client open reach a closed browser only with Web
+  Push on too. Without it they reach open clients.
+- The calendar address and the inbox address are made by each person in
+  Settings, once the server allows them. Each is a secret: whoever has it
+  can read the calendar, or add items.
+- The map needs no switch. It loads tiles and looks up places at the
+  hosts in `image_hosts` and `place_search_hosts` (see
+  [Run a server](#run-a-server)); set either to `[]` to turn that part
+  off.
+- `resonator config` prints what is in effect.
 
 ## From the terminal
 
@@ -412,8 +473,17 @@ Tests:
 
 ```sh
 cargo test --workspace
-(cd client && npm ci && npm test && npx playwright install chromium && npm run test:e2e)
+(cd client && npm ci && npm test && npm run build)
+cargo build -p resonator -p resonator-server
+(cd client && npx playwright install chromium webkit && \
+  RESONATOR_BINARY="$PWD/../target/debug/resonator-server" \
+  RESONATOR_NODE_BINARY="$PWD/../target/debug/resonator" npm run test:e2e)
 ```
+
+The end-to-end tests start the real server: build the client and then the
+binaries first, and give the paths of the binaries in full.
+[AGENTS.md](AGENTS.md) has every command, and
+[`client/ARCHITECTURE.md`](client/ARCHITECTURE.md) explains the client.
 
 Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 Security reports: [SECURITY.md](SECURITY.md).

@@ -22,8 +22,16 @@ let servers: TestServers;
 let pia: User;
 let ben: User;
 
-async function page(browser: Browser, options: Parameters<Browser["newContext"]>[0], user: User): Promise<Page> {
+async function page(
+  browser: Browser,
+  options: Parameters<Browser["newContext"]>[0],
+  user: User,
+  look = "",
+): Promise<Page> {
   const context = await browser.newContext({ reducedMotion: "reduce", ...options });
+  if (look !== "") {
+    await context.addInitScript((prefs) => localStorage.setItem("resonator.prefs", prefs), JSON.stringify({ look }));
+  }
   const made = await context.newPage();
   await made.clock.setFixedTime(NOW);
   await made.goto(servers.baseUrl);
@@ -203,31 +211,56 @@ test.beforeAll(async ({ browser }) => {
   await p.context().close();
 });
 
+// In the look of the client, and in the look "Ember", which is the
+// planner's own palette.
+for (const look of ["", "ember"]) {
+  for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
+    for (const colorScheme of ["light", "dark"] as const) {
+      const name = `${size}-${colorScheme}${look === "" ? "" : `-${look}`}`;
+      test(`notes ${name}`, async ({ browser }) => {
+        const p = await page(
+          browser,
+          { viewport: { width, height }, isMobile: mobile, hasTouch: mobile, colorScheme },
+          nora,
+          look,
+        );
+        await switchTo(p, "notes");
+        await expect(noteNode(p, "Dentist")).toBeVisible();
+        await noteNode(p, "Ideas").locator(".notes-fold").click();
+        await expect(noteNode(p, "Paint the fence")).toHaveCount(0);
+        await expect(p.locator(".topbar-net")).toHaveText(/Online/);
+        if (!mobile) {
+          await noteNode(p, "Plan").locator(".notes-row").click();
+          await expect(itemText(p)).toContainText("Plan");
+        }
+        await p.mouse.move(0, height - 1);
+        await expect(p).toHaveScreenshot(`${name}-notes.png`, await shot(p));
+        await p.context().close();
+      });
+    }
+  }
+}
+
 for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
   for (const colorScheme of ["light", "dark"] as const) {
-    const name = `${size}-${colorScheme}`;
-    test(`notes ${name}`, async ({ browser }) => {
+    const name = `${size}-${colorScheme}-ember`;
+    test(`agenda ${name}`, async ({ browser }) => {
       const p = await page(
         browser,
         { viewport: { width, height }, isMobile: mobile, hasTouch: mobile, colorScheme },
-        nora,
+        pia,
+        "ember",
       );
-      await switchTo(p, "notes");
-      await expect(noteNode(p, "Dentist")).toBeVisible();
-      await noteNode(p, "Ideas").locator(".notes-fold").click();
-      await expect(noteNode(p, "Paint the fence")).toHaveCount(0);
+      await expect(p.locator("html")).toHaveAttribute("data-look", "ember");
+      await switchTo(p, "agenda");
+      await expect(p.locator(".agenda-row")).toHaveCount(4);
+      await expect(section(p, "unread").locator(".agenda-wave")).toHaveCount(1);
       await expect(p.locator(".topbar-net")).toHaveText(/Online/);
-      if (!mobile) {
-        await noteNode(p, "Plan").locator(".notes-row").click();
-        await expect(itemText(p)).toContainText("Plan");
-      }
-      await p.mouse.move(0, height - 1);
-      await expect(p).toHaveScreenshot(`${name}-notes.png`, await shot(p));
+      await expect(p).toHaveScreenshot(`${name}-agenda.png`, await shot(p));
       await p.context().close();
     });
   }
 }
-
 
 for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
   for (const colorScheme of ["light", "dark"] as const) {

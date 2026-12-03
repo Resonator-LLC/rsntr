@@ -221,6 +221,38 @@ The Android activity is exported (it is the launcher). Another app can
 start it with a route. The route is only handed to the client, which
 treats it as a fragment and never throws on garbage.
 
+## Location
+
+The Map's "Where I am" and the item editor's "Here" call
+`navigator.geolocation.getCurrentPosition` in the page. This does not go
+through the bridge: the WebView answers the page itself. The apps only
+declare the permission and decide which page gets an answer. The position
+stays in the page. It reaches a node only when the person stores it in an
+item ("Here").
+
+- **Android.** The manifest declares `ACCESS_COARSE_LOCATION` and
+  `ACCESS_FINE_LOCATION`. Nothing is asked at install or at start.
+  `WebChromeClient.onGeolocationPermissionsShowPrompt` in `MainActivity`
+  is called when a page asks. It answers no to every origin but the node's
+  or the chosen server's (`LocationRule.mayAsk` with `NodeHost.isNodeUrl`,
+  the rule of "Origins" above). For that origin it asks Android for the
+  permission if the app does not hold it yet, and answers when the person
+  has. Rough or exact, either is enough. The answer is never kept by the
+  WebView (`retain` is false), so Android's own permission decides each
+  time.
+- **iOS.** `Info.plist` has `NSLocationWhenInUseUsageDescription`. With
+  it, WKWebView asks by itself when the page first asks: first the
+  system's question for the app, then WebKit's own question for the page.
+  WKWebView has no public delegate call for geolocation (there is one for
+  the camera and the microphone, not for the position), so the app cannot
+  refuse by origin in code. What keeps other origins out: the WebView's
+  main frame only ever loads the node's or the chosen server's pages
+  (`decidePolicyFor` in `WebView.swift`), and a frame of another origin
+  gets no position unless the page allows it (`allow="geolocation"`).
+  The client draws no frames today and must never set that.
+- A person who says no sees "Could not get the position" in the client.
+  The map and the items work without a position.
+
 ## Permissions and store review
 
 ### iOS
@@ -237,6 +269,12 @@ treats it as a fragment and never throws on garbage.
   pictures you attach to messages." The scanner uses AVFoundation
   (`AVCaptureMetadataOutput`). VisionKit's `DataScannerViewController`
   was not chosen: it needs newer hardware and adds nothing here.
+- **Location.** `NSLocationWhenInUseUsageDescription` (new) reads:
+  "Resonator shows where you are on the map and can add your place to an
+  item when you ask for it." When in use only; no background location
+  and no "always" key. App Store Connect's privacy answers need "Precise
+  location, not linked, app functionality" if the store listing does not
+  have it yet.
 - The remote notification background mode and the push entitlement are
   as before.
 - A reminder that comes due while the app is in front is shown as a
@@ -269,6 +307,13 @@ treats it as a fragment and never throws on garbage.
     `USE_EXACT_ALARM`, if Play agrees that the app is a calendar). The
     code already asks `canScheduleExactAlarms()` and uses exact alarms
     when it may.
+- **`ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`** (new). Asked at
+  run time, only when the client's page asks for the position (see
+  "Location"). No background location. The features
+  `android.hardware.location` and `.gps` are declared as not required, so
+  phones without them still see the app on Play. The Play Console's data
+  safety form needs "Location, approximate and precise, not shared, app
+  functionality, optional".
 - **Channels.** "Reminders" (high importance) and "Messages" (default).
 - **Camera.** The permission was already declared. The scanner is
   `ScanActivity`: Camera2 for the frames and ZXing core for the code.
@@ -315,6 +360,9 @@ out "a silent push wakes it": the Android app has no push wake yet.
   with its process killed, and a tap in both cases opening the route.
 - iOS: **not compiled and not run** when this was written. It was written
   on Linux. The first build on a Mac may need small fixes.
+- Location: the Android rule has unit tests (`LocationRuleTest`) and the
+  app builds. The questions themselves were not seen on a phone or an
+  emulator. The iOS part is one key in `Info.plist`, not compiled.
 - Not tested anywhere: reading a real QR code with a real camera.
 
 ## Manual test checklist
@@ -395,3 +443,23 @@ const { nativeBridge } = await import("/src/platform/native.ts"); // dev server
       frame gets no answer (iOS).
 - [ ] An old build of the app with the new client: no errors, the client
       reports "not available".
+
+### Location (both phones, device mode and server mode)
+
+- [ ] Fresh install: no location question at install, at start, or when
+      the Map opens.
+- [ ] Map, "Where I am": the system asks for the location once (iOS: with
+      the wording above, then WebKit's own question for the page). Allow:
+      the map moves to the position and shows the dot.
+- [ ] Item editor, "Here": the place gets the position. No second system
+      question.
+- [ ] Android: choose "Approximate" in the question. The map still moves.
+- [ ] Deny (second install): the client says "Could not get the
+      position" and nothing else breaks. Android: a second tap asks
+      again until "Don't ask again". iOS: note whether WebKit asks again
+      at each start of the app.
+- [ ] Turn the permission off in the system settings while the app runs:
+      the next tap says "Could not get the position" (or asks again).
+- [ ] Server mode (rsntr.net): the same on the server's page.
+- [ ] Airplane mode with GPS: the position still comes (it may take the
+      ten seconds the client waits).

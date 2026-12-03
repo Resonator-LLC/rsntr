@@ -2,14 +2,19 @@
 //
 // The route's path is `[span, day]`: `#~calendar/week/2026-12-03`. The day
 // is the chosen day; the span shows the day, week, month or year it is in.
+// "Week ahead" is seven days from a day on, whatever weekday it is; its
+// path may name that first day too (`#~calendar/ahead/2026-12-05/2026-12-03`:
+// the 5th chosen in the seven days from the 3rd), so a day can be chosen
+// without the seven days moving.
 // Days and times are as this device shows them (`dates.shownStart`).
 import { dates, lanes, matches, type Item, type ItemPatch } from "../../planner";
 
-export type Span = "day" | "week" | "month" | "year";
+export type Span = "day" | "week" | "ahead" | "month" | "year";
 
 export const SPANS: readonly { readonly span: Span; readonly name: string }[] = [
   { span: "day", name: "Day" },
   { span: "week", name: "Week" },
+  { span: "ahead", name: "Week ahead" },
   { span: "month", name: "Month" },
   { span: "year", name: "Year" },
 ];
@@ -21,20 +26,51 @@ const DAY_MINUTES = 24 * 60;
 export interface Place {
   readonly span: Span;
   readonly day: string;
+  /** "Week ahead": the first of its seven days, when that is not the chosen day. */
+  readonly from?: string;
 }
 
-/** The span and day of a route's path. Anything else is the month of today. */
-export function placeOf(path: readonly string[], today: string): Place {
-  const [first, second] = path;
-  const span = SPANS.some((s) => s.span === first) ? (first as Span) : DEFAULT_SPAN;
-  const day = second !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(second) && dates.validWall(second) ? second : today;
+/** Whether a word names a span. */
+export const isSpan = (word: string | null | undefined): word is Span => SPANS.some((s) => s.span === word);
+
+const isDay = (word: string | undefined): word is string =>
+  word !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(word) && dates.validWall(word);
+
+/** How many days "Week ahead" shows. */
+const AHEAD_DAYS = 7;
+
+/**
+ * The span and day of a route's path. A path with no span shows `usual`
+ * (the span last looked at), or a month; a path with no day shows today.
+ */
+export function placeOf(path: readonly string[], today: string, usual: string | null = null): Place {
+  const [first, second, third] = path;
+  const span = isSpan(first) ? first : isSpan(usual) ? usual : DEFAULT_SPAN;
+  const day = isDay(second) ? second : today;
+  if (span === "ahead" && isDay(third) && third !== day) {
+    const into = daysBetween(third, day);
+    if (into > 0 && into < AHEAD_DAYS) return { span, day, from: third };
+  }
   return { span, day };
 }
 
-export const pathOf = ({ span, day }: Place): string[] => [span, day];
+export const pathOf = ({ span, day, from }: Place): string[] =>
+  from !== undefined && from !== day ? [span, day, from] : [span, day];
+
+/** The place after a day was chosen: the seven days ahead stay where they are. */
+export function chosen(place: Place, day: string): Place {
+  if (place.span !== "ahead") return { span: place.span, day };
+  const from = place.from ?? place.day;
+  const into = daysBetween(from, day);
+  return into > 0 && into < AHEAD_DAYS ? { span: "ahead", day, from } : { span: "ahead", day };
+}
 
 /** One step back (-1) or on (1): a day, a week, a month or a year. */
-export function step({ span, day }: Place, by: number): Place {
+export function step({ span, day, from }: Place, by: number): Place {
+  if (span === "ahead") {
+    const moved = { span, day: dates.addDays(day, AHEAD_DAYS * by) };
+    return from === undefined ? moved : { ...moved, from: dates.addDays(from, AHEAD_DAYS * by) };
+  }
   const next =
     span === "day"
       ? dates.addDays(day, by)
@@ -50,9 +86,10 @@ const yearOf = (day: string): number => Number(day.slice(0, 4));
 const monthOf = (day: string): number => Number(day.slice(5, 7));
 
 /** The days drawn as cells or columns. A year draws its months instead: none. */
-export function shownDays({ span, day }: Place): string[] {
+export function shownDays({ span, day, from }: Place): string[] {
   if (span === "day") return [day];
   if (span === "week") return dates.daysFrom(dates.weekStart(day), 7);
+  if (span === "ahead") return dates.daysFrom(from ?? day, AHEAD_DAYS);
   if (span === "month") return dates.monthGrid(yearOf(day), monthOf(day));
   return [];
 }
@@ -61,7 +98,7 @@ export function shownDays({ span, day }: Place): string[] {
 export function titleOf(place: Place): string {
   const { span, day } = place;
   if (span === "day") return dates.formatDay(day);
-  if (span === "week") {
+  if (span === "week" || span === "ahead") {
     const days = shownDays(place);
     return `${days[0]} to ${days[6]}`;
   }

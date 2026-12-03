@@ -4,9 +4,12 @@
 // `nextReminders(n)` is the seam for what rings while the client is closed:
 // the native apps schedule local notifications from it, and a node job
 // sends "reminder" notices and pushes. All use the tag
-// `<waveId>/reminder/<due ms>` (docs/reminders.md), so one reminder shows
-// once however it arrived.
+// `<waveId>/reminder/<due ms>` (`util/reminderTag.ts`, docs/reminders.md),
+// so one reminder shows once however it arrived.
+import { reminderTag } from "../../util/reminderTag";
 import { reminderInstants, summaryHere, type Item } from "../model/item";
+
+export { reminderTag };
 
 /** One reminder of one item, at one moment. */
 export interface DueReminder {
@@ -22,15 +25,6 @@ export interface DueReminder {
   /** The same for the same reminder on every path it may arrive by. */
   readonly tag: string;
 }
-
-/**
- * The tag of a reminder: its wave and its moment. The node makes the same
- * for its notice and its push (`tag` in `planner/job.rs`), and
- * `app/notifier.ts` for a notice without one. For a wave id so long that
- * the tag would pass 200 bytes the node puts a hash in place of the wave
- * id; this side does not, so such a reminder may show twice.
- */
-export const reminderTag = (waveId: string, at: number): string => `${waveId}/reminder/${at}`;
 
 /** A reminder that passed while the client was closed still rings within this. */
 export const LATE_MS = 12 * 3600_000;

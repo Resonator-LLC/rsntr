@@ -139,6 +139,10 @@ pub(super) async fn session(State(state): State<AppState>, context: Context) -> 
     if state.ledger.enabled() {
         body["ledger"] = json!(true);
     }
+    // So that a client need not ask `/push/web/key` to learn it is off.
+    if state.web_push.is_some() {
+        body["web_push"] = json!(true);
+    }
     // Device mode only: one person's device, signed in by its app.
     if let Some(device) = super::device_handlers::session_info(&state) {
         body["mode"] = json!("device");

@@ -77,6 +77,10 @@ export interface SessionInfo {
    * contacts instead of the directory.
    */
   readonly device?: DeviceInfo;
+  /** The server keeps a ledger of balances now (docs/ledger.md). */
+  readonly ledger?: boolean;
+  /** The server has Web Push (docs/web-push.md). */
+  readonly webPush?: boolean;
 }
 
 /** What `/session` tells about a device node. */
@@ -533,6 +537,8 @@ export class WaveHttpApi {
       ...(body["federation"] === true ? { federation: true } : {}),
       socketToken: typeof socketToken === "string" ? socketToken : null,
       ...deviceInfo(body),
+      ...(body["ledger"] === true ? { ledger: true } : {}),
+      ...(body["web_push"] === true ? { webPush: true } : {}),
     };
   }
 

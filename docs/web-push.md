@@ -77,8 +77,9 @@ Common answers:
 | `401 {"status":"FAILED","message":"Not logged in"}` | Nobody is signed in. |
 | `403 {"status":"FAILED","message":"..."}` | The token lacks the scope, or the request is cross-site. |
 
-A client finds out whether the server has Web Push by calling
-`GET /push/web/key`: 404 means off.
+A client finds out whether the server has Web Push from `GET /session`:
+it has `"web_push": true` while Web Push is on, and no such field
+otherwise. `GET /push/web/key` answers 404 when it is off.
 
 ### `GET /push/web/key`
 
@@ -213,7 +214,7 @@ title are cut further.
 **The tag.** For `message` it is `<waveId>/<blipId>`, for `added` it is
 `<waveId>/added`. This is the same tag the open client gives its own
 notification of the same notice (`Notifier.tag` in
-`client/src/ui/app/notifier.ts`). So when a tab is open and also shows the
+`client/src/app/notifier.ts`). So when a tab is open and also shows the
 notice, the two notifications replace each other and the person sees one.
 For `reminder` the tag is what the reminder job chose:
 `<waveId>/reminder/<due time in ms>`, the tag of the `reminder` notice.
@@ -225,10 +226,13 @@ for `message`, `<authorName> added you` plus the snippet for `added`. For
 
 ## What the client does
 
-This part is not built in the node. It is what the service worker and the
-Settings switch have to do for the above to work.
+This part is not in the node. The client does it: the service worker in
+`client/src/platform/sw` and the switch of Settings in
+`client/src/platform/push` (see "PWA and push" in
+`client/ARCHITECTURE.md`).
 
-1. `GET /push/web/key`. On 404 hide the switch.
+1. Read `web_push` in `GET /session`. Without it hide the switch. With
+   it, `GET /push/web/key`; on 404 hide the switch too.
 2. When the person turns the switch on: ask for notification permission,
    then `registration.pushManager.subscribe({userVisibleOnly: true,
    applicationServerKey: public_key})`, then `POST
@@ -399,8 +403,6 @@ Nothing is reported back about delivery.
 
 ## What is not done
 
-- The service worker, the Settings switch and the "Add to Home Screen"
-  help are the client's part.
 - Real push services (Apple, Google, Mozilla) were not contacted. The
   tests use a push service inside the test.
 - Changing the server key on purpose. There is one key; a new one means

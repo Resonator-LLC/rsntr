@@ -2,11 +2,12 @@
 // to the shell and to every projection. What several projections share
 // lives here; what one projection alone needs lives in its own folder.
 
-import { type Signal, effect, signal } from "@preact/signals";
+import { type Signal, effect, signal, untracked } from "@preact/signals";
 
 import type { WaveClient } from "../client";
 import { PlannerServices, type PlannerServicesOptions } from "../planner/stores/services";
 import type { PlannerStorage } from "../planner/stores/ui";
+import type { PushStore } from "../platform/push/pushStore";
 import type { ProfileStore } from "../shared/profiles/profileStore";
 import { type SharedWaves, sharedWaves } from "../shared/wave/sharedWaves";
 import { ChangesFeed, type ChangesRequest } from "./changesFeed";
@@ -67,6 +68,8 @@ export interface AppServices {
   readonly projections: ProjectionRegistry;
   /** Asks the server for a newer client build, if it is checked. */
   readonly update: UpdateCheck | null;
+  /** Web Push of this browser; null where there is none (tests, no browser). */
+  readonly push: PushStore | null;
   /** The problem line, notes and the shortcuts dialog. */
   readonly shell: ShellState;
   /** Tells when the account's waves changed; see `changesFeed.ts`. */
@@ -99,6 +102,8 @@ export interface ServicesOptions {
   storage?: PlannerStorage | null;
   /** Makes the planner's sync of a session (tests: `planner/stores/testing.ts`). */
   plannerSync?: PlannerServicesOptions["makeSync"];
+  /** Web Push of this browser; see `platform/push/pushStore.ts`. */
+  push?: PushStore | null;
 }
 
 export function createServices(options: ServicesOptions): AppServices {
@@ -110,6 +115,7 @@ export function createServices(options: ServicesOptions): AppServices {
   const update = options.update ?? null;
   const notifications = options.notifications ?? null;
   const attended = options.attended ?? (() => false);
+  const push = options.push ?? null;
   const session = new SessionStore({
     client,
     profiles,
@@ -120,6 +126,9 @@ export function createServices(options: ServicesOptions): AppServices {
     onLeave: () => {
       shell.report(null);
       shell.say(null);
+    },
+    beforeSignOut: async () => {
+      await push?.beforeSignOut();
     },
     timers: options.timers,
     clock: options.clock,
@@ -165,6 +174,21 @@ export function createServices(options: ServicesOptions): AppServices {
     ...(options.timers !== undefined ? { timers: options.timers } : {}),
     ...(options.plannerSync !== undefined ? { makeSync: options.plannerSync } : {}),
   });
+  // Push follows the session: checked at each sign-in, ended with it.
+  const stopPush =
+    push === null
+      ? (): void => {}
+      : effect(() => {
+          session.epoch.value;
+          const phase = session.phase.value;
+          const info = session.info.peek();
+          if (phase === "signedIn" && info !== null && info.address !== null) {
+            const started = { address: info.address, webPush: info.webPush === true, device: info.device !== undefined };
+            untracked(() => void push.sessionStarted(started));
+          } else if (phase === "signedOut") {
+            untracked(() => push.sessionEnded());
+          }
+        });
   return {
     client,
     session,
@@ -175,6 +199,7 @@ export function createServices(options: ServicesOptions): AppServices {
     nav,
     projections,
     update,
+    push,
     shell,
     changes,
     waves,
@@ -183,6 +208,7 @@ export function createServices(options: ServicesOptions): AppServices {
       planner.dispose();
       stopFeed();
       changes.stop();
+      stopPush();
       session.dispose();
       nav.dispose();
     },

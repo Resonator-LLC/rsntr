@@ -16,10 +16,10 @@ All paths are under `client/src`.
 |---|---|---|
 | `client`, `concurrencycontrol`, `model`, `net`, `wire`, `util`, `index.ts` | The protocol library. No UI. | each other |
 | `shared/` | UI used by more than one place: `editor/`, `wave/` (wave panel, dialogs, popups), `search/` (search store, digests, ensembles), `profiles/`, `waveapps/`, `styles/`, `icons.tsx`. | the library, `shared/` |
-| `app/` | The shell: entry, services, session, navigation, route, registry, chrome, sign-in, settings. | the library, `shared/` |
+| `app/` | The shell: entry, services, session, navigation, route, registry, chrome, sign-in, settings. | the library, `shared/`, `platform/` |
 | `projections/<id>/` | One folder per projection. `projections/index.ts` is the production list. | the library, `shared/`, `app/`, `planner/` |
 | `planner/` | Planner model and sync (plain), `stores/` (signals), `ui/` (the UI kit). See "Planner". | the library, `shared/`, `app/` types |
-| `platform/` | What the page asks of what runs it: the native bridge of the apps and the reminder scheduler today; service worker and push later. See "Platform". | the library, `app/` types, `app/appShell.ts` |
+| `platform/` | What depends on where the client runs: the native bridge of the apps and the reminder scheduler (see "Platform"), `sw/` (service worker), `push/` (Web Push), `request.ts` (see "PWA and push"). | the library, `app/` types, `app/appShell.ts`, `app/route.ts` |
 | `integration/` | Tests of the library against a real server. | the library |
 
 Rules:
@@ -711,6 +711,111 @@ Each projection gets a `<id>.phone.spec.ts` next to its desktop spec.
   client. They need Docker (`DOCKER="sudo -n docker"` where it needs
   sudo). CI runs them. Run them after any change to CSS or to the order of
   imports: the other suites do not see a changed cascade.
+
+## PWA and push
+
+The client can be installed (Add to Home Screen) and gets Web Push from
+the server. The server's side is `docs/web-push.md`.
+
+Files, all under `platform/`:
+
+| File | What |
+|---|---|
+| `sw/sw.ts` | Entry of the service worker. Only binds the worker's events. |
+| `sw/logic.ts` | Pure: push to notification, the address a tap opens, which requests are answered from the cache, which caches are dropped. |
+| `sw/handlers.ts` | Install, activate, fetch, push, notificationclick, pushsubscriptionchange, over an environment that tests fake. |
+| `sw/page.ts` | The page's side: registering, and the worker's messages. |
+| `push/api.ts` | The routes `/push/web/*`. Used by the page and the worker. |
+| `push/pushStore.ts` | `PushStore`, `services.push`: the switch, the kinds, the list of browsers, upkeep. |
+| `push/support.ts` | Whether the browser can take push; the iPhone case. |
+| `request.ts` | `Requester`: one function that sends a request. `HttpTransport.request` fits it. |
+
+Build: the `serviceWorker` plugin in `vite.config.ts` builds `sw/sw.ts`
+into `dist/sw.js` after the client, as one classic script. It gives it the
+list of the build's files and a name for the build (a hash of the page and
+the file names). So `sw.js` changes whenever the build does. The node
+serves `/sw.js` with `no-cache` (`crates/resonator-node/src/web.rs`). The
+server's CSP `default-src 'self'` covers the worker.
+
+Where the worker runs (`sw/page.ts`):
+
+- Only in a built client. Not in the Vite dev server.
+- Not on a device node and not in the Resonator apps. A device has no Web
+  Push, and its files come from the node on the same machine. A worker
+  found there is removed.
+- A registration that fails is ignored.
+
+Cache rules (`cacheRule` in `sw/logic.ts`):
+
+- `/assets/*`: cache first. The names have content hashes.
+- A navigation to `/` without a query: network first. The kept page is
+  used when the network fails, the server answers with an error, or no
+  answer came in 3 seconds. A good answer renews the kept page.
+- Everything else is not answered by the worker, so the browser asks the
+  server as before. That is every API path, `/socket`, `/ledger`, `/push`,
+  `/version`, wave links and `/?token=`. Nothing of them is ever kept.
+  Offline on the web stays dropped: the app opens and says it cannot
+  reach the server.
+- Caches are named `resonator-app-<build>`. A new worker takes over at
+  once, and drops all but its own cache and the one before.
+
+New builds: `app/updateCheck.ts` works as before. It asks `/version`,
+which the worker never answers, and reloads. The reload gets the new page
+because the page is network first. Do not make the page cache first: the
+reload would then get the old page again.
+
+Push (`onPush` in `sw/handlers.ts`):
+
+- Every push shows a notification, with the server's `tag`. The text and
+  the tag are those of `app/notifier.ts`, so a tab's notification and the
+  push replace each other.
+- A push that cannot be read, or of an unknown kind, shows a plain
+  "Something is new." Browsers end a subscription that stays silent.
+- If a window that is visible and focused shows that wave, the
+  notification is shown silently and closed at once. The worker asks the
+  window (`resonator:watching`); it does not trust `client.url`.
+- A tap focuses a window and sends it `resonator:open` with the address,
+  or opens a window. The address is `/#<fragment>` in the form of
+  `app/route.ts`, or the reminder's `route`.
+
+Subscribing (`PushStore`):
+
+- Off by default per person. The browser remembers which account
+  switched push on (`localStorage` `resonator.push`).
+- The switch shows when `/session` has `web_push: true`, the browser has
+  service workers, `PushManager` and `Notification`, and this is not a
+  device or an app. On an iPhone or iPad in a browser tab it shows how to
+  add the app to the Home Screen instead (`support.ts`).
+- Without a subscription, a sign-in asks the server nothing.
+- Sign-out: `SessionStore.signOut` awaits `beforeSignOut`, which removes
+  the server's entry and unsubscribes, for at most 4 seconds.
+- If the server ends the session, the browser's subscription is ended 10
+  seconds later, unless the same person is back by then. Another person
+  signing in ends it at once.
+- At each sign-in with a subscription: a subscription for another server
+  key is made again; one the server no longer lists is posted again.
+
+## Ledger
+
+When `/session` has `ledger: true`, Settings shows the balance under the
+address, with the entries behind a button. The server's side is
+`docs/ledger.md`.
+
+- `app/settings/ledgerStore.ts`: `LedgerApi` (`/ledger/balance`,
+  `/ledger/entries`, `/ledger/settings`), `LedgerStore`, and the text
+  functions. `app/settings/LedgerSettings.tsx` draws it.
+- The store is made in `SettingsPlace` for each showing of the page. It
+  is not a service: only Settings shows the balance.
+- It reads on open, and again when the window gets the focus back or
+  becomes visible. There is no cheap signal for "an agent answered", and
+  Settings is never shown next to a wave, so reading on open is enough.
+- Entries are read 50 at a time, the next page with `next_before`.
+- On a device (`/session` has `device`), a section "Ledger" has the
+  switch, bound to `GET` and `PUT /ledger/settings`. A server answers
+  404 there and shows no switch.
+- The unit has no name in the client. The text is the server's `display`,
+  or `balance` in `unit.decimals` with `unit.name`.
+- A session only reads. Nothing in the client changes a balance.
 
 Words: code says "ledger" and "balance" for money, never other names.
 Comments and docs are plain short sentences in ASCII.

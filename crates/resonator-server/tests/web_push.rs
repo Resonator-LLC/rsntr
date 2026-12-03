@@ -289,6 +289,8 @@ async fn off_means_no_routes_no_key_and_no_sender() {
         );
         assert_eq!(server.get(path, None).await.status(), 404, "{path}");
     }
+    let session: Value = server.get("/session", None).await.json().await.unwrap();
+    assert!(session.get("web_push").is_none());
     let browser = Browser::new(1);
     let body = browser.subscription("https://push.example.net/x");
     let response = post_json(&server, "/push/web/subscriptions", Some(&cookie), &body).await;
@@ -336,6 +338,8 @@ async fn the_key_is_served_to_signed_in_accounts_and_survives_a_restart() {
     let server = TestServer::start_with(enable).await;
     let cookie = server.user("alice").await;
     assert_eq!(server.get("/push/web/key", None).await.status(), 401);
+    let session: Value = server.get("/session", None).await.json().await.unwrap();
+    assert_eq!(session["web_push"], true);
     let response = server.get("/push/web/key", Some(&cookie)).await;
     assert_eq!(response.status(), 200);
     let body: Value = response.json().await.unwrap();

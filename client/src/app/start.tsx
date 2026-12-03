@@ -4,12 +4,18 @@
 
 import "./styles";
 
+import { effect } from "@preact/signals";
 import { render } from "preact";
 
 import { WaveClient } from "../client";
 import { nativeBridge } from "../platform/native";
+import { PushApi } from "../platform/push/api";
+import { PushStore, browserPushEnv } from "../platform/push/pushStore";
+import { browserFacts, pushSupport } from "../platform/push/support";
+import { applyRegistration, browserWorkers, listenToWorker } from "../platform/sw/page";
 import { ProfileStore } from "../shared/profiles/profileStore";
 import { App } from "./App";
+import { inResonatorApp } from "./appShell";
 import { browserChangesRequest } from "./changesFeed";
 import { windowLocation } from "./navigation";
 import { browserNotifications } from "./notifier";
@@ -40,6 +46,12 @@ export function startApp(root: HTMLElement, projections: readonly Projection[]):
   // The check asks the session, which is made after it.
   let unsaved = (): boolean => false;
   const update = browserUpdateCheck(() => unsaved());
+  const attended = (): boolean => document.visibilityState === "visible" && document.hasFocus();
+  const inApp = inResonatorApp();
+  const push = new PushStore(
+    new PushApi((path, options) => client.api.transport.request(path, options)),
+    browserPushEnv(pushSupport(browserFacts(inApp))),
+  );
   const services = createServices({
     client,
     profiles,
@@ -48,13 +60,32 @@ export function startApp(root: HTMLElement, projections: readonly Projection[]):
     update,
     prefs,
     notifications: browserNotifications(),
-    attended: () => document.visibilityState === "visible" && document.hasFocus(),
+    attended,
     changesRequest: browserChangesRequest(),
     storage: browserStorage(),
+    push,
   });
   unsaved = () => services.session.hasUnsavedWork();
   // In the apps: a tapped notification opens its item (docs/native-bridge.md).
   nativeBridge(window).onOpened((fragment) => services.nav.go(parseFragment(fragment)));
+  // The service worker (`platform/sw`): registered once the session says
+  // what kind of server this is, and listened to for taps on notifications.
+  const workers = browserWorkers();
+  listenToWorker(workers, {
+    origin: window.location.origin,
+    openFragment: (fragment) => services.nav.go(parseFragment(fragment)),
+    openPath: (url) => window.location.assign(url),
+    watching: (waveId) => attended() && services.nav.route.value.wave?.waveId === waveId,
+  });
+  let registered = false;
+  effect(() => {
+    const info = services.session.info.value;
+    if (info === null || registered) {
+      return;
+    }
+    registered = true;
+    void applyRegistration(workers, { built: import.meta.env.PROD, inApp, device: info.device !== undefined });
+  });
   render(<App services={services} />, root);
   void services.session.start();
   return services;

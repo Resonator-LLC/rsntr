@@ -23,6 +23,9 @@ struct WebView: UIViewRepresentable {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         configuration.applicationNameForUserAgent = "Mobile/15E148 ResonatorApp/\(version)"
         configuration.userContentController.addUserScript(WebView.textScaleScript())
+        // The client's bridge to the app (docs/native-bridge.md). The
+        // bridge itself hears only the main frame of the node's pages.
+        configuration.userContentController.add(NativeBridge.shared, name: NativeBridge.handlerName)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
@@ -36,6 +39,7 @@ struct WebView: UIViewRepresentable {
         }
         context.coordinator.webView = view
         context.coordinator.followTextSize()
+        NativeBridge.shared.attach(view)
         return view
     }
 
@@ -152,6 +156,12 @@ struct WebView: UIViewRepresentable {
                 }
             }
             return nil
+        }
+
+        /// Another page takes the place of the one shown.
+        @MainActor
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            NativeBridge.shared.pageStarted(in: webView)
         }
 
         /// The node went away under the page (it was stopped while the app

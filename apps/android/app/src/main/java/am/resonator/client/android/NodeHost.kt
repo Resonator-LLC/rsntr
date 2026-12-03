@@ -40,13 +40,15 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
         /**
          * Where Resonator runs: on this phone or on a server. `server` is
          * filled in; `checking` while a server is asked; `error` is why the
-         * last one was refused.
+         * last one was refused; `joinError` is why joining the person's
+         * other device (pairing or the recovery phrase) did not work.
          */
         data class Choosing(
             val server: String,
             val recent: List<String>,
             val checking: Boolean = false,
             val error: String? = null,
+            val joinError: String? = null,
         ) : State()
     }
 
@@ -106,11 +108,11 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
         prefs.getString(KEY_RECENT, "")!!.split('\n').filter { it.isNotEmpty() }
 
     /** The choice, with `server` (or the last one used) filled in. */
-    fun choose(server: String?, error: String? = null) {
+    fun choose(server: String?, error: String? = null, joinError: String? = null) {
         home = null
         val recent = recent().map(::displayServer)
         val fill = server ?: prefs.getString(KEY_SERVER, null)?.let(::displayServer) ?: DEFAULT_SERVER
-        publish(State.Choosing(fill, recent, error = error))
+        publish(State.Choosing(fill, recent, error = error, joinError = joinError))
     }
 
     /** Back from the choice: what was chosen before, if anything. */
@@ -130,7 +132,7 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
     /** "Sign in" or "Register" on a server: checks it, keeps it, opens it. */
     fun useServer(input: String, register: Boolean) {
         val choosing = state as? State.Choosing ?: return
-        publish(choosing.copy(server = input, checking = true, error = null))
+        publish(choosing.copy(server = input, checking = true, error = null, joinError = null))
         queue.execute {
             val result = runCatching { probeServer(input, PROBE_MS) }
             main.post {
@@ -145,7 +147,7 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
                         openServer(info.url, register)
                     },
                     onFailure = {
-                        publish(choosing.copy(server = input, error = sentence(describe(it))))
+                        publish(choosing.copy(server = input, error = sentence(describe(it)), joinError = null))
                     },
                 )
             }
@@ -176,7 +178,8 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
         publish(State.Ready(if (register) "$origin/?auth=register" else "$origin/"))
     }
 
-    private fun startNode() {
+    /** Starts the node, then shows its client, or runs `then` with it. */
+    private fun startNode(then: ((ResonatorNode) -> Unit)? = null) {
         if (node != null || starting) return
         starting = true
         publish(State.Starting)
@@ -199,9 +202,12 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
                 result.fold(
                     onSuccess = {
                         node = it
-                        showStartPage()
+                        if (then != null) then(it) else showStartPage()
                     },
-                    onFailure = { publish(State.Failed("The node did not start: ${describe(it)}")) },
+                    onFailure = {
+                        val text = "The node did not start: ${describe(it)}"
+                        if (then != null) joinFailed(text) else publish(State.Failed(text))
+                    },
                 )
             }
         }
@@ -293,7 +299,8 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
             choose(null, context.getString(R.string.pair_needs_phone))
             return
         }
-        val node = node ?: return
+        // No node yet (the choice is shown): start one and join with it.
+        val node = node ?: return join(link)
         publish(State.Busy(context.getString(R.string.pairing)))
         val name = deviceName
         queue.execute {
@@ -309,8 +316,146 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
         }
     }
 
+    // Join my other device (the first-run screen). The code, the link and
+    // the phrase are never logged and never kept.
+
+    /** Runs `then` with the node, starting it first if none runs. */
+    private fun withNode(then: (ResonatorNode) -> Unit) {
+        val current = node
+        if (current != null) then(current) else startNode(then)
+    }
+
+    /**
+     * Back to the choice with why it did not work. A phone that had not
+     * chosen before asks again at its next start, though the node has made
+     * its files by now.
+     */
+    private fun joinFailed(text: String) {
+        if (prefs.getString(KEY_MODE, null) == null) prefs.edit().putString(KEY_MODE, "").apply()
+        choose(null, joinError = sentence(text))
+    }
+
+    /** The node is a device of the person now: its client, from the start. */
+    private fun joined() {
+        prefs.edit().putString(KEY_MODE, MODE_DEVICE).apply()
+        home = null
+        showStartPage()
+    }
+
+    /**
+     * Makes this phone one more device of the person: by the pairing code
+     * the other device shows, or its `resonator:pair/...` link (typed,
+     * pasted or scanned).
+     */
+    fun join(codeOrLink: String) {
+        val text = codeOrLink.trim()
+        if (text.isEmpty()) {
+            choose(null, joinError = context.getString(R.string.join_empty))
+            return
+        }
+        val name = deviceName
+        withNode { node ->
+            publish(State.Busy(context.getString(R.string.pairing)))
+            queue.execute {
+                val result = runCatching { node.pairJoin(text, name, 180_000u) }
+                main.post {
+                    result.fold(
+                        // The node restarted as a device of that person, at
+                        // the same address with the same token.
+                        onSuccess = { joined() },
+                        onFailure = { joinFailed("Pairing failed: ${describe(it)}") },
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Makes this phone the person of a recovery phrase, through the
+     * node's own `POST /person/recover` on loopback (what the client's
+     * Settings page calls). The node then restarts by itself.
+     */
+    fun recover(phrase: String, revokeOld: Boolean) {
+        val words = phrase.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size < 12) {
+            choose(null, joinError = context.getString(R.string.recover_short))
+            return
+        }
+        withNode { node ->
+            publish(State.Busy(context.getString(R.string.recovering)))
+            queue.execute {
+                val result = runCatching {
+                    postRecover(node, words.joinToString(" "), revokeOld)
+                    awaitRestart(node)
+                }
+                main.post {
+                    result.fold(
+                        onSuccess = { joined() },
+                        onFailure = { joinFailed(describe(it)) },
+                    )
+                }
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "resonator"
+        private const val RESTART_PAUSE_MS = 1_000L
+        private const val RESTART_TRIES = 20
+
+        /** A refusal of the node, in its own words. */
+        private class Refused(text: String) : Exception(text)
+
+        /** The node restarts at the same address after a recovery: waits for the new one. */
+        private fun awaitRestart(node: ResonatorNode) {
+            repeat(RESTART_TRIES) {
+                Thread.sleep(RESTART_PAUSE_MS)
+                val page = node.signedInUrl()
+                if (page != null && node.isRunning() && answers(page)) return
+            }
+        }
+
+        /**
+         * Signs in on loopback with the node's token and posts the phrase.
+         * Throws [Refused] with the node's words if it says no.
+         */
+        private fun postRecover(node: ResonatorNode, phrase: String, revokeOld: Boolean) {
+            val signIn = node.signedInUrl() ?: throw Refused("the node gave no address to open")
+            val entry = (URL(signIn).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 5_000
+                readTimeout = 10_000
+            }
+            val cookies = try {
+                entry.responseCode
+                entry.headerFields.filterKeys { it != null && it.equals("Set-Cookie", ignoreCase = true) }
+                    .values.flatten().joinToString("; ") { it.substringBefore(';') }
+            } finally {
+                entry.disconnect()
+            }
+            if (cookies.isEmpty()) throw Refused("the node did not sign this phone in")
+            val body = org.json.JSONObject()
+                .put("phrase", phrase).put("revoke_old", revokeOld).put("peers", org.json.JSONArray())
+                .toString().toByteArray()
+            val post = (URL("${node.localUrl()}/person/recover").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 5_000
+                readTimeout = 60_000
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Cookie", cookies)
+            }
+            try {
+                post.outputStream.use { it.write(body) }
+                val status = post.responseCode
+                if (status in 200..299) return
+                val text = post.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+                val said = runCatching { org.json.JSONObject(text).optString("message") }.getOrDefault("")
+                throw Refused(said.ifEmpty { "the node answered with error $status" })
+            } finally {
+                post.disconnect()
+            }
+        }
 
         private const val KEY_MODE = "mode"
         private const val KEY_SERVER = "server"

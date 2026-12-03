@@ -80,6 +80,8 @@ Every call blocks. Call them off the main thread (a background `Task`, or `Dispa
 
 The apps ask on their first start where Resonator runs: on the device (a node, as below) or on a server such as rsntr.net. For a server, the app checks it with `probeServer`, starts no node, and shows the server's own web client in the WebView (`<url>/`, or `<url>/?auth=register` to open the registration). One at a time: choosing a server stops the node; its data stays for when the person switches back. An app that already has node data keeps device mode.
 
+On the device there are two ways to start: with a key of its own, or as one more device of the person ("Join my other device"). For the second the app starts the node and then calls `pairJoin` with the scanned or typed pairing link or code, or posts the recovery phrase to the node's own `POST /person/recover` on loopback, signed in with the token. See `docs/native-bridge.md`, which also has the bridge between the client's page and the app (local notifications).
+
 The apps add `ResonatorApp/<version>` to the WebView's user agent. The web client then shows "Use another server" on the sign-in screen and "Resonator runs on ... Change" in Settings, as `resonator:app/servers` links (`?server=<domain>` fills one in), which the app opens itself to show the choice again. Pages of the chosen server's origin stay in the WebView like the node's.
 
 ### What the node does on the first start

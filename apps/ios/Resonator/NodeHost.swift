@@ -22,12 +22,15 @@ final class NodeHost: ObservableObject {
     }
 
     /// The choice as shown: `server` filled in, `checking` while a server
-    /// is asked, `error` why the last one was refused.
+    /// is asked, `error` why the last one was refused, `joinError` why
+    /// joining the person's other device (pairing or the recovery phrase)
+    /// did not work.
     struct Choice: Equatable {
         var server: String
         var recent: [String]
         var checking = false
         var error: String?
+        var joinError: String?
     }
 
     @Published private(set) var state: State = .starting
@@ -123,11 +126,11 @@ final class NodeHost: ObservableObject {
     }
 
     /// The choice, with `server` (or the last one used) filled in.
-    func choose(_ server: String?, error: String? = nil) {
+    func choose(_ server: String?, error: String? = nil, joinError: String? = nil) {
         home = nil
         let recent = (defaults.stringArray(forKey: Self.recentKey) ?? []).map(Self.displayServer)
         let fill = server ?? defaults.string(forKey: Self.serverKey).map(Self.displayServer) ?? Self.defaultServer
-        state = .choosing(Choice(server: fill, recent: recent, error: error))
+        state = .choosing(Choice(server: fill, recent: recent, error: error, joinError: joinError))
     }
 
     /// "Back" from the choice: what was chosen before, if anything.
@@ -151,6 +154,7 @@ final class NodeHost: ObservableObject {
         choice.server = input
         choice.checking = true
         choice.error = nil
+        choice.joinError = nil
         state = .choosing(choice)
         let asked = choice
         queue.async {
@@ -224,7 +228,8 @@ final class NodeHost: ObservableObject {
 
     // MARK: The node
 
-    private func startNode() {
+    /// Starts the node, then shows its client, or runs `then` with it.
+    private func startNode(then: ((ResonatorNode) -> Void)? = nil) {
         guard node == nil, !starting else { return }
         starting = true
         state = .starting
@@ -243,9 +248,10 @@ final class NodeHost: ObservableObject {
                 case .success(let node):
                     self.node = node
                     self.sendStoredPushToken()
-                    self.showStartPage()
+                    if let then { then(node) } else { self.showStartPage() }
                 case .failure(let error):
-                    self.state = .failed("The node did not start: \(NodeHost.describe(error))")
+                    let text = "The node did not start: \(NodeHost.describe(error))"
+                    if then != nil { self.joinFailed(text) } else { self.state = .failed(text) }
                 }
             }
         }
@@ -412,7 +418,11 @@ final class NodeHost: ObservableObject {
             )
             return
         }
-        guard let node else { return }
+        guard let node else {
+            // No node yet (the choice is shown): start one and join with it.
+            join(link)
+            return
+        }
         state = .busy("Pairing this device…")
         let name = UIDevice.current.name
         queue.async {
@@ -427,6 +437,123 @@ final class NodeHost: ObservableObject {
                     self.state = .failed("Pairing failed: \(error.localizedDescription)")
                 }
             }
+        }
+    }
+
+    // MARK: Join my other device (the first-run screen)
+    //
+    // The code, the link and the phrase are never logged and never kept.
+
+    /// Runs `then` with the node, starting it first if none runs.
+    private func withNode(_ then: @escaping (ResonatorNode) -> Void) {
+        if let node { then(node) } else { startNode(then: then) }
+    }
+
+    /// Back to the choice with why it did not work. A phone that had not
+    /// chosen before asks again at its next start, though the node has
+    /// made its files by now.
+    private func joinFailed(_ text: String) {
+        if defaults.string(forKey: Self.modeKey) == nil { defaults.set("", forKey: Self.modeKey) }
+        choose(nil, joinError: NodeHost.sentence(text))
+    }
+
+    /// The node is a device of the person now: its client, from the start.
+    private func joined() {
+        defaults.set("device", forKey: Self.modeKey)
+        home = nil
+        showStartPage()
+    }
+
+    /// Makes this phone one more device of the person: by the pairing
+    /// code the other device shows, or its `resonator:pair/...` link
+    /// (typed, pasted or scanned).
+    func join(_ codeOrLink: String) {
+        let text = codeOrLink.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            choose(nil, joinError: "Type the pairing code or paste the link first.")
+            return
+        }
+        let name = UIDevice.current.name
+        withNode { node in
+            self.state = .busy("Pairing this device…")
+            self.queue.async {
+                let result = Result { try node.pairJoin(codeOrLink: text, deviceName: name, waitMs: 180_000) }
+                Task { @MainActor in
+                    switch result {
+                    case .success:
+                        // The node restarted as a device of that person,
+                        // at the same address with the same token.
+                        self.joined()
+                    case .failure(let error):
+                        self.joinFailed("Pairing failed: \(NodeHost.describe(error))")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Makes this phone the person of a recovery phrase, through the
+    /// node's own `POST /person/recover` on loopback (what the client's
+    /// Settings page calls). The node then restarts by itself.
+    func recover(_ phrase: String, revokeOld: Bool) {
+        let words = phrase.split(whereSeparator: { $0.isWhitespace }).map { String($0) }
+        guard words.count >= 12 else {
+            choose(nil, joinError: "Enter every word of the recovery phrase.")
+            return
+        }
+        withNode { node in
+            self.state = .busy("Recovering…")
+            guard let signIn = node.signedInUrl().flatMap({ URL(string: $0) }),
+                let target = URL(string: node.localUrl() + "/person/recover")
+            else {
+                self.joinFailed("The node gave no address to open.")
+                return
+            }
+            Task { @MainActor in
+                let refusal = await NodeHost.postRecover(
+                    signIn: signIn, target: target, phrase: words.joined(separator: " "), revokeOld: revokeOld)
+                if let refusal {
+                    self.joinFailed(refusal)
+                    return
+                }
+                // The node restarts at the same address; wait for the new one.
+                for _ in 0..<20 {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    if node.isRunning(), let page = node.signedInUrl().flatMap({ URL(string: $0) }),
+                        await NodeHost.answers(page)
+                    {
+                        break
+                    }
+                }
+                self.joined()
+            }
+        }
+    }
+
+    /// Signs in on loopback with the node's token and posts the phrase.
+    /// Returns the node's refusal in words, or nil if it took the phrase.
+    private static func postRecover(signIn: URL, target: URL, phrase: String, revokeOld: Bool) async -> String? {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 60
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
+        do {
+            // The node answers the token with the session cookie, which
+            // this session keeps (in memory only).
+            _ = try await session.data(from: signIn)
+            var request = URLRequest(url: target)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = ["phrase": phrase, "revoke_old": revokeOld, "peers": [String]()]
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let (data, response) = try await session.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if (200..<300).contains(status) { return nil }
+            let said = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["message"] as? String
+            if let said, !said.isEmpty { return said }
+            return "The node answered with error \(status)."
+        } catch {
+            return error.localizedDescription
         }
     }
 }

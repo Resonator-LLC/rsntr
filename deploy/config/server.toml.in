@@ -16,6 +16,22 @@ listen = "0.0.0.0:@FEDPORT@"
 [push]
 relay = "https://psh.rsntr.net"
 
+# The ledger of balances (docs/ledger.md). Off until the database backup
+# and its restore are checked: remove the "# " to switch it on. Every agent
+# in [[ai.agents]] then needs a price in [ledger.agents.<name>].
+# [ledger]
+# enabled = true
+# unit_name = "Turns"
+# unit_decimals = 0
+#
+# [[ledger.services]]
+# name = "billing"
+# token_file = "/etc/resonator/@DOMAIN@.ledger-billing.token"
+# scopes = ["read", "credit"]
+#
+# [ledger.agents.<agent name>]
+# price = 1
+
 # Wave apps run here for every account of the domain: a cap that fits the
 # droplet (each instance up to its manifest's memory_mb, 64 by default).
 [apps]

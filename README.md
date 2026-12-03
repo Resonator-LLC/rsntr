@@ -27,6 +27,7 @@ a Box"). It is a complete rewrite in Rust and TypeScript.
 - [For AI agents](#for-ai-agents)
 - [Federation](#federation)
 - [AI agents on the server](#ai-agents)
+- [Ledger](#ledger)
 - [Wave apps](#wave-apps)
 - [Apps](#apps)
 - [Development](#development)
@@ -218,6 +219,35 @@ replied to. Wave content is sent to the configured provider only then.
 It answers as soon as the person it is waiting for finishes editing (the
 web client signals that when an edit session that changed something ends);
 otherwise, after `ai.reply_debounce_ms` (default 10 s) without edits.
+
+## Ledger
+
+A server can keep a ledger of the balances its accounts hold there. It is
+off by default. With it on, answers of the AI agents are paid from the
+asker's balance instead of counting against daily budgets, an account
+reads its own balance and entries (`GET /ledger/balance`,
+`GET /ledger/entries`), and trusted services credit and debit balances
+with a token (`/ledger/service/...`).
+
+```toml
+[ledger]
+enabled = true
+unit_name = "Credits"              # what people see
+unit_decimals = 2                  # 1250 is shown as 12.50
+
+[[ledger.services]]                # a trusted outside service
+name = "payments"
+token_file = "/etc/resonator/ledger-payments.token"
+scopes = ["read", "credit"]
+
+[ledger.agents.assistant]          # every agent needs a price
+price = 5                          # per answer, in the smallest unit
+```
+
+A balance is a whole number of the server's smallest unit. The operator
+credits an account with `resonator ledger credit <account> <amount>` and
+checks the books with `resonator ledger verify`. See
+[`docs/ledger.md`](docs/ledger.md).
 
 ## Notifications
 

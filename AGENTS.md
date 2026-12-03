@@ -76,8 +76,13 @@ cd client && npx playwright install chromium webkit && \
 - **Wave ids embed the host domain** (`wave://domain/...` in the version-0
   hash), so a wave never moves host. Never write code that renames domains
   in stored data.
-- **Off by default.** Federation, person mode and push are off unless
-  configured; with them off nothing of them runs and behavior is unchanged.
+- **Off by default.** Federation, person mode, push and the ledger are off
+  unless configured; with them off nothing of them runs and behavior is
+  unchanged.
+- **Ledger words.** The code says `ledger`, `balance` and `ledger entry`.
+  The unit has no name in code: a balance is a whole number of the
+  server's smallest unit, and its display name comes from `[ledger]`.
+  Balances never change from a client session.
 - **Secrets.** Never log or print tokens, pairing codes, pairing links,
   push tokens, recovery phrases or keys. Secrets are read from files named
   in config, never from committed files. `*.p8` and `data/` are ignored.
@@ -96,7 +101,8 @@ cd client && npx playwright install chromium webkit && \
 ## Docs worth reading first
 
 - `README.md`: configuration, federation, agents.
-- `docs/federation-plan.md`, `docs/device-plan.md`, `docs/push-relay.md`, `docs/wave-apps.md`.
+- `docs/federation-plan.md`, `docs/device-plan.md`, `docs/push-relay.md`, `docs/wave-apps.md`,
+  `docs/ledger.md`.
 - `crates/resonator-ffi/README.md`: the app interface and lifecycle.
 - `crates/resonator-federation/HANDOFF.md`, `crates/resonator-agents/HANDOFF.md`:
   state of those crates.

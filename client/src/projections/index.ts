@@ -3,6 +3,7 @@
 
 import type { Projection } from "../app/projection";
 import { agenda } from "./agenda";
+import { calendar } from "./calendar";
 import { conversations } from "./conversations";
 
-export const PROJECTIONS: readonly Projection[] = [conversations, agenda];
+export const PROJECTIONS: readonly Projection[] = [conversations, agenda, calendar];

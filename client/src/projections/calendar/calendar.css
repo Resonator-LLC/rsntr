@@ -1,0 +1,685 @@
+/* The Calendar. Colours are the planner's tokens (planner/ui/planner.css),
+   laid out as planator's Month and TimeGrid. Phone first: the wide look is
+   in `@container calendar (min-width: 35em)`, the width of the calendar
+   itself, which is narrower while an item is open beside it. */
+
+.calendar {
+  container: calendar / inline-size;
+  gap: 0.75rem;
+  /* planator's colour of a timed thing; a whole day is green, a to do red */
+  --calendar-event: color-mix(in srgb, #4a8fe8 78%, #000);
+  --calendar-day: color-mix(in srgb, var(--pl-ok) 72%, #000);
+  --calendar-todo: color-mix(in srgb, var(--pl-accent) 60%, #000);
+  --calendar-on-event: #fff;
+  --calendar-hour: 3rem;
+  -webkit-touch-callout: none;
+}
+.calendar-title {
+  margin: 0;
+  font-size: 1.05em;
+}
+
+/* ---- the top bar ---- */
+
+.calendar-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  padding-bottom: var(--sp-2);
+}
+.calendar-bar-btn,
+.calendar-span-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 0.625rem;
+  border: 1px solid var(--c-topbar-text-2);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--c-topbar-text);
+  font: inherit;
+  font-size: 0.88em;
+  cursor: pointer;
+}
+.calendar-bar-btn:hover,
+.calendar-span-select:hover {
+  background: var(--c-topbar-control-hover);
+}
+.calendar-bar-today {
+  font-weight: 600;
+}
+.calendar-span-pick {
+  margin-inline-start: auto;
+}
+.calendar-span-select {
+  appearance: auto;
+  background: var(--c-topbar);
+}
+.calendar-span-select option {
+  background: var(--c-surface);
+  color: var(--c-text);
+}
+.calendar-spans {
+  display: none;
+}
+@container app (min-width: 48em) {
+  .calendar-bar {
+    padding-bottom: 0;
+  }
+  .calendar-bar-btn {
+    min-height: 2.125rem;
+    min-width: 2.125rem;
+  }
+  .calendar-span-pick {
+    display: none;
+  }
+  .calendar-spans {
+    display: flex;
+    gap: 0.125rem;
+    margin-inline-start: auto;
+    padding: 0.125rem;
+    border: 1px solid var(--c-topbar-text-2);
+    border-radius: 0.5625rem;
+  }
+  .calendar-span {
+    min-height: 1.875rem;
+    padding: 0 0.625rem;
+    border: 0;
+    border-radius: 0.4375rem;
+    background: none;
+    color: var(--c-topbar-text);
+    font: inherit;
+    font-size: 0.85em;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .calendar-span:hover {
+    background: var(--c-topbar-control-hover);
+  }
+  .calendar-span.is-on {
+    background: var(--c-topbar-text);
+    color: var(--c-topbar);
+    font-weight: 600;
+  }
+}
+
+/* ---- a month ---- */
+
+.calendar-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.1875rem;
+}
+.calendar-wd {
+  padding: 0.125rem 0;
+  font-size: 0.75em;
+  color: var(--pl-dim);
+  text-align: center;
+}
+.calendar-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+  min-width: 0;
+  min-height: 2.875rem;
+  padding: 0.25rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.5rem;
+  background: var(--pl-card);
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+}
+.calendar-cell.is-other {
+  background: var(--pl-bg);
+}
+.calendar-cell.is-selected {
+  border-color: var(--pl-accent);
+  box-shadow: 0 0 0 1px var(--pl-accent);
+}
+.calendar-cell.is-drop {
+  background: var(--pl-tint);
+  border-color: var(--pl-accent);
+  border-style: dashed;
+}
+.calendar-n {
+  min-width: 1.75rem;
+  min-height: 1.5rem;
+  padding: 0 0.375rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8em;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.calendar-cell.is-other .calendar-n {
+  color: var(--pl-dim);
+}
+.calendar-cell.is-today .calendar-n {
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+  font-weight: 600;
+}
+.calendar-chip {
+  display: none;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  min-height: 1.5rem;
+  padding: 0.0625rem 0.375rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: var(--pl-tint);
+  color: var(--pl-text);
+  font: inherit;
+  font-size: 0.75em;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.calendar-chip:hover {
+  outline: 1px solid var(--pl-accent);
+}
+/* a thing of more days: flat where it goes on */
+.calendar-chip.is-more {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  margin-right: -0.3125rem;
+}
+.calendar-chip.is-cont {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: -0.3125rem;
+  padding-left: 0.6875rem;
+}
+.calendar-chip.is-open {
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+}
+.calendar-chip.is-moving {
+  opacity: 0.5;
+}
+.calendar-chip .calendar-at {
+  flex: none;
+  color: var(--pl-accent-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-chip.is-open .calendar-at {
+  color: var(--pl-on-accent);
+}
+.calendar-chip .pl-icon {
+  font-size: 0.9em;
+}
+.calendar-what {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.calendar-more {
+  display: none;
+  font-size: 0.7em;
+  color: var(--pl-dim);
+}
+.calendar-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--pl-accent);
+}
+@container calendar (min-width: 35em) {
+  .calendar-cell {
+    align-items: stretch;
+    min-height: 5.5rem;
+  }
+  .calendar-n {
+    align-self: flex-start;
+  }
+  .calendar-chip:nth-of-type(-n + 4) {
+    display: flex;
+  }
+  .calendar-more-3 {
+    display: block;
+  }
+  .calendar-dot {
+    display: none;
+  }
+}
+@container calendar (min-width: 55em) {
+  .calendar-cell {
+    min-height: 7.75rem;
+    padding: 0.3125rem;
+    gap: 0.1875rem;
+  }
+  .calendar-chip {
+    font-size: 0.8em;
+  }
+  .calendar-chip:nth-of-type(-n + 6) {
+    display: flex;
+  }
+  .calendar-more-3 {
+    display: none;
+  }
+  .calendar-more-5 {
+    display: block;
+  }
+}
+
+/* ---- a year ---- */
+
+.calendar-year {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: 0.875rem;
+}
+.calendar-mini {
+  padding: 0.5rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.625rem;
+  background: var(--pl-card);
+}
+.calendar-mini-name {
+  min-height: 1.5rem;
+  margin-bottom: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.9em;
+  font-weight: 600;
+  cursor: pointer;
+}
+.calendar-mini-name:hover {
+  color: var(--pl-accent-text);
+}
+.calendar-mini-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.0625rem;
+}
+.calendar-mini-wd {
+  font-size: 0.65em;
+  color: var(--pl-dim);
+  text-align: center;
+}
+.calendar-mini-day {
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.3125rem;
+  background: none;
+  color: var(--pl-dim);
+  font: inherit;
+  font-size: 0.75em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  cursor: pointer;
+}
+.calendar-mini-day.is-has {
+  background: var(--pl-tint);
+  color: var(--pl-text);
+  font-weight: 700;
+}
+.calendar-mini-day.is-today {
+  outline: 1px solid var(--pl-accent);
+}
+.calendar-mini-day.is-selected {
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+}
+
+/* ---- a day and a week: the hours (TimeGrid) ---- */
+
+.calendar-tg {
+  --calendar-gutter: 0rem;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.625rem;
+  background: var(--pl-card);
+  overflow: hidden;
+  user-select: none;
+}
+.calendar-tg.is-single {
+  --calendar-gutter: 2.25rem;
+}
+.calendar-tg-heads,
+.calendar-tg-wholes,
+.calendar-tg-hours {
+  display: grid;
+  grid-template-columns: var(--calendar-gutter) repeat(var(--calendar-cols), minmax(0, 1fr));
+}
+.calendar-tg-heads {
+  padding: 0.375rem 0 0.25rem;
+}
+.calendar-tg-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.calendar-tg-wd {
+  font-size: 0.72em;
+  color: var(--pl-dim);
+}
+.calendar-tg-n {
+  min-width: 1.9em;
+  font-size: 1.05em;
+  line-height: 1.9em;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.calendar-tg-head.is-today .calendar-tg-wd {
+  color: var(--pl-accent-text);
+  font-weight: 600;
+}
+.calendar-tg-head.is-today .calendar-tg-n {
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+}
+.calendar-tg-head.is-selected:not(.is-today) .calendar-tg-n {
+  box-shadow: 0 0 0 1px var(--pl-accent);
+}
+.calendar-tg-head.is-drop .calendar-tg-n,
+.calendar-tg-whole.is-drop {
+  background: var(--pl-tint);
+}
+.calendar-tg-wholes {
+  padding-bottom: 0.25rem;
+}
+.calendar-tg-whole {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+  padding: 0 0.0625rem;
+}
+.calendar-tg-body {
+  height: clamp(18.75rem, calc(100dvh - 19rem), calc(24 * var(--calendar-hour)));
+  border-top: 1px solid var(--pl-line);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.calendar-tg-hours {
+  position: relative;
+  height: calc(24 * var(--calendar-hour));
+  /* a line at every hour, under everything */
+  background-image: linear-gradient(to bottom, var(--pl-line) 1px, transparent 1px);
+  background-size: 100% var(--calendar-hour);
+  background-position: 0 -1px;
+}
+.calendar-tg-hours > .calendar-tg-gutter {
+  position: relative;
+  background: var(--pl-card);
+  visibility: hidden;
+}
+.calendar-tg.is-single .calendar-tg-hours > .calendar-tg-gutter {
+  visibility: visible;
+}
+.calendar-tg-hour {
+  position: absolute;
+  right: 0.1875rem;
+  transform: translateY(-50%);
+  font-size: 0.62em;
+  color: var(--pl-dim);
+  font-variant-numeric: tabular-nums;
+}
+.calendar-tg-day {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--pl-line);
+  cursor: pointer;
+}
+.calendar-tg-day.is-today {
+  --calendar-daytint: color-mix(in srgb, var(--pl-accent) 5%, transparent);
+  background: var(--calendar-daytint);
+}
+/* no column for the hours on a phone: they stand in one day, on the line */
+.calendar-tg-inhour {
+  position: absolute;
+  left: 0;
+  transform: translateY(-50%);
+  padding: 0 0.1875rem 0 0.125rem;
+  font-size: 0.74em;
+  line-height: 1.2;
+  color: var(--pl-dim);
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(var(--calendar-daytint, transparent), var(--calendar-daytint, transparent)), var(--pl-card);
+  pointer-events: none;
+}
+.calendar-tg.is-single .calendar-tg-inhours {
+  display: none;
+}
+.calendar-tchip {
+  display: flex;
+  align-items: center;
+  gap: 0.1875rem;
+  min-width: 0;
+  min-height: 1.5rem;
+  padding: 0.125rem 0.1875rem;
+  border: 0;
+  border-radius: 0.3125rem;
+  background: var(--calendar-day);
+  color: var(--calendar-on-event);
+  font: inherit;
+  font-size: 0.68em;
+  line-height: 1.15;
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.calendar-tchip.is-timed {
+  position: absolute;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  min-height: 0;
+  background: var(--calendar-event);
+  box-shadow: 0 0 0 1px var(--pl-card);
+}
+.calendar-tchip.is-todo {
+  background: var(--calendar-todo);
+}
+.calendar-tchip.is-open {
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+  box-shadow: 0 0 0 1px var(--pl-card), 0 0 0 2px var(--pl-accent);
+}
+.calendar-tchip.is-moving {
+  opacity: 0.45;
+}
+.calendar-tchip:hover {
+  filter: brightness(1.15);
+}
+/* a short one: the time and the name on one line */
+.calendar-tchip.is-timed.is-short {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.25rem;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.calendar-tchip .calendar-at {
+  flex: none;
+  display: none;
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-tchip .calendar-what {
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.calendar-tchip.is-short .calendar-what {
+  white-space: nowrap;
+}
+/* a whole-day name has up to four lines before it is cut */
+.calendar-tchip.is-whole {
+  align-items: flex-start;
+  padding-top: 0.1875rem;
+  padding-bottom: 0.1875rem;
+}
+.calendar-tchip.is-whole .calendar-what {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
+.calendar-tchip.is-more {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.calendar-tchip.is-cont {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.calendar-tchip.is-timed.is-more {
+  border-radius: 0.3125rem 0.3125rem 0 0;
+}
+.calendar-tchip.is-timed.is-cont {
+  border-radius: 0 0 0.3125rem 0.3125rem;
+}
+/* the lower edge: drag it to make the thing longer or shorter */
+.calendar-edge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.5rem;
+  cursor: ns-resize;
+}
+.calendar-tg-more {
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--pl-dim);
+  font: inherit;
+  font-size: 0.7em;
+  text-align: left;
+  cursor: pointer;
+}
+.calendar-ghost {
+  position: absolute;
+  left: 0.0625rem;
+  right: 0.0625rem;
+  z-index: 15;
+  padding: 0.125rem 0.25rem;
+  border: 1px dashed var(--pl-accent);
+  border-radius: 0.3125rem;
+  background: color-mix(in srgb, var(--pl-accent) 18%, var(--pl-card));
+  color: var(--pl-text);
+  font-size: 0.68em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+/* the line of now, on today */
+.calendar-now {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--pl-danger);
+  pointer-events: none;
+}
+.calendar-now::before {
+  content: "";
+  position: absolute;
+  left: -0.25rem;
+  top: -0.1875rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--pl-danger);
+}
+.calendar-tg.is-single .calendar-tchip {
+  font-size: 0.85em;
+}
+.calendar-tg.is-single .calendar-tchip .calendar-at {
+  display: inline;
+}
+@container calendar (min-width: 35em) {
+  .calendar-tg {
+    --calendar-gutter: 2.875rem;
+  }
+  .calendar-tg-hours > .calendar-tg-gutter {
+    visibility: visible;
+  }
+  .calendar-tg-hour {
+    right: 0.375rem;
+    font-size: 0.68em;
+  }
+  .calendar-tg-inhours {
+    display: none;
+  }
+  .calendar-tchip {
+    padding: 0.125rem 0.25rem;
+    font-size: 0.72em;
+  }
+  .calendar-tchip .calendar-at {
+    display: inline;
+  }
+}
+
+/* ---- the chosen day, under the calendar ---- */
+
+.calendar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.calendar-list-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+.calendar-list-bar h3 {
+  margin: 0;
+  font-size: 0.9em;
+}
+.calendar-list-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  margin-inline-start: auto;
+  padding: 0 0.75rem;
+  border: 1px solid var(--pl-line);
+  border-radius: 0.5rem;
+  background: var(--pl-card);
+  color: var(--pl-text);
+  font: inherit;
+  font-size: 0.88em;
+  cursor: pointer;
+}
+.calendar-list-add:hover {
+  border-color: var(--pl-accent);
+}
+.calendar-none {
+  margin: 0;
+}
+@container calendar (min-width: 35em) {
+  .calendar-list-add {
+    min-height: 2.25rem;
+  }
+}

@@ -66,7 +66,7 @@ test("a tree: nested notes, a note under a note, folds kept, opened by its link"
   await noteNode(page, "Work").locator(".notes-fold").click();
   await expect(noteNode(page, "Work")).toHaveAttribute("aria-expanded", "false");
   await expect(noteNode(page, "Plan")).toHaveCount(0);
-  await expect(noteNode(page, "Work").locator(".notes-count")).toHaveText("1");
+  await expect(noteNode(page, "Work").locator(".notes-count")).toHaveAttribute("data-count", "1");
   await switchTo(page, "agenda");
   await switchTo(page, "notes");
   await expect(noteNode(page, "Work")).toHaveAttribute("aria-expanded", "false");

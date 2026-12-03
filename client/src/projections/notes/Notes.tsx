@@ -303,7 +303,7 @@ export function Notes({ services, route, topBarSlot }: ProjectionProps) {
         aria-posinset={row.pos}
         aria-expanded={kids > 0 ? !isClosed : undefined}
         aria-selected={isChosen}
-        aria-labelledby={`notes-t-${item.id}`}
+        aria-labelledby={`notes-r-${item.id}`}
         tabIndex={item.id === current ? 0 : -1}
         onKeyDown={(event) => onKey(event, row, at)}
         onFocus={(event) => {
@@ -337,6 +337,7 @@ export function Notes({ services, route, topBarSlot }: ProjectionProps) {
           type="button"
           class={`pl-row notes-row${isChosen ? " is-chosen" : ""}`}
           tabIndex={-1}
+          id={`notes-r-${item.id}`}
           data-item={item.id}
           onClick={() => open(item)}
         >
@@ -347,9 +348,7 @@ export function Notes({ services, route, topBarSlot }: ProjectionProps) {
           ) : null}
           {when ? <span class="pl-row-when notes-when">{when}</span> : null}
           <span class="pl-row-what">
-            <span class="pl-row-title notes-title" id={`notes-t-${item.id}`}>
-              {itemTitle(item)}
-            </span>
+            <span class="pl-row-title notes-title">{itemTitle(item)}</span>
             {details ? <span class="pl-row-details notes-more">{details}</span> : null}
             {item.title && note ? <span class="pl-row-details pl-row-note notes-more">{note}</span> : null}
           </span>
@@ -357,9 +356,8 @@ export function Notes({ services, route, topBarSlot }: ProjectionProps) {
           <ItemMarks item={item} />
         </button>
         {kids > 0 && isClosed ? (
-          <span class="notes-count" title={`${kids} under it`}>
-            {kids}
-          </span>
+          // the number is drawn by CSS: aria-expanded tells that it is folded
+          <span class="notes-count" data-count={kids} aria-hidden="true" />
         ) : null}
         <button
           type="button"

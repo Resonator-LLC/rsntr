@@ -72,7 +72,10 @@ export async function noSidewaysScroll(page: Page): Promise<void> {
 
 /** A note of the Notes tree, by its title. */
 export const noteNode = (page: Page, title: string): Locator =>
-  page.getByRole("tree", { name: "Notes" }).getByRole("treeitem", { name: title, exact: true });
+  page
+    .getByRole("tree", { name: "Notes" })
+    .getByRole("treeitem")
+    .filter({ has: page.locator(".notes-title", { hasText: new RegExp(`^${title}$`) }) });
 
 /** The tree as it shows: "level title" for each note, in order. */
 export const noteShape = (page: Page): Promise<string[]> =>

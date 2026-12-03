@@ -74,6 +74,9 @@
   color: var(--pl-dim);
   font-size: 0.75em;
 }
+.notes-count::before {
+  content: attr(data-count);
+}
 .notes-none {
   margin: 0;
 }

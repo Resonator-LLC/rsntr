@@ -514,9 +514,13 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
       });
       if (writable) items.push({ label: "Delete", action: "delete", danger: true, run: () => askDelete(group) });
     }
-    if (entry.type === "folder" && entry.icon === "wave" && "waveId" in entry.place && entry.place.waveId) {
-      const id = entry.place.waveId;
-      items.push({ label: "Show the wave", action: "wave", run: () => nav.openWave(id) });
+    if (entry.type === "folder" && group.length === 1) {
+      // a wave of the inbox or an ensemble, or the wave a folder of one's own is
+      const id =
+        entry.icon === "wave" && "waveId" in entry.place
+          ? entry.place.waveId
+          : folders.find((folder) => folder.id === entry.id)?.waveId;
+      if (id) items.push({ label: "Show the wave", action: "wave", run: () => nav.openWave(id) });
     }
     return items;
   };

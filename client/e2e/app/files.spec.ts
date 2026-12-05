@@ -141,9 +141,16 @@ test("folders in folders; files uploaded, renamed, moved and deleted", async ({ 
   await expect(node(page, "Contracts")).toHaveAttribute("aria-level", "2");
   expect(await crumbs(page)).toEqual(["Files", "Home", "Contracts"]);
 
-  // A folder is deleted with its files.
   await page.locator(".files-crumb", { hasText: "Home" }).click();
   expect(await names(page)).toEqual(["Contracts", "lease.pdf"]);
+  // A folder is a wave: it can be shown as one.
+  await entry(page, "Contracts").click({ button: "right" });
+  await fromMenu(page, "wave");
+  expect(hash(page)).toMatch(/^#example\.com\/w\+/);
+  await expect(page.locator(".wave-panel")).toContainText("Contracts");
+  await expect(page.locator(".wave-panel")).toContainText("plan.png");
+  await switchTo(page, "files");
+  await node(page, "Home").click();
   await entry(page, "Contracts").click({ button: "right" });
   await fromMenu(page, "delete");
   await page.locator('dialog [data-action="confirm"]').click();

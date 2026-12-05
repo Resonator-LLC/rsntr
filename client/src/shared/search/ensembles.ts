@@ -56,13 +56,15 @@ export interface Ensemble {
   readonly inbox?: boolean;
 }
 
-export type ItemKind = "note" | "event" | "todo";
+export type ItemKind = "note" | "event" | "todo" | "folder";
 
 /** The built-in ensembles as they are before the user changed anything. */
 export const BUILTINS: readonly Ensemble[] = [
   { id: 10, name: "Notes", colour: 4, query: "kind:note", pinned: false, kind: "note", inbox: false },
   { id: 11, name: "Events", colour: 2, query: "kind:event", pinned: false, kind: "event", inbox: false },
   { id: 12, name: "Todos", colour: 5, query: "kind:todo", pinned: false, kind: "todo", inbox: false },
+  // The folders of the Files projection: each is a wave.
+  { id: 13, name: "Files", colour: 6, query: "kind:folder", pinned: false, kind: "folder", inbox: false },
 ];
 
 /** Whether the ensemble is in the row of pills. */

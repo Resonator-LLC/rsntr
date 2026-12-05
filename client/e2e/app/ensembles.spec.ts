@@ -226,16 +226,17 @@ test("tens of ensembles: several on at once, a row that does not run off, and a 
 
   // The picker: all of them and the built-in ones, found by typing.
   const all = page.locator(".ens-all");
-  await expect(all).toContainText("27");
+  await expect(all).toContainText("28");
   await all.click();
   const picker = page.locator("dialog.ens-picker");
   const find = picker.getByRole("searchbox", { name: "Find an ensemble" });
   await expect(find).toBeFocused();
-  await expect(picker.locator(".ens-picker-toggle")).toHaveCount(27);
+  await expect(picker.locator(".ens-picker-toggle")).toHaveCount(28);
   await expect(picker.getByRole("region", { name: "Built in" }).locator(".ens-picker-name")).toHaveText([
     "Notes",
     "Events",
     "Todos",
+    "Files",
   ]);
   await shoot(page, "ensembles-picker");
   expect(await violations(page, "dialog.ens-picker")).toEqual([]);

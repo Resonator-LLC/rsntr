@@ -111,12 +111,13 @@ describe("pinned and built-in ensembles", () => {
     expect(readEnsembles(doc.view())[1]).toEqual({ id: 101, name: "Quiet", colour: 2, query: "", pinned: false });
   });
 
-  it("has Notes, Events and Todos built in, not pinned and not in the inbox", () => {
+  it("has Notes, Events, Todos and Files built in, not pinned and not in the inbox", () => {
     expect(readBuiltins(null)).toEqual(BUILTINS);
     expect(BUILTINS.map((b) => [b.name, b.kind, isPinned(b), b.inbox])).toEqual([
       ["Notes", "note", false, false],
       ["Events", "event", false, false],
       ["Todos", "todo", false, false],
+      ["Files", "folder", false, false],
     ]);
     expect(BUILTINS.every((b) => b.id < FIRST_LABEL && ![1, 3, 8].includes(b.id))).toBe(true);
     const doc = new StandaloneDocument().mutable();
@@ -129,6 +130,7 @@ describe("pinned and built-in ensembles", () => {
       notes,
       { ...events, pinned: true },
       { ...todos, pinned: true, inbox: true },
+      BUILTINS[3],
     ]);
     expect(shownKinds(readBuiltins(doc.view()))).toEqual(["todo"]);
     // The user's own ensembles are not touched, and a built-in is none of them.
@@ -166,7 +168,10 @@ describe("pinned and built-in ensembles", () => {
     expect(inboxQuery(["note", "todo"])).toBe(
       "in:inbox -doc:planator OR in:inbox kind:note OR in:inbox kind:todo",
     );
-    expect(inboxQuery(["note", "event", "todo"])).toBe("in:inbox");
+    expect(inboxQuery(["note", "event", "todo"])).toBe(
+      "in:inbox -doc:planator OR in:inbox kind:note OR in:inbox kind:event OR in:inbox kind:todo",
+    );
+    expect(inboxQuery(["note", "event", "todo", "folder"])).toBe("in:inbox");
     expect(applyInbox(" in:inbox ", [])).toBe("in:inbox -doc:planator");
     // Only the plain inbox: a search, another box and an ensemble stay as they are.
     for (const query of ["in:inbox relay", "in:archive", "relay", "in:inbox label:100 OR in:inbox relay"]) {

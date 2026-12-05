@@ -17,6 +17,9 @@ import {
   foldersUnder,
   freeName,
   pathOfPlace,
+  holdsSomething,
+  isNote,
+  ownItems,
   placeOfPath,
   rootEntries,
   sortEntries,
@@ -236,5 +239,83 @@ describe("what a place holds", () => {
     expect(crumbs({ kind: "inbox" }, ensembles, all, undefined).map((c) => c.name)).toEqual(["Files", "Inbox"]);
     // a folder that is gone: only the top is left
     expect(crumbs({ kind: "folder", id: "gone" }, ensembles, all, undefined)).toHaveLength(1);
+  });
+});
+
+describe("notes among the folders", () => {
+  let tick = 500_000;
+  function note(title: string, more: Partial<Item> = {}): Item {
+    tick += 1000;
+    const item = newItem({}, tick);
+    return { ...item, title, waveId: `example.com/w+${item.id}`, doc: itemDoc.saveDoc(itemDoc.sharedDoc(title, [])), ...more };
+  }
+  const plan = note("Plan", { parent: work.id });
+  const step = note("Step", { parent: plan.id });
+  const loose = note("Loose");
+  const withFile = note("Scan", { assets: ["a9"] });
+  const dated = note("Dinner", { start: "2026-12-10T18:00" });
+  const underDated = note("Menu", { parent: dated.id });
+  const datedInWork = note("Review", { parent: work.id, start: "2026-12-11" });
+  const scheduled = note("Scheduled", { role: "scheduled" });
+  const inHome = note("Trip", { parent: scheduled.id, start: "2026-12-12" });
+  const notes = [plan, step, loose, withFile, dated, underDated, datedInWork, scheduled, inHome];
+  const own = ownItems(all, notes);
+  const names = (items: readonly Item[]): string[] => items.map((item) => item.title);
+
+  test("are the notes of the tree's top and what sits in folders, not the homes nor what is scheduled", () => {
+    expect(names(own.filter(isNote)).sort()).toEqual(["Loose", "Plan", "Review", "Scan", "Step"]);
+    expect(own.filter((item) => !isNote(item))).toEqual(all);
+  });
+
+  test("come after the folders of a place, by name", () => {
+    expect(names(foldersUnder(own, undefined))).toEqual(["Home", "Work", "Loose", "Scan"]);
+    expect(names(foldersUnder(own, work.id))).toEqual(["Archive 2", "Archive 10", "contracts", "Plan", "Review"]);
+    expect(names(foldersUnder(own, plan.id))).toEqual(["Step"]);
+    const top = rootEntries(ensembles, own).map((entry) => (entry.type === "folder" ? [entry.name, entry.icon] : []));
+    expect(top.slice(-4)).toEqual([
+      ["Home", "folder"],
+      ["Work", "folder"],
+      ["Loose", "note"],
+      ["Scan", "note"],
+    ]);
+    // sorted by name, the notes stay after the folders
+    const sorted = sortEntries(folderEntries(own, work, new Map()), { by: "name", down: true });
+    expect(sorted.map((entry) => (entry.type === "folder" ? entry.name : ""))).toEqual([
+      "contracts",
+      "Archive 10",
+      "Archive 2",
+      "Review",
+      "Plan",
+    ]);
+  });
+
+  test("are in the tree only while they hold something", () => {
+    expect(holdsSomething(own, plan)).toBe(true);
+    expect(holdsSomething(own, withFile)).toBe(true);
+    expect(holdsSomething(own, loose)).toBe(false);
+    const rows = treeRows([], own, new Set()).slice(1);
+    expect(rows.map((row) => `${row.depth} ${row.name} ${row.icon}`)).toEqual([
+      "0 Home folder",
+      "0 Work folder",
+      "1 Archive 2 folder",
+      "1 Archive 10 folder",
+      "1 contracts folder",
+      "1 Plan note",
+      "0 Scan note",
+    ]);
+  });
+
+  test("go under a folder or a note; a folder goes under no note", () => {
+    expect(canMoveFolder(own, loose.id, work.id)).toBe(true);
+    expect(canMoveFolder(own, loose.id, plan.id)).toBe(true);
+    expect(canMoveFolder(own, plan.id, step.id)).toBe(false);
+    expect(canMoveFolder(own, plan.id, undefined)).toBe(true);
+    expect(canMoveFolder(own, home.id, plan.id)).toBe(false);
+    expect(crumbs({ kind: "folder", id: step.id }, [], own, undefined).map((crumb) => crumb.name)).toEqual([
+      "Files",
+      "Work",
+      "Plan",
+      "Step",
+    ]);
   });
 });

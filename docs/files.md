@@ -21,6 +21,18 @@ default.
   folder for each of their waves that has files. Nothing is changed through
   them.
 
+Notes sit next to folders. "New note" makes a planner item in the open
+folder (its private `parent` is the folder) or at the top. A note opens as
+a document in the item editor; "Show what is in it" goes into it as into a
+folder: it holds the notes under it and its attachments. A note is in the
+tree at the left only while it holds something. Files shows the notes that
+sit in a folder and those the Notes tree has at its top; the homes
+("Scheduled", "Map") and dated items with no parent stay out. In Notes, a
+note that sits in a folder shows at the top. A folder goes under a folder
+or to the top, never under a note. Deleting a note takes the account off
+its wave, as in Notes; it does not delete the wave for others. The mount
+does not show notes as folders: a note with files is under `/dav/Notes/`.
+
 Sharing a folder is adding people to its wave ("Share..." in the menu of a
 folder): they get the folder with its files and may change them. The
 folders inside it are waves of their own and are shared one by one.

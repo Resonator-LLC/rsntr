@@ -58,7 +58,7 @@ export function FileIcon({ kind, name, large }: { kind: FileKind; name: string; 
   );
 }
 
-export type FolderIconKind = "folder" | "inbox" | "ensemble" | "wave";
+export type FolderIconKind = "folder" | "inbox" | "ensemble" | "wave" | "note";
 
 const FOLDER = "M2.5 6.5a1.5 1.5 0 0 1 1.5-1.5h5l2 2.5h9a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5h-16a1.5 1.5 0 0 1-1.5-1.5z";
 const FOLDER_OPEN =
@@ -68,7 +68,11 @@ const MARKS: Partial<Record<FolderIconKind, string>> = {
   wave: "M7 13.5c1.3-1.6 2.6-1.6 3.9 0s2.6 1.6 3.9 0s1.8-1 2.6-.5",
 };
 
-/** A folder: plain, the inbox, an ensemble (in its colour, 1 to 6) or a wave. */
+// a sheet with a folded corner and lines of writing
+const NOTE = "M6 2.5h8.5l4 4v13.5a1.5 1.5 0 0 1-1.5 1.5h-11a1.5 1.5 0 0 1-1.5-1.5v-16a1.5 1.5 0 0 1 1.5-1.5z";
+const NOTE_LINES = "M14.5 2.5v4h4 M8 11h8 M8 14h8 M8 17h5";
+
+/** A folder: plain, the inbox, an ensemble (in its colour, 1 to 6) or a wave. Or a note: a written sheet. */
 export function FolderIcon({
   kind = "folder",
   colour,
@@ -80,6 +84,19 @@ export function FolderIcon({
   open?: boolean;
   large?: boolean;
 }) {
+  if (kind === "note") {
+    return (
+      <svg
+        class={`files-icon files-note${large ? " is-large" : ""}`}
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path class="files-note-shape" d={NOTE} />
+        <path class="files-note-lines" d={NOTE_LINES} />
+      </svg>
+    );
+  }
   const mark = open ? undefined : MARKS[kind];
   return (
     <svg

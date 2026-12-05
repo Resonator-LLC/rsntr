@@ -13,7 +13,7 @@ import "./files.css";
 import type { ProjectionProps } from "../../app/projection";
 import { projectionRoute } from "../../app/route";
 import { type Item, person } from "../../planner";
-import { Icon } from "../../planner/ui";
+import { Icon, ItemPane } from "../../planner/ui";
 import { openLightbox } from "../../shared/editor/lightbox";
 import { PlusIcon } from "../../shared/icons";
 import { type Ensemble, sharedEnsembleStore } from "../../shared/search/ensembles";
@@ -36,6 +36,9 @@ import {
   folderEntries,
   folderName,
   pathOfPlace,
+  ancestors,
+  isNote,
+  ownItems,
   placeKey,
   placeOfPath,
   rootEntries,
@@ -363,7 +366,11 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
   const builtins = ensembleStore.builtins.value;
   const own = ensembleStore.list.value;
   const ensembles = useMemo(() => [...builtins.filter((builtin) => builtin.kind !== "folder"), ...own], [builtins, own]);
-  const folders = planner.store.folders.value;
+  // Folders and notes as one list: a note sits next to folders, opens as a
+  // document, and holds the notes under it and its files as a folder does.
+  const onlyFolders = planner.store.folders.value;
+  const notes = planner.store.items.value;
+  const folders = useMemo(() => ownItems(onlyFolders, notes), [onlyFolders, notes]);
   const ready = planner.store.ready.value;
   const closed = planner.ui.closed.value;
   const known = store.known.value;
@@ -488,7 +495,10 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
 
   const openEntry = (entry: Entry): void => {
     if (entry.type === "folder") {
-      go(entry.place);
+      // a note is a document: it opens in the editor
+      const note = entry.icon === "note" ? folders.find((item) => item.id === entry.id) : undefined;
+      if (note !== undefined) planner.openItem(note);
+      else go(entry.place);
       return;
     }
     const { file } = entry;
@@ -515,6 +525,14 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
     fresh.current = `f/${made.id}`;
     if (parent !== undefined) planner.ui.fold(parent, false);
     if (place.kind !== "folder" && place.kind !== "root") go(ROOT);
+  };
+
+  // A note where one is: in the open folder or note, or at the top.
+  const newNote = (): void => {
+    if (place.kind !== "folder" && place.kind !== "root") return;
+    if (place.kind === "folder" && ownId === undefined) return;
+    if (ownId !== undefined) planner.ui.fold(ownId, false);
+    void planner.newItem(ownId !== undefined ? { parent: ownId } : {});
   };
 
   const uploadTo = (target: string, files: readonly File[]): void => {
@@ -572,6 +590,9 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
     const files = filesOf(group);
     const items: MenuItem[] = [];
     if (group.length === 1) items.push({ label: "Open", action: "open", run: () => openEntry(entry) });
+    if (group.length === 1 && entry.type === "folder" && entry.icon === "note") {
+      items.push({ label: "Show what is in it", action: "inside", run: () => go(entry.place) });
+    }
     if (files.length > 0 && files.length === group.length) {
       items.push({ label: "Download", action: "download", run: () => files.forEach(download) });
     }
@@ -624,6 +645,9 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
     const items: MenuItem[] = here ? [] : [{ label: "Open", action: "open", run: () => go(row.place) }];
     const id = row.id;
     const item = id !== undefined ? folders.find((folder) => folder.id === id) : undefined;
+    if (item !== undefined && isNote(item)) {
+      items.push({ label: "Open the note", action: "open-note", run: () => planner.openItem(item) });
+    }
     if (id !== undefined && item !== undefined) {
       const key = `f/${id}`;
       const above: Place = row.parent !== undefined ? { kind: "folder", id: row.parent } : ROOT;
@@ -675,7 +699,23 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
       openMenu(first, x, y, from);
       return;
     }
-    const row = ownId !== undefined ? treeRows(ensembles, folders, new Set()).find((r) => r.id === ownId) : undefined;
+    // a note that holds nothing is not in the tree: its row is made here
+    const up = folder !== undefined ? ancestors(folders, folder.id).at(-1)?.id : undefined;
+    const row: TreeRow | undefined =
+      folder === undefined
+        ? undefined
+        : (treeRows(ensembles, folders, new Set()).find((r) => r.id === folder.id) ?? {
+            key: placeKey(place),
+            place,
+            name: folderName(folder),
+            icon: isNote(folder) ? "note" : "folder",
+            depth: 0,
+            kids: 0,
+            id: folder.id,
+            ...(up !== undefined ? { parent: up } : {}),
+            pos: 1,
+            size: 1,
+          });
     if (row !== undefined) openTreeMenu(row, x, y, from, true);
     else openMenu(null, x, y, from);
   };
@@ -847,7 +887,9 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
         ? "Wave"
         : entry.icon === "folder"
           ? "Folder"
-          : entry.icon === "inbox"
+          : entry.icon === "note"
+            ? "Note"
+            : entry.icon === "inbox"
             ? "Inbox"
             : "Ensemble";
   const entrySize = (entry: Entry): string =>
@@ -1000,17 +1042,31 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
     } else hint = waveId !== undefined ? "This wave has no files any more." : "No waves with files here.";
   } else if (place.kind === "root" && !ready && folders.length === 0) hint = null;
 
+  const inNote = folder !== undefined && isNote(folder);
+
   const head = on ? (
     <div class="search-head files-head">
       <button
         type="button"
         class="btn btn-primary search-new"
         data-action="new-folder"
-        disabled={!ready || (place.kind === "folder" && !writable)}
+        disabled={!ready || (place.kind === "folder" && !writable) || inNote}
+        title={inNote ? "A folder is made in a folder or at the top, not in a note" : undefined}
         onClick={() => void newFolder()}
       >
         <PlusIcon />
         <span class="search-new-text">New folder</span>
+      </button>
+      <button
+        type="button"
+        class="btn search-new"
+        data-action="new-note"
+        disabled={!ready || (place.kind !== "root" && !writable)}
+        title={place.kind === "root" || writable ? undefined : "Open one of your folders to make a note in it"}
+        onClick={newNote}
+      >
+        <PlusIcon />
+        <span class="search-new-text">New note</span>
       </button>
       <button
         type="button"
@@ -1102,7 +1158,12 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
           })}
         </div>
       </section>
-      <div class="app-main files-pane">
+      {route.wave !== null ? (
+        <div class="app-main files-pane files-item">
+          <ItemPane services={services} route={route} />
+        </div>
+      ) : null}
+      <div class="app-main files-pane" hidden={route.wave !== null}>
         <div class="files-bar">
           <nav class="files-crumbs" aria-label="Path">
             <ol>
@@ -1133,6 +1194,11 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
             {waveId !== undefined ? (
               <button type="button" class="btn btn-ghost" data-action="show-wave" onClick={() => nav.openWave(waveId)}>
                 Show the wave
+              </button>
+            ) : null}
+            {inNote && folder !== undefined ? (
+              <button type="button" class="btn btn-ghost" data-action="open-note" onClick={() => planner.openItem(folder)}>
+                Open the note
               </button>
             ) : null}
             {headShare !== undefined ? (
@@ -1261,8 +1327,12 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
       ) : null}
       {asking?.kind === "delete-folder" ? (
         <ConfirmDialog
-          title="Delete this folder?"
-          message={`${folderName(asking.item)} and its ${asking.item.assets.length === 1 ? "1 file" : `${asking.item.assets.length} files`} are deleted for good. Folders in it move up.`}
+          title={isNote(asking.item) ? "Delete this note?" : "Delete this folder?"}
+          message={
+            isNote(asking.item)
+              ? `${folderName(asking.item)} goes from your notes and your files. It stays for whoever else is on its wave. Notes in it move up.`
+              : `${folderName(asking.item)} and its ${asking.item.assets.length === 1 ? "1 file" : `${asking.item.assets.length} files`} are deleted for good. What is in it moves up.`
+          }
           confirm="Delete"
           danger
           onConfirm={() => {
@@ -1270,7 +1340,8 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
             if (place.kind === "folder" && place.id === asking.item.id) {
               go(asking.item.parent !== undefined ? { kind: "folder", id: asking.item.parent } : ROOT);
             }
-            void store.deleteFolder(asking.item);
+            if (isNote(asking.item)) void planner.store.remove(asking.item.id).catch(() => setSaid("The note could not be deleted."));
+            else void store.deleteFolder(asking.item);
           }}
           onClose={() => setAsking(null)}
         />

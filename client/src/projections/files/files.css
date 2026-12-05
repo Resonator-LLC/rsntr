@@ -513,3 +513,23 @@ a.files-crumb:hover {
 .files-share-add {
   margin-top: var(--sp-3);
 }
+/* A note among the files: a written sheet. */
+.files-note-shape {
+  fill: var(--c-surface);
+  stroke: var(--c-text-2);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+}
+.files-note-lines {
+  fill: none;
+  stroke: var(--c-primary, var(--c-text-2));
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.files-item {
+  overflow: auto;
+}
+.files-pane[hidden] {
+  display: none;
+}

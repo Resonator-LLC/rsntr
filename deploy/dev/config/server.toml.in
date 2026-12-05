@@ -1,6 +1,8 @@
 # resonator@@DOMAIN@: the public dev server for name@@DOMAIN@. Every push
 # to main is deployed here (deploy/dev/README.md). Its data is kept across
 # deploys, like a production server, so every build must migrate cleanly.
+# Largest attachment, in bytes: 100 MiB (25 MiB when left out).
+attachment_max_size = 104857600
 domain = "@DOMAIN@"
 listen = ["127.0.0.1:@PORT@"]
 database_path = "/var/lib/resonator/@DOMAIN@/resonator.db"

@@ -1,4 +1,6 @@
 # resonator@@DOMAIN@: the official server for name@@DOMAIN@.
+# Largest attachment, in bytes: 100 MiB (25 MiB when left out).
+attachment_max_size = 104857600
 domain = "@DOMAIN@"
 listen = ["127.0.0.1:@PORT@"]
 database_path = "/var/lib/resonator/@DOMAIN@/resonator.db"

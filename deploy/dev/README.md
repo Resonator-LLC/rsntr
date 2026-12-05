@@ -16,6 +16,8 @@ It is kept like a second production server:
 - Web Push is on, and so is the planner: reminders, the calendar address
   and the inbox address (`[web_push]`, `[planner]`). The Web Push key is
   made by the server in the data directory and is part of the backup.
+- Files is on, with its read-only WebDAV mount at `/dav/` (`[files]`,
+  `docs/files.md`).
 - No AI agent is configured. With the ledger on, an agent is paid from
   the asker's balance, so open registration cannot spend the operator's
   money. The template has the shape of an agent as a comment; the

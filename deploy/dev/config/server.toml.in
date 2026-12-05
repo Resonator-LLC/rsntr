@@ -63,6 +63,12 @@ calendar = true
 inbox = true
 zone = "UTC"
 
+# Files (docs/files.md): the Files projection of the client, and the
+# read-only WebDAV mount at /dav/, signed in to with an access token.
+[files]
+enabled = true
+webdav = true
+
 # AI agents: off. Registration is open here, so an agent must be paid from
 # the asker's balance, never by the operator. With the ledger on that is
 # the rule: every answer debits the asker, and an agent without a price

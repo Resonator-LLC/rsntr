@@ -38,7 +38,7 @@ test("the built client: a tab bar under the list; new wave, back", async ({ page
   await signIn(page, user);
   await expect(page.locator(".app-search")).toBeVisible();
   await expect(page.locator(".app-main")).toBeHidden();
-  await expect(bar(page).getByRole("link")).toHaveText(["Conversations", "Agenda", "Calendar", "Notes", "Map"]);
+  await expect(bar(page).getByRole("link")).toHaveText(["Map", "Notes", "Calendar", "Agenda", "Conversations"]);
   // The list reaches the tab bar, and the tab bar the bottom of the screen.
   const view = page.viewportSize()!;
   const body = (await page.locator(".app-body").boundingBox())!;
@@ -69,7 +69,10 @@ test("a tab bar at the bottom that switches", async ({ page }, testInfo) => {
   await expect(bar(page)).toBeVisible();
   // The switcher of wide screens is not shown.
   await expect(page.locator(".switcher-top")).toBeHidden();
-  await expect(bar(page).getByRole("link")).toHaveText(["Conversations", "Agenda", "Calendar", "Notes", "Map", "Probe"]);
+  await expect(bar(page).getByRole("link")).toHaveText(["Probe", "Map", "Notes", "Calendar", "Agenda", "Conversations"]);
+  // Turned round: Conversations is at the right, under the thumb.
+  const first = (await bar(page).getByRole("link", { name: "Conversations" }).boundingBox())!;
+  expect(first.x + first.width).toBeGreaterThan(page.viewportSize()!.width - 2);
   await expect(bar(page).getByRole("link", { name: "Conversations" })).toHaveAttribute("aria-current", "page");
 
   // At the bottom edge, as wide as the screen, under the place.

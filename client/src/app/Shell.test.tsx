@@ -79,12 +79,14 @@ describe("the shell with one projection", () => {
 describe("the shell with several projections", () => {
   const IDS = ["conversations", "agenda", "notes"];
 
-  test("lists them twice, in order: in the top bar and as the tab bar", async () => {
+  test("lists them twice: in order in the top bar, turned round as the tab bar", async () => {
     await start(IDS);
     for (const where of ["top", "bottom"] as const) {
-      expect(items(where).map((item) => item.dataset.projection)).toEqual(IDS);
-      expect(items(where).map((item) => item.textContent)).toEqual(["Conversations", "Agenda", "Notes"]);
-      expect(items(where).map((item) => item.getAttribute("href"))).toEqual(["#", "#~agenda", "#~notes"]);
+      // At the bottom the first one is last: at the right, under the thumb.
+      const turn = <T,>(list: T[]): T[] => (where === "bottom" ? [...list].reverse() : list);
+      expect(items(where).map((item) => item.dataset.projection)).toEqual(turn(IDS));
+      expect(items(where).map((item) => item.textContent)).toEqual(turn(["Conversations", "Agenda", "Notes"]));
+      expect(items(where).map((item) => item.getAttribute("href"))).toEqual(turn(["#", "#~agenda", "#~notes"]));
       expect(current(where)).toEqual(["conversations"]);
     }
     expect(document.querySelectorAll("nav[aria-label=Views]").length).toBe(2);

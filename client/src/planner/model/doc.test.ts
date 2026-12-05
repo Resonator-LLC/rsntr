@@ -3,12 +3,16 @@ import * as conversation from "../../model/conversation";
 import * as rdoc from "../../model/doc";
 import * as docop from "../../model/docop";
 import {
+  addFile,
   emptyDoc,
   isBlank,
   loadDoc,
   readDoc,
+  removeFile,
+  renameFile,
   replaceOp,
   saveDoc,
+  setFirstLine,
   sharedDoc,
   sharedText,
   textDoc,
@@ -82,5 +86,81 @@ describe("the text of an item", () => {
     expect(read.title).toBe("Receipt");
     expect(read.note.trim()).toBe("from the shop");
     expect(read.pictures).toEqual([{ att: "abc123", name: "receipt.jpg" }]);
+  });
+});
+
+describe("the files in a text, changed in place", () => {
+  const edit = (doc: docop.BootstrapDocument, change: (d: rdoc.MutableDocument) => void) => {
+    const sink = new rdoc.StandaloneDocument(doc);
+    change(sink.mutable());
+    return sink.document();
+  };
+
+  it("adds a file on a line of its own, and takes it out with the line", () => {
+    let doc = textDoc("Contracts");
+    doc = edit(doc, (d) => addFile(d, { att: "example.com/a1", name: "Lease.pdf" }));
+    doc = edit(doc, (d) => addFile(d, { att: "example.com/a2", name: "notes.txt" }));
+    expect(readDoc(doc)).toEqual({
+      title: "Contracts",
+      note: "",
+      pictures: [
+        { att: "example.com/a1", name: "Lease.pdf" },
+        { att: "example.com/a2", name: "notes.txt" },
+      ],
+    });
+    let gone = false;
+    doc = edit(doc, (d) => (gone = removeFile(d, "example.com/a1")));
+    expect(gone).toBe(true);
+    expect(readDoc(doc)).toEqual({
+      title: "Contracts",
+      note: "",
+      pictures: [{ att: "example.com/a2", name: "notes.txt" }],
+    });
+    doc = edit(doc, (d) => expect(removeFile(d, "example.com/nope")).toBe(false));
+    doc = edit(doc, (d) => removeFile(d, "example.com/a2"));
+    expect(readDoc(doc)).toEqual({ title: "Contracts", note: "", pictures: [] });
+    expect(saveDoc(doc)).toBe(saveDoc(textDoc("Contracts")));
+  });
+
+  it("keeps the title line when the file sits on it", () => {
+    let doc = edit(emptyDoc(), (d) => {
+      const view = d.view();
+      const body = conversation.blips.body(view)!;
+      d.insertXml(
+        view.contentEnd(body),
+        rdoc.XmlFragment.text("x").wrap("caption").wrapWithAttributes("image", docop.Attributes.fromRecord({ attachment: "a" })),
+      );
+    });
+    expect(readDoc(doc).pictures).toHaveLength(1);
+    doc = edit(doc, (d) => removeFile(d, "a"));
+    expect(saveDoc(doc)).toBe(saveDoc(emptyDoc()));
+  });
+
+  it("renames a file", () => {
+    let doc = sharedDoc("Contracts", [
+      { att: "a1", name: "scan-001.pdf" },
+      { att: "a2", name: "" },
+    ]);
+    doc = edit(doc, (d) => expect(renameFile(d, "a1", "Lease.pdf")).toBe(true));
+    doc = edit(doc, (d) => expect(renameFile(d, "a2", "Plan.txt")).toBe(true));
+    doc = edit(doc, (d) => expect(renameFile(d, "a3", "x")).toBe(false));
+    expect(readDoc(doc).pictures).toEqual([
+      { att: "a1", name: "Lease.pdf" },
+      { att: "a2", name: "Plan.txt" },
+    ]);
+  });
+
+  it("writes the title anew and leaves the rest", () => {
+    let doc = sharedDoc("Contracts\nsecond line", [{ att: "a1", name: "Lease.pdf" }]);
+    doc = edit(doc, (d) => setFirstLine(d, "Signed\ncontracts"));
+    expect(readDoc(doc)).toEqual({
+      title: "Signed contracts",
+      note: "second line",
+      pictures: [{ att: "a1", name: "Lease.pdf" }],
+    });
+    doc = edit(emptyDoc(), (d) => setFirstLine(d, "Work"));
+    expect(readDoc(doc).title).toBe("Work");
+    doc = edit(doc, (d) => setFirstLine(d, ""));
+    expect(readDoc(doc).title).toBe("");
   });
 });

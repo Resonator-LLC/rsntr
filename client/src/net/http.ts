@@ -95,6 +95,10 @@ export interface SessionInfo {
   readonly calendar?: boolean;
   /** Accounts can have an inbox address here (docs/inbox-address.md). */
   readonly inbox?: boolean;
+  /** The server has Files: listing the files of waves (docs/files.md). */
+  readonly files?: boolean;
+  /** The folders can be mounted over WebDAV at `/dav/` (docs/files.md). */
+  readonly webdav?: boolean;
 }
 
 /** What `/session` tells about a device node. */
@@ -508,6 +512,108 @@ export class HttpAttachmentService implements AttachmentService {
   }
 }
 
+/** A file of a wave: an attachment one of its blips shows. */
+export interface WaveFile {
+  /** The attachment id. */
+  readonly id: string;
+  /** The name shown: the caption in the wave, or the name it was uploaded with. */
+  readonly name: string;
+  readonly mimeType: string;
+  /** Bytes. */
+  readonly size: number;
+  /** When it was uploaded, ms. */
+  readonly created: number;
+  /** It is a picture with a thumbnail. */
+  readonly image: boolean;
+}
+
+/** A wave that has files. */
+export interface WaveFiles {
+  readonly waveId: string;
+  readonly title: string;
+  /** ms, or -1. */
+  readonly lastModified: number;
+  readonly files: readonly WaveFile[];
+}
+
+/** A page of {@link FilesService.list}. */
+export interface FilesPage {
+  readonly waves: readonly WaveFiles[];
+  /** The index to go on from; null at the end. */
+  readonly next: number | null;
+}
+
+/** The files of waves; only on servers whose session says `files`. */
+export interface FilesService {
+  /** The waves a search finds that have files, from the `index`-th wave of the search on. */
+  list(query: string, index?: number, numResults?: number): Promise<FilesPage>;
+  /** The files of one wave. */
+  of(waveId: string): Promise<readonly WaveFile[]>;
+  /**
+   * Removes an attachment for good. The wave must not show it any more.
+   * Resolves also when it was gone already.
+   */
+  remove(attachmentId: string): Promise<void>;
+}
+
+function waveFile(value: unknown): WaveFile | null {
+  if (!isObject(value) || typeof value["id"] !== "string") {
+    return null;
+  }
+  const number = (name: string): number => (typeof value[name] === "number" ? value[name] : 0);
+  return {
+    id: value["id"],
+    name: typeof value["name"] === "string" ? value["name"] : "",
+    mimeType: typeof value["mimeType"] === "string" ? value["mimeType"] : "",
+    size: number("size"),
+    created: number("created"),
+    image: value["image"] === true,
+  };
+}
+
+function waveFileList(value: unknown): WaveFile[] {
+  return Array.isArray(value) ? value.map(waveFile).filter((file): file is WaveFile => file !== null) : [];
+}
+
+/** {@link FilesService} over `GET /files/list`, `GET /files/of` and `DELETE /attachment/<id>`. */
+export class HttpFilesService implements FilesService {
+  constructor(private readonly transport: HttpTransport) {}
+
+  async list(query: string, index = 0, numResults = 50): Promise<FilesPage> {
+    const response = await this.transport.expectOk(
+      `/files/list?query=${encodeURIComponent(query)}&index=${index}&numResults=${numResults}`,
+    );
+    const body = jsonObject(response);
+    const list: unknown[] = Array.isArray(body["waves"]) ? body["waves"] : [];
+    const waves: WaveFiles[] = [];
+    for (const wave of list) {
+      if (isObject(wave) && typeof wave["waveId"] === "string") {
+        waves.push({
+          waveId: wave["waveId"],
+          title: typeof wave["title"] === "string" ? wave["title"] : "",
+          lastModified: typeof wave["lastModified"] === "number" ? wave["lastModified"] : -1,
+          files: waveFileList(wave["files"]),
+        });
+      }
+    }
+    return { waves, next: typeof body["next"] === "number" ? body["next"] : null };
+  }
+
+  async of(waveId: string): Promise<readonly WaveFile[]> {
+    const response = await this.transport.expectOk(`/files/of?waveId=${encodeURIComponent(waveId)}`);
+    return waveFileList(jsonObject(response)["files"]);
+  }
+
+  async remove(attachmentId: string): Promise<void> {
+    const response = await this.transport.request(`/attachment/${encodeURIComponent(attachmentId)}`, {
+      method: "DELETE",
+    });
+    if (response.status !== 204 && response.status !== 404) {
+      throw failure(response, "data");
+    }
+  }
+}
+
 /**
  * The HTTP API of the wave server.
  *
@@ -521,6 +627,8 @@ export class WaveHttpApi {
   readonly search: SearchService;
   /** Untested against a server; see {@link HttpAttachmentService}. */
   readonly attachments: AttachmentService;
+  /** The files of waves (docs/files.md); only where the session says `files`. */
+  readonly files: FilesService;
   /** Person mode: devices, pairing, recovery, contacts (device nodes). */
   readonly person: PersonApi;
 
@@ -528,6 +636,7 @@ export class WaveHttpApi {
     this.transport = new HttpTransport(options);
     this.search = new HttpSearchService(this.transport);
     this.attachments = new HttpAttachmentService(this.transport);
+    this.files = new HttpFilesService(this.transport);
     this.person = new PersonApi(this.transport);
   }
 
@@ -557,6 +666,8 @@ export class WaveHttpApi {
       ...(body["web_push"] === true ? { webPush: true } : {}),
       ...(body["calendar"] === true ? { calendar: true } : {}),
       ...(body["inbox"] === true ? { inbox: true } : {}),
+      ...(body["files"] === true ? { files: true } : {}),
+      ...(body["webdav"] === true ? { webdav: true } : {}),
     };
   }
 

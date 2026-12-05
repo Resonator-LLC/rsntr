@@ -249,6 +249,22 @@ async fn lists_the_waves_that_have_files() {
     assert_eq!(docs["files"][0]["mimeType"], "application/pdf");
     assert_eq!(docs["files"][0]["image"], false);
 
+    // The files of one wave, for whoever may read it.
+    let of = |cookie: String, wave: &'static str| {
+        let request = server
+            .http
+            .get(server.url("/files/of"))
+            .query(&[("waveId", wave)])
+            .header("Cookie", cookie);
+        async move { request.send().await.expect("of") }
+    };
+    let response = of(alice.clone(), "example.com/w+docs").await;
+    assert_eq!(response.status(), 200);
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["files"], docs["files"]);
+    assert_eq!(of(carol.clone(), "example.com/w+docs").await.status(), 403);
+    assert_eq!(of(alice.clone(), "nonsense").await.status(), 400);
+
     // One wave at a time: `next` says where to go on.
     let first = list(
         &server,

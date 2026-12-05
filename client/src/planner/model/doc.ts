@@ -63,17 +63,81 @@ export interface Picture {
 export function sharedDoc(text: string, files: Picture[] = []): Document {
   const sink = new rdoc.StandaloneDocument(textDoc(text));
   const d = sink.mutable();
-  for (const file of files) {
-    rdoc.lineContainers.appendLine(d);
-    const caption = (file.name ? rdoc.XmlFragment.text(file.name) : rdoc.XmlFragment.empty()).wrap(
-      "caption",
-    );
-    rdoc.lineContainers.appendToLastLine(
-      d,
-      caption.wrapWithAttributes("image", docop.Attributes.fromRecord({ attachment: file.att })),
-    );
-  }
+  for (const file of files) addFile(d, file);
   return sink.document();
+}
+
+// ---- the files in a text, changed in place (the Files projection) ----
+
+const captionOf = (name: string) =>
+  (name ? rdoc.XmlFragment.text(name) : rdoc.XmlFragment.empty()).wrap("caption");
+
+// a picture or file at the end, on a line of its own
+export function addFile(d: rdoc.MutableDocument, file: Picture): void {
+  rdoc.lineContainers.appendLine(d);
+  rdoc.lineContainers.appendToLastLine(
+    d,
+    captionOf(file.name).wrapWithAttributes("image", docop.Attributes.fromRecord({ attachment: file.att })),
+  );
+}
+
+function findFile(view: rdoc.DocView, att: string): rdoc.NodeId | null {
+  const body = conversation.blips.body(view);
+  if (body === null) return null;
+  return (
+    view.children(body).find((node) => view.hasTag(node, "image") && view.attribute(node, "attachment") === att) ??
+    null
+  );
+}
+
+// takes a file out of the text, with the line it had to itself. false if
+// the text does not show it
+export function removeFile(d: rdoc.MutableDocument, att: string): boolean {
+  const view = d.view();
+  const node = findFile(view, att);
+  if (node === null) return false;
+  const before = view.previousSibling(node);
+  const after = view.nextSibling(node);
+  const alone =
+    before !== null && view.hasTag(before, LINE) && (after === null || view.hasTag(after, LINE));
+  // not the first line: that one is the title
+  const first = before !== null && view.previousSibling(before) === null;
+  d.deleteRange(alone && !first ? view.location(before) : view.location(node), view.locationAfter(node));
+  return true;
+}
+
+// gives a file in the text another name (its caption). false if the text
+// does not show it
+export function renameFile(d: rdoc.MutableDocument, att: string, name: string): boolean {
+  const view = d.view();
+  const node = findFile(view, att);
+  if (node === null) return false;
+  const caption = view.childElements(node).find((child) => view.hasTag(child, "caption"));
+  if (caption === undefined) {
+    d.insertXml(view.contentStart(node), captionOf(name));
+    return true;
+  }
+  const start = view.contentStart(caption);
+  const end = view.contentEnd(caption);
+  if (end > start) d.deleteRange(start, end);
+  if (name) d.insertText(start, name);
+  return true;
+}
+
+// writes the first line, the title, anew
+export function setFirstLine(d: rdoc.MutableDocument, title: string): void {
+  const view = d.view();
+  const body = conversation.blips.body(view);
+  if (body === null) return;
+  const kids = view.children(body);
+  const line = kids[0] !== undefined && view.hasTag(kids[0], LINE) ? kids[0] : null;
+  const start = line === null ? view.contentStart(body) : view.locationAfter(line);
+  const rest = kids.slice(line === null ? 0 : 1);
+  const stop = rest.find((node) => !view.isText(node));
+  const end = stop === undefined ? view.contentEnd(body) : view.location(stop);
+  if (end > start) d.deleteRange(start, end);
+  const text = title.replace(/[\r\n\u2028\u2029]/g, " ");
+  if (text) d.insertText(start, text);
 }
 
 // what was shared as a title, a text and a link, each optional, as one text

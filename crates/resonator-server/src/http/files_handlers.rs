@@ -1,8 +1,9 @@
 //! The Files endpoints (see `docs/files.md`); the routes exist only while
 //! `[files] enabled` is on.
 //!
-//! `GET /files/list?query=…` lists the waves a search finds that have
-//! files, with their files. `DELETE /attachment/<id>` removes an
+//! `GET /files/list?query=...` lists the waves a search finds that have
+//! files, with their files; `GET /files/of?waveId=...` the files of one
+//! wave. `DELETE /attachment/<id>` removes an
 //! attachment nothing refers to any more.
 
 use std::collections::HashMap;
@@ -33,6 +34,7 @@ const PAGE: usize = 100;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/files/list", get(list))
+        .route("/files/of", get(of_wave))
         .route("/attachment/{*id}", delete(remove))
 }
 
@@ -59,7 +61,7 @@ fn file_json(file: &FileEntry) -> Value {
     })
 }
 
-/// `GET /files/list?query=…&index=…&numResults=…`: the waves the query
+/// `GET /files/list?query=...&index=...&numResults=...`: the waves the query
 /// finds, from the `index`-th on, that have files:
 ///
 /// ```json
@@ -156,6 +158,48 @@ async fn list(
         }
     }
     json(StatusCode::OK, json!({ "waves": waves, "next": next }))
+}
+
+/// `GET /files/of?waveId=<domain>/<id>`: the files of one wave,
+/// `{"files": [...]}` with the entries of `/files/list`. 404 for a wave
+/// that is not there, 403 for one the caller may not read.
+async fn of_wave(
+    State(state): State<AppState>,
+    context: Context,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let identity = match secret_address::signed_in(&context, false) {
+        Ok(identity) => identity,
+        Err(response) => return response,
+    };
+    let name = params
+        .get("waveId")
+        .and_then(|text| ModernIdSerialiser.deserialise_wave_id(text).ok())
+        .and_then(|wave_id| root_name(&wave_id));
+    let Some(name) = name else {
+        return failure(StatusCode::BAD_REQUEST, "waveId must name a wave");
+    };
+    match state
+        .frontend
+        .check_access(&identity.participant, &name)
+        .await
+    {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::FORBIDDEN.into_response(),
+        Err(error) => return internal_error(error),
+    }
+    let snapshot = match state.server.get_snapshot(&name).await {
+        Ok(Some(committed)) => committed.snapshot,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => return internal_error(error),
+    };
+    match files::of_wavelet(&state.attachments, &snapshot).await {
+        Ok(files) => json(
+            StatusCode::OK,
+            json!({ "files": files.iter().map(file_json).collect::<Vec<_>>() }),
+        ),
+        Err(error) => internal_error(error),
+    }
 }
 
 /// `DELETE /attachment/<id>`: removes an attachment for good, bytes and

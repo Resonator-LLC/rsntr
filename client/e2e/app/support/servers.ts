@@ -65,6 +65,8 @@ const API_PREFIXES = [
   "/ledger",
   "/push",
   "/calendar",
+  "/files",
+  "/dav",
   "/inbox",
 ];
 

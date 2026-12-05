@@ -62,7 +62,7 @@ describe("the production registry", () => {
 
   test("holds no test projection", () => {
     for (const projection of registry.all) {
-      expect(["conversations", "agenda", "calendar", "notes", "map"]).toContain(projection.id);
+      expect(["conversations", "agenda", "calendar", "notes", "map", "files"]).toContain(projection.id);
     }
   });
 });

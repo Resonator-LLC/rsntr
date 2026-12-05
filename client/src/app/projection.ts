@@ -1,5 +1,5 @@
 // A projection: a view over the user's waves. Conversations, Agenda,
-// Calendar, Notes and Map are projections. The shell shows one at a time,
+// Calendar, Notes, Map and Files are projections. The shell shows one at a time,
 // between the top bar and the tab bar, and lists them all in the switcher.
 //
 // This is the contract between the shell (`app/`) and `projections/<id>/`.
@@ -7,6 +7,7 @@
 
 import type { ComponentType } from "preact";
 
+import type { SessionInfo } from "../net/http";
 import type { Route } from "./route";
 import type { AppServices } from "./services";
 
@@ -40,4 +41,10 @@ export interface Projection {
    * It renders one root element, `<main class="app-body" id="main">`.
    */
   readonly component: ComponentType<ProjectionProps>;
+  /**
+   * Whether the server of this session has what the projection needs.
+   * Where it says no, the switcher leaves the projection out. Absent: it
+   * is always there.
+   */
+  readonly available?: (info: SessionInfo) => boolean;
 }

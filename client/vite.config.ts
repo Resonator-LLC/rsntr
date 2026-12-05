@@ -35,6 +35,8 @@ export const API_PATHS = [
   "/ledger",
   "/push",
   "/calendar",
+  "/files",
+  "/dav",
   "/inbox",
   "/version",
 ];

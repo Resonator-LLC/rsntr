@@ -7,7 +7,11 @@ import { projectionRoute } from "../route";
 import type { AppServices } from "../services";
 
 export function ProjectionSwitcher({ services, where }: { services: AppServices; where: "top" | "bottom" }) {
-  const all = services.projections.all;
+  // Without what a projection needs of the server, it is not listed.
+  const info = services.session.info.value;
+  const all = services.projections.all.filter(
+    (projection) => projection.available === undefined || (info !== null && projection.available(info)),
+  );
   if (all.length < 2) {
     return null;
   }

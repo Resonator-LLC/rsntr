@@ -724,6 +724,9 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
   // ---- dragging: rows of the view, and files from outside ----
 
   const dragged = useRef<Dragged | null>(null);
+  // What pressed last. The click itself is not asked: after a tap WebKit
+  // says it came from a mouse.
+  const pressedWith = useRef("");
   const [over, setOver] = useState<string | null>(null);
 
   const startDrag = (event: DragEvent, entry: Entry): void => {
@@ -914,9 +917,13 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
       tabIndex: entry.key === current ? 0 : -1,
       draggable: entry.type === "file" || entry.id !== undefined,
       class: `${isChosen ? " is-chosen" : ""}${over === entry.key ? " is-over" : ""}`,
+      onPointerDown: (event: PointerEvent) => {
+        pressedWith.current = event.pointerType;
+      },
       onClick: (event: MouseEvent) => {
         setFocused(entry.key);
-        const touch = (event as PointerEvent).pointerType === "touch";
+        const touch = (pressedWith.current || (event as PointerEvent).pointerType) === "touch";
+        pressedWith.current = "";
         if (touch && !event.shiftKey && !event.ctrlKey && !event.metaKey) openEntry(entry);
         else choose(entry.key, event.shiftKey ? "range" : event.ctrlKey || event.metaKey ? "toggle" : "one");
       },

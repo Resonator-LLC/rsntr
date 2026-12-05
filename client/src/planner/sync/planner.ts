@@ -658,6 +658,30 @@ export class PlannerSync {
     }
   }
 
+  // Makes an item of a wave that is a conversation: it then shows in the
+  // notes, and with a date in the calendar. The wave stays what it was
+  // for everyone on it. A wave that is an item already is returned as is.
+  convert(waveId: string): Promise<Item> {
+    if (this.stopped) return Promise.reject(new Error("the planner was stopped"));
+    const known = this.itemOfWave(waveId);
+    if (known) return Promise.resolve(known);
+    const id = newItem({}, this.now()).id;
+    return this.queue(waveId, async () => {
+      const held = await this.hold(waveId);
+      try {
+        if (!held.itemWave) throw new Error("the wave is being opened again");
+        held.itemWave.adopt(id);
+        const item = held.itemWave.read();
+        if (!item) throw new Error("the wave is not one this account can make an item of");
+        this.fresh.add(waveId);
+        this.putAndTell(item);
+        return item;
+      } finally {
+        this.unhold(held);
+      }
+    });
+  }
+
   // Changes fields of an item; a field given as undefined is cleared. The
   // text is not a field: open() the item and edit text().
   update(id: string, patch: ItemPatch): Promise<Item> {

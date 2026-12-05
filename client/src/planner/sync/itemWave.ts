@@ -241,6 +241,16 @@ export class ItemWave {
     this.tend(true, { list: item.participants, base: [] });
   }
 
+  // a wave that is a conversation becomes an item: it gets an id, and
+  // keeps its text, its replies and its people as they are
+  adopt(id: string) {
+    const root = this.root();
+    if (!root || !this.rootBlip()) throw new Error("the wave has no root blip");
+    if (this.reading()) return;
+    root.editDocument(FIELDS_DOC, (d) => writeField(d, "id", id));
+    this.tend(true);
+  }
+
   // changes fields of the item. the text is not a field: it is edited
   // through liveText()
   update(patch: ItemPatch) {

@@ -26,6 +26,7 @@ export type PlannerSource = Pick<
   | "itemOfWave"
   | "refresh"
   | "adopt"
+  | "convert"
   | "create"
   | "update"
   | "remove"
@@ -191,6 +192,11 @@ export class PlannerStore {
   }
 
   /** A new item in a wave of its own. Resolves when it is in the list. */
+  /** Makes an item of a wave that is a conversation; see `PlannerSync.convert`. */
+  convert(waveId: string): Promise<Item> {
+    return this.run((sync) => sync.convert(waveId).then((item) => this.wrote(item)));
+  }
+
   create(fields: NewItem = {}): Promise<Item> {
     return this.run((sync) => sync.create(fields).then((item) => this.wrote(item)));
   }

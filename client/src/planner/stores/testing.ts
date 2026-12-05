@@ -72,6 +72,15 @@ export class FakeSync implements PlannerSource {
   async adopt(waveId: string): Promise<Item | null> {
     return this.itemOfWave(waveId) ?? null;
   }
+  async convert(waveId: string): Promise<Item> {
+    const known = this.itemOfWave(waveId);
+    if (known) return known;
+    this.calls.push("convert");
+    const item = newItem({}, ++this.clock);
+    item.waveId = waveId;
+    this.put(item);
+    return item;
+  }
   async create(fields: NewItem = {}): Promise<Item> {
     this.calls.push("create");
     // as the real one: it tells of its work before the item is there

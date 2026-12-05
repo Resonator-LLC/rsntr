@@ -5,7 +5,7 @@
 import { useEffect, useState } from "preact/hooks";
 
 import type { AppServices } from "../../app/services";
-import type { Route } from "../../app/route";
+import { type Route, projectionRoute } from "../../app/route";
 import { WavePanel } from "../../shared/wave/WavePanel";
 import { Icon } from "./icons";
 import { ItemEditor } from "./ItemEditor";
@@ -108,15 +108,63 @@ export function ItemPane({ services, route, empty, onWaveChanged }: ItemPaneProp
 }
 
 /**
- * The line over a wave that is an item, for the wave panel's `banner`:
- * "This wave is a planner item. Open as item". Null for any other wave.
+ * The line over a wave, for the wave panel's `banner`. Over a wave that is
+ * an item: "Open as item" (a folder: "Open in Files"). Over any other
+ * wave: "Make it an item", which makes a note of it; with a date it is an
+ * event.
  */
 export function ItemJump({ services, waveId }: { services: AppServices; waveId: string | null }) {
   const { store } = services.planner;
   void store.items.value;
+  void store.folders.value;
   const item = waveId === null ? undefined : store.itemOfWave(waveId);
-  if (item === undefined || waveId === null) {
+  const [making, setMaking] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (waveId === null || !store.ready.value) {
     return null;
+  }
+  if (item === undefined) {
+    const make = (): void => {
+      setMaking(waveId);
+      setFailed(null);
+      store
+        .convert(waveId)
+        .then(
+          () => services.planner.openAsItem(waveId),
+          () => setFailed(waveId),
+        )
+        .finally(() => setMaking(null));
+    };
+    return (
+      <div class="pl-jump">
+        <button
+          type="button"
+          class="btn"
+          data-action="make-item"
+          title="It then shows in Notes; with a date, in the Calendar and the Agenda"
+          disabled={making === waveId}
+          onClick={make}
+        >
+          <Icon name="agenda" /> Make it an item
+        </button>
+        {failed === waveId ? <span role="alert">It could not be made an item.</span> : null}
+      </div>
+    );
+  }
+  if (item.folder === true) {
+    return (
+      <div class="pl-jump">
+        <span>This wave is a folder of your files.</span>
+        <button
+          type="button"
+          class="btn"
+          data-action="open-in-files"
+          onClick={() => services.nav.go(projectionRoute("files", ["f", item.id]))}
+        >
+          Open in Files
+        </button>
+      </div>
+    );
   }
   return (
     <div class="pl-jump">

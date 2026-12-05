@@ -1,0 +1,59 @@
+// A conversation is made an item: it keeps its text and its replies,
+// shows in Notes, and with a date in the Calendar's list of the day.
+
+import { expect, test } from "@playwright/test";
+
+import { createUser, shoot, signIn, watchProblems } from "./support/app";
+import { hash, itemText, noteNode, realProblems, switchTo } from "./support/planner";
+import { TestServers } from "./support/servers";
+
+let servers: TestServers;
+
+test.beforeAll(async () => {
+  servers = await TestServers.start();
+});
+test.afterAll(async () => {
+  await servers?.stop();
+});
+
+test("a conversation becomes an item and shows in Notes", async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.goto(servers.baseUrl);
+  await signIn(page, await createUser(servers, "conv"));
+  await page.locator("[data-action=new-wave]").click();
+  await expect(page.locator(".blip-editing .doc[contenteditable=true]")).toBeFocused();
+  await page.keyboard.type("Trip to Gyumri");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Train at nine.");
+  await page.locator(".edit-done").click();
+  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".digest")).toHaveCount(1);
+  const wave = hash(page);
+
+  // The button over the wave makes it an item and opens it as one.
+  await expect(page.locator("[data-action=open-as-item]")).toHaveCount(0);
+  await shoot(page, "convert-01-button");
+  await page.locator("[data-action=make-item]").click();
+  await expect(itemText(page)).toBeVisible({ timeout: 15_000 });
+  await expect(itemText(page)).toContainText("Trip to Gyumri");
+  await expect(itemText(page)).toContainText("Train at nine.");
+  expect(hash(page)).toContain(wave.slice(1));
+  await page.locator("[data-action=done]").click();
+  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible({ timeout: 15_000 });
+
+  // It is a note now,
+  await switchTo(page, "notes");
+  await expect(noteNode(page, "Trip to Gyumri")).toBeVisible({ timeout: 15_000 });
+  // and as a conversation it says so; the inbox lists no items.
+  await page.goto(`${servers.baseUrl}/${wave}`);
+  await expect(page.locator("[data-action=open-as-item]")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-action=make-item]")).toHaveCount(0);
+  await expect(page.locator(".wave-panel")).toContainText("Train at nine.");
+  await expect(page.locator(".digest")).toHaveCount(0);
+
+  // After a reload it still is one.
+  await page.reload();
+  await switchTo(page, "notes");
+  await expect(noteNode(page, "Trip to Gyumri")).toBeVisible({ timeout: 15_000 });
+  expect(realProblems(problems)).toEqual([]);
+});

@@ -23,8 +23,8 @@ No real model provider was called. OpenRouter and abliteration.ai were **not** e
   - retries that honour Retry-After;
   - connect, first-byte, idle and total timeouts;
   - cancellation and usage accounting.
-- `src/outline.rs` turns a wave into a threaded outline and truncates it to a budget.
-- `src/tools.rs` implements the wave tools as executor operations. Agents and MCP share them.
+- `src/outline.rs` turns a wave into a threaded outline and truncates it to a budget. A file attached in a blip is a line after its text, with its id.
+- `src/tools.rs` implements the wave tools as executor operations. Agents and MCP share them. `attach_file` (MCP only) puts a file uploaded over `POST /attachment` into a blip; the bytes never go through a tool.
 - `src/agent/` contains:
   - `mod.rs`: `AgentRuntime`;
   - `markdown.rs`: Markdown to Wave formatting;
@@ -96,7 +96,7 @@ Restarts: fingerprints persist, so nothing is re-answered merely because of a re
 ## Tests (all passing)
 | Crate | Unit | Integration |
 | --- | --- | --- |
-| resonator-agents | 48 | 50 (agents 23, llm_client 18, mcp 3, robots_api 6) |
+| resonator-agents | 48 | 50 (agents 23, llm_client 18, mcp 5, robots_api 6) |
 | resonator-server | 125 | 135, including the `robot_store` tests (4) and the attachment quota test (1) |
 | resonator-robots | 40 | 47 |
 
@@ -111,6 +111,7 @@ Clippy `--all-targets` and `cargo fmt --check` are clean for resonator-agents, r
   - responses are JSON only, with no SSE;
   - `subscriptions/listen` is not implemented;
   - there is no OAuth discovery, only bearer PATs and robot tokens.
+- MCP results are text only. A client that speaks nothing but MCP sees the names, sizes and ids of attached files, but cannot fetch or send their bytes: that takes `/attachment` over HTTP.
 
 ## For assembly
 Rename `resonator-all` to `resonator` once resonator-server's own binary goes. Do not do it before then: the UI agent builds `-p resonator-server` and runs `target/release/resonator`.

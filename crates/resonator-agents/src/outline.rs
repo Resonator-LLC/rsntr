@@ -12,7 +12,11 @@
 //!     The usual place.
 //! [b+2] carol@example.com, 2026-11-11 12:07 UTC
 //!   Count me in.
+//!   (attachment: menu.pdf, application/pdf, 1.2 MB, id example.com/a1b2)
 //! ```
+//!
+//! An attachment is a line of its own after the blip's text, with the id
+//! that fetches the file (`GET /attachment/<id>`).
 //!
 //! What is left out is marked `[… n blips not shown …]`, text cut short
 //! ends with `[… cut …]`.
@@ -20,6 +24,18 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde_json::Value;
+
+/// A file attached in a blip.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AttachmentInfo {
+    /// The serialised attachment id, as `GET /attachment/<id>` takes it.
+    pub id: String,
+    /// The caption under it in the blip, usually the file name.
+    pub caption: String,
+    /// What the server stores of it, when the reader looked it up: the
+    /// file name, the content type and the size in bytes.
+    pub stored: Option<(String, String, u64)>,
+}
 
 /// One blip as the outline needs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +49,8 @@ pub struct BlipInfo {
     pub reply_threads: Vec<String>,
     /// The addresses `@`-mentioned in the blip (`mention/user`).
     pub mentions: Vec<String>,
+    /// The files attached in the blip, in text order.
+    pub attachments: Vec<AttachmentInfo>,
     /// Not read yet by whoever fetched the wave (`unreadBlipIds`, when
     /// asked for with `returnUnread`).
     pub unread: bool,
@@ -81,6 +99,34 @@ fn mentions_of(annotations: &Value) -> Vec<String> {
     out
 }
 
+/// The attachments among the elements of a fetched blip (`elements`: by
+/// text offset), in text order.
+fn attachments_of(elements: &Value) -> Vec<AttachmentInfo> {
+    let mut found: Vec<(i64, AttachmentInfo)> = Vec::new();
+    for (offset, element) in elements.as_object().into_iter().flatten() {
+        if element["type"].as_str() != Some("ATTACHMENT") {
+            continue;
+        }
+        let Some(id) = element["properties"]["attachmentId"].as_str() else {
+            continue;
+        };
+        found.push((
+            offset.parse().unwrap_or(i64::MAX),
+            AttachmentInfo {
+                id: id.to_owned(),
+                caption: element["properties"]["caption"]
+                    .as_str()
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned(),
+                stored: None,
+            },
+        ));
+    }
+    found.sort_by_key(|(offset, _)| *offset);
+    found.into_iter().map(|(_, info)| info).collect()
+}
+
 fn text_of(content: &str) -> String {
     content.strip_prefix('\n').unwrap_or(content).to_owned()
 }
@@ -116,6 +162,7 @@ impl WaveView {
                         modified: blip["lastModifiedTime"].as_i64().unwrap_or(0),
                         reply_threads: strings(&blip["replyThreadIds"]),
                         mentions: mentions_of(&blip["annotations"]),
+                        attachments: attachments_of(&blip["elements"]),
                         unread: unread.contains(id),
                     },
                 );
@@ -301,6 +348,46 @@ fn cut(text: &str, max: usize) -> String {
     }
 }
 
+/// A size as a person reads it: `512 bytes`, `340 KB`, `5.3 MB`.
+fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} bytes");
+    }
+    let mut value = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    let rounded = (value * 10.0).round() / 10.0;
+    if rounded.fract() == 0.0 {
+        format!("{rounded:.0} {}", UNITS[unit])
+    } else {
+        format!("{rounded:.1} {}", UNITS[unit])
+    }
+}
+
+/// The line of an attachment: what is known of it, and its id.
+fn attachment_line(attachment: &AttachmentInfo) -> String {
+    let one_line = |text: &str| text.replace(['\n', '\r'], " ");
+    match &attachment.stored {
+        Some((name, mime, size)) => format!(
+            "(attachment: {}, {}, {}, id {})",
+            one_line(name),
+            one_line(mime),
+            format_size(*size),
+            attachment.id
+        ),
+        None if attachment.caption.is_empty() => format!("(attachment: id {})", attachment.id),
+        None => format!(
+            "(attachment: {}, id {})",
+            one_line(&attachment.caption),
+            attachment.id
+        ),
+    }
+}
+
 fn render_blip(view: &WaveView, id: &str, depth: usize, mark: bool, max_text: usize) -> String {
     let indent = "  ".repeat(depth);
     let Some(blip) = view.blips.get(id) else {
@@ -319,11 +406,14 @@ fn render_blip(view: &WaveView, id: &str, depth: usize, mark: bool, max_text: us
         }
     );
     let text = cut(blip.text.trim_end(), max_text);
-    if text.trim().is_empty() {
+    if text.trim().is_empty() && blip.attachments.is_empty() {
         out.push_str(&format!("{indent}  (empty)\n"));
     }
     for line in text.lines() {
         out.push_str(&format!("{indent}  {line}\n"));
+    }
+    for attachment in &blip.attachments {
+        out.push_str(&format!("{indent}  {}\n", attachment_line(attachment)));
     }
     out
 }
@@ -588,6 +678,7 @@ mod tests {
                     modified: 100 + i,
                     reply_threads: Vec::new(),
                     mentions: Vec::new(),
+                    attachments: Vec::new(),
                     unread: false,
                 },
             );
@@ -611,6 +702,57 @@ mod tests {
         assert!(text.len() < 2500, "{}", text.len());
         // The newest filler made it in before the oldest.
         assert!(!text.contains("old filler 0 "), "{text}");
+    }
+
+    #[test]
+    fn attachments_are_lines_after_the_text() {
+        let data = json!({
+            "waveletData": {"waveId": "example.com/w+a", "waveletId": "example.com/conv+root",
+                            "rootThread": {"id": "", "blipIds": ["b+1", "b+2"]}},
+            "blips": {
+                "b+1": {"creator": "alice@example.com", "content": "\nThe menu\n ", "lastModifiedTime": 1_000,
+                        "elements": {
+                            "0": {"type": "LINE", "properties": {}},
+                            "20": {"type": "ATTACHMENT", "properties": {"attachmentId": "example.com/second", "caption": "b.png"}},
+                            "10": {"type": "ATTACHMENT", "properties": {"attachmentId": "example.com/first", "caption": "menu.pdf"}}
+                        }},
+                "b+2": {"creator": "bob@example.com", "content": "\n ", "lastModifiedTime": 2_000,
+                        "elements": {"1": {"type": "ATTACHMENT", "properties": {"attachmentId": "example.com/third"}}}}
+            },
+        });
+        let mut view = WaveView::from_fetch(&data).unwrap();
+        // What the server stores of the first one is known.
+        view.blips.get_mut("b+1").unwrap().attachments[0].stored =
+            Some(("menu.pdf".into(), "application/pdf".into(), 1_258_291));
+        let text = render(
+            &view,
+            &RenderOptions {
+                budget: 10_000,
+                ..RenderOptions::default()
+            },
+        );
+        assert!(
+            text.contains(
+                "  The menu\n  (attachment: menu.pdf, application/pdf, 1.2 MB, id example.com/first)\n  \
+                 (attachment: b.png, id example.com/second)\n"
+            ),
+            "{text}"
+        );
+        // A blip with only a file is not empty.
+        assert!(
+            text.contains("[b+2] bob@example.com, 1970-01-01 00:00 UTC\n  (attachment: id example.com/third)\n"),
+            "{text}"
+        );
+        assert!(!text.contains("(empty)"), "{text}");
+    }
+
+    #[test]
+    fn sizes() {
+        assert_eq!(format_size(512), "512 bytes");
+        assert_eq!(format_size(1024), "1 KB");
+        assert_eq!(format_size(348_160), "340 KB");
+        assert_eq!(format_size(25 * 1024 * 1024), "25 MB");
+        assert_eq!(format_size(1_610_612_736), "1.5 GB");
     }
 
     #[test]

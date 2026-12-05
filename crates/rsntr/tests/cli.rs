@@ -1,5 +1,5 @@
 //! `rsntr` against a real server: sign in, start a wave, list, read,
-//! reply, rename, and the errors people see.
+//! reply, rename, attach and save files, and the errors people see.
 
 use std::io::Write;
 use std::path::Path;
@@ -263,6 +263,94 @@ async fn a_person_uses_waves_from_the_terminal() {
     assert_eq!(out, "Done.\n");
     let out = ok(&run(args(&["read", &short]), None).await.unwrap());
     assert!(!out.contains("Or at one."), "{out}");
+
+    // Files: two attached together go into one new blip, after its text.
+    let notes = dir.path().join("notes.txt");
+    std::fs::write(&notes, "Remember the milk.\n").unwrap();
+    let picture = dir.path().join("dot.bin");
+    let picture_bytes: Vec<u8> = (0..=255u8).cycle().take(5000).collect();
+    std::fs::write(&picture, &picture_bytes).unwrap();
+    let out = ok(&run(
+        args(&[
+            "attach",
+            &short,
+            notes.to_str().unwrap(),
+            picture.to_str().unwrap(),
+            "-m",
+            "Two files:",
+        ]),
+        None,
+    )
+    .await
+    .unwrap());
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    assert!(lines[0].starts_with("Attached notes.txt to b+"), "{out}");
+    assert!(lines[1].starts_with("Attached dot.bin to b+"), "{out}");
+    let id_of = |line: &str| {
+        line.rsplit("(id ")
+            .next()
+            .unwrap()
+            .trim_end_matches(')')
+            .to_owned()
+    };
+    let (notes_id, picture_id) = (id_of(lines[0]), id_of(lines[1]));
+    assert!(notes_id.starts_with("example.com/"), "{out}");
+    // Reading lists them under the text, with the ids that fetch them.
+    let out = ok(&run(args(&["read", &short]), None).await.unwrap());
+    assert!(
+        out.contains(&format!(
+            "  Two files:\n  (attachment: notes.txt, text/plain, 19 bytes, id {notes_id})\n  \
+             (attachment: dot.bin, application/octet-stream, 4.9 KB, id {picture_id})\n"
+        )),
+        "{out}"
+    );
+    // One more into a blip there is.
+    let out = ok(&run(
+        args(&[
+            "attach",
+            &short,
+            notes.to_str().unwrap(),
+            "--to",
+            root_short,
+        ]),
+        None,
+    )
+    .await
+    .unwrap());
+    assert!(
+        out.starts_with(&format!("Attached notes.txt to {root} ")),
+        "{out}"
+    );
+    // Saving one: under a name given, and not over a file that is there.
+    let saved = dir.path().join("saved.bin");
+    let out = ok(&run(
+        args(&["download", &picture_id, "-o", saved.to_str().unwrap()]),
+        None,
+    )
+    .await
+    .unwrap());
+    assert!(out.contains("(5000 bytes)"), "{out}");
+    assert_eq!(std::fs::read(&saved).unwrap(), picture_bytes);
+    let again = args(&["download", &notes_id, "-o", saved.to_str().unwrap()]);
+    let output = run(again.clone(), None).await.unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--force"));
+    assert_eq!(std::fs::read(&saved).unwrap(), picture_bytes);
+    let mut forced = again;
+    forced.push("--force".to_owned());
+    ok(&run(forced, None).await.unwrap());
+    assert_eq!(std::fs::read(&saved).unwrap(), b"Remember the milk.\n");
+    // What cannot be: a file that is not there, an id that is not there.
+    let output = run(args(&["attach", &short, "/nonexistent/file.txt"]), None)
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot read"));
+    let output = run(args(&["download", "example.com/nothere"]), None)
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("there is no attachment"));
 
     // Errors of the tools reach people, with a failing exit code.
     let output = run(args(&["read", "example.com/w+nothere"]), None)

@@ -163,6 +163,8 @@ rsntr reply abc123 -m "Yes"           # at the end; `rsntr reply abc123 <blip> -
 rsntr reply abc123 <blip> --continue -m ...      # next in the blip's thread; `--after "words"` replies inside its text
 rsntr edit abc123 <blip> --find noon --replace one   # or `--append " more"`; `rsntr delete abc123 <blip>`
 rsntr mark-read abc123 [<blip>]
+rsntr attach abc123 notes.pdf photo.jpg -m "The papers"   # files in a new blip; `--to <blip>` puts them in one there is
+rsntr download rsntr.net/x7k2...      # a file by the id `rsntr read` shows; `-o <path>`, `--force` to overwrite
 echo "from a script" | rsntr reply abc123
 rsntr tool read_wave '{"wave_id": "rsntr.net/w+abc123"}'   # any MCP tool, raw JSON
 ```
@@ -176,7 +178,7 @@ An AI agent can take part in waves like a person, through either of these:
 
 **MCP** (`POST /mcp`, Streamable HTTP, stateless). Tools: `search_waves`,
 `read_wave`, `list_unread`, `create_wave`, `append_blip`, `reply_to_blip`,
-`inline_reply`, `edit_blip`, `delete_blip`, `set_title`,
+`inline_reply`, `edit_blip`, `attach_file`, `delete_blip`, `set_title`,
 `add_participant`, `remove_participant`, `mark_read`. Authenticate with a
 bearer token of an account:
 
@@ -196,6 +198,18 @@ Then add the server to your MCP client, for example:
 ```
 
 A token with only the `read` scope sees only the read tools.
+
+Files do not go through MCP. `read_wave` lists the files attached in a
+blip with their ids, and the same token fetches and sends the bytes over
+HTTP:
+
+```sh
+curl -H 'Authorization: Bearer <token>' -O -J https://rsntr.net/attachment/<id>
+# To attach: upload under a new id of your own (<domain>/<random letters and digits>), ...
+curl -H 'Authorization: Bearer <token>' -F attachmentId=rsntr.net/x7k2m9 \
+  -F waveRef=rsntr.net/w+abc123 -F file=@notes.pdf https://rsntr.net/attachment/upload
+# ... then put it into the wave with the tool attach_file (wave_id, attachment_id).
+```
 
 **Robots** (the Wave robot / Data API). `POST /robot/register` with
 `{"name": "echo", "url": "https://bot.example/hook"}` (signed in, or with

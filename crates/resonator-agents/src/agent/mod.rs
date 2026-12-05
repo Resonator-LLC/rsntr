@@ -1865,6 +1865,7 @@ mod tests {
                             modified: 0,
                             reply_threads: Vec::new(),
                             mentions: Vec::new(),
+                            attachments: Vec::new(),
                             unread: false,
                         },
                     )

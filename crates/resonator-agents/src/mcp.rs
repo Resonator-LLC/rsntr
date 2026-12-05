@@ -48,7 +48,9 @@ const META_SERVER: &str = "io.modelcontextprotocol/serverInfo";
 const INSTRUCTIONS: &str = "Tools for Resonator, a threaded conversation system. A wave is a \
 conversation of messages called blips; blips have replies in threads. Start with search_waves \
 or list_unread to find waves, read_wave to read one (blip ids are in [brackets]), then reply, \
-edit or create. Edit text by quoting it ('find', 'after_text') rather than by offsets; offsets, \
+edit or create. read_wave lists the files attached in a blip with their ids: GET /attachment/<id> \
+with the same token fetches one. To attach a file, upload it with POST /attachment (multipart: \
+attachmentId, waveRef, the file) and then call attach_file. Edit text by quoting it ('find', 'after_text') rather than by offsets; offsets, \
 where used, are UTF-16 code units of the blip text, the blip starting with a line break at 0.";
 
 fn server_info() -> Value {
@@ -194,6 +196,18 @@ const TOOLS: &[ToolDef] = &[
             "start": {"type": "integer"}, "end": {"type": "integer"},
             "append": {"type": "string"}
         }, "required": ["wave_id", "blip_id"]})
+        },
+    },
+    ToolDef {
+        name: "attach_file",
+        writes: true,
+        description: "Put an uploaded file into a wave. Upload it first with the same token: POST /attachment as multipart/form-data with the fields attachmentId (a new id you make up, <this server's domain>/<random letters and digits>), waveRef (the wave id) and the file. Then call this with that attachment_id. Without blip_id the file goes into a new blip at the end of the wave, after text if given; with blip_id, at the end of that blip. The caption is the file name unless given.",
+        schema: || {
+            json!({"type": "object", "properties": {
+            "wave_id": wave_param(), "attachment_id": {"type": "string"},
+            "blip_id": {"type": "string"}, "text": {"type": "string"},
+            "caption": {"type": "string"}
+        }, "required": ["wave_id", "attachment_id"]})
         },
     },
     ToolDef {
@@ -583,6 +597,7 @@ async fn call_tool(
                 arg(arguments, "blip_id"),
                 arg(arguments, "thread_id"),
                 budget,
+                Some(&state.attachments),
             )
             .await;
         }
@@ -673,6 +688,22 @@ async fn call_tool(
                 &wavelet,
                 required(arguments, "blip_id")?,
                 &edit,
+            )
+            .await?
+        }
+        "attach_file" => {
+            let (wave, wavelet) = wavelet()?;
+            tools::attach_file(
+                runner,
+                &state.attachments,
+                &wave,
+                &wavelet,
+                tools::Attach {
+                    attachment_id: required(arguments, "attachment_id")?,
+                    blip: arg(arguments, "blip_id").filter(|blip| !blip.is_empty()),
+                    text: arg(arguments, "text").unwrap_or(""),
+                    caption: arg(arguments, "caption"),
+                },
             )
             .await?
         }

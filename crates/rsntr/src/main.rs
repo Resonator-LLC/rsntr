@@ -1,10 +1,12 @@
 //! `rsntr`: Resonator from the terminal. Signs in to any Resonator server
-//! and reads and writes waves through its MCP tools.
+//! and reads and writes waves through its MCP tools; the files attached in
+//! them go over `/attachment`.
 
 mod client;
 mod config;
 
 use std::io::{IsTerminal, Read};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
@@ -22,7 +24,8 @@ use config::Account;
                   skip that and set RSNTR_SERVER and RSNTR_TOKEN instead.\n\
                   Wave ids look like rsntr.net/w+abc123; on your own server `abc123` is enough.\n\
                   `rsntr read` marks what it shows read (--keep-unread does not) and marks \
-                  blips you had not read (new)."
+                  blips you had not read (new). It lists the files attached in a blip with \
+                  their ids: `rsntr download <id>` saves one, `rsntr attach <wave> <file>` adds one."
 )]
 struct Cli {
     /// Print the server's JSON instead of a summary.
@@ -169,6 +172,36 @@ enum Command {
         wave: String,
         #[arg(allow_hyphen_values = true)]
         blip: Option<String>,
+    },
+    /// Attach files to a wave: in a new blip at its end, or in one of its
+    /// blips.
+    Attach {
+        #[arg(allow_hyphen_values = true)]
+        wave: String,
+        /// The files to attach.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// The blip to put them in (from `rsntr read`), instead of a new one.
+        #[arg(long, allow_hyphen_values = true, conflicts_with = "message")]
+        to: Option<String>,
+        /// The text of the new blip, before the files.
+        #[arg(short, long)]
+        message: Option<String>,
+    },
+    /// Save a file attached in a wave (its id is in `rsntr read`).
+    Download {
+        /// The attachment id, like rsntr.net/abc123.
+        id: String,
+        /// Where to save it; else in this folder, under the file's name.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Overwrite a file that is there already.
+        #[arg(long)]
+        force: bool,
+        /// The wave it is in: needed only for a file of a wave of another
+        /// server that this server has not fetched yet.
+        #[arg(long, allow_hyphen_values = true)]
+        wave: Option<String>,
     },
     /// Call any of the server's MCP tools with JSON arguments.
     Tool {
@@ -399,6 +432,79 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             }
             ("mark_read", arguments, account)
         }
+        Command::Attach {
+            wave,
+            files,
+            to,
+            message,
+        } => {
+            let account = account()?;
+            let wave = wave_id(&account, &wave);
+            // All of them go into one blip: the one given, or the new one
+            // the first file makes.
+            let mut blip = to.map(|blip| blip_id(&blip));
+            let mut text = message;
+            let mut last = String::new();
+            for path in &files {
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .with_context(|| format!("{} has no file name", path.display()))?
+                    .to_owned();
+                let bytes = std::fs::read(path)
+                    .with_context(|| format!("cannot read {}", path.display()))?;
+                let id = format!("{}/{}", account.domain(), random_token()?);
+                client::upload(&account, &id, &wave, &name, bytes).await?;
+                let mut arguments = json!({"wave_id": wave, "attachment_id": id});
+                if let Some(blip) = &blip {
+                    arguments["blip_id"] = json!(blip);
+                } else if let Some(text) = text.take() {
+                    arguments["text"] = json!(text);
+                }
+                let result = client::call(&account, "attach_file", arguments).await?;
+                if result.is_error {
+                    bail!(
+                        "{name} was uploaded but not put into the wave: {}",
+                        result.text
+                    );
+                }
+                let placed: Value = serde_json::from_str(&result.text).unwrap_or(Value::Null);
+                if let Some(placed) = placed["blip_id"].as_str() {
+                    blip = Some(placed.to_owned());
+                }
+                if !json {
+                    println!(
+                        "Attached {name} to {} (id {id})",
+                        blip.as_deref().unwrap_or("the wave")
+                    );
+                }
+                last = result.text;
+            }
+            if json {
+                println!("{last}");
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        Command::Download {
+            id,
+            output,
+            force,
+            wave,
+        } => {
+            let account = account()?;
+            let wave = wave.map(|wave| wave_id(&account, &wave));
+            let saved =
+                client::download(&account, &id, wave.as_deref(), output.as_deref(), force).await?;
+            if json {
+                println!(
+                    "{}",
+                    json!({"path": saved.path.display().to_string(), "size": saved.size})
+                );
+            } else {
+                println!("Saved {} ({} bytes)", saved.path.display(), saved.size);
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
         Command::Tool { name, arguments } => {
             let arguments: Value =
                 serde_json::from_str(&arguments).context("the arguments are not JSON")?;
@@ -513,6 +619,16 @@ fn text(message: Option<String>, required: bool) -> Result<Option<String>> {
         bail!("the text is empty");
     }
     Ok((!text.is_empty()).then_some(text))
+}
+
+/// A new attachment id's own part: 16 random letters and digits.
+fn random_token() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|error| anyhow::anyhow!("no random numbers: {error}"))?;
+    Ok(bytes
+        .iter()
+        .map(|byte| char::from(b"abcdefghijklmnopqrstuvwxyz0123456789"[usize::from(byte % 36)]))
+        .collect())
 }
 
 /// The access token's name, as listed in the web client: rsntr and this

@@ -157,6 +157,7 @@ async fn run(
                 text(arguments, "blip_id").as_deref(),
                 text(arguments, "thread_id").as_deref(),
                 scope.read_budget,
+                None,
             )
             .await
         }

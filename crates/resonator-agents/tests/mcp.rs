@@ -126,7 +126,7 @@ async fn protocol_conformance() {
     assert_eq!(status, 202);
     let (status, body) = mcp.legacy("tools/list", json!({})).await;
     assert_eq!(status, 200);
-    assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 13);
+    assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 14);
     assert!(body["result"].get("resultType").is_none());
 
     // Modern: discover, list, header checks, versions, unknown methods.
@@ -447,4 +447,219 @@ async fn line_breaks_stay_and_a_long_wave_can_be_read_whole() {
         assert!(whole.contains(&format!("Post {i:02} ")), "post {i} missing");
     }
     assert!(whole.contains("The first post.") && !whole.contains("not shown"));
+}
+
+/// A `multipart/form-data` body as the web client posts an upload.
+fn upload_form(id: &str, wave_ref: &str, name: &str, bytes: &[u8]) -> (String, Vec<u8>) {
+    let boundary = "----resonator-test-boundary";
+    let mut body = Vec::new();
+    for (field, value) in [("attachmentId", id), ("waveRef", wave_ref)] {
+        body.extend_from_slice(
+            format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n")
+                .as_bytes(),
+        );
+    }
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"uploadFormElement\"; \
+             filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+async fn upload(
+    server: &Server,
+    token: &str,
+    id: &str,
+    wave: &str,
+    name: &str,
+    bytes: &[u8],
+) -> u16 {
+    let (content_type, body) = upload_form(id, wave, name, bytes);
+    server
+        .http
+        .post(server.url("/attachment/upload"))
+        .bearer_auth(token)
+        .header("Content-Type", content_type)
+        .body(body)
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16()
+}
+
+/// The XML of a blip, as it is stored.
+async fn blip_xml(server: &Server, wave: &str, blip: &str) -> String {
+    use resonator_model::id::{WaveId, WaveletId, WaveletName};
+    use resonator_server::waveserver::WaveletProvider;
+    let (domain, id) = wave.split_once('/').unwrap();
+    let name = WaveletName::of(
+        WaveId::of(domain, id).unwrap(),
+        WaveletId::of(domain, "conv+root").unwrap(),
+    );
+    let data = server
+        .app
+        .as_ref()
+        .unwrap()
+        .server()
+        .get_snapshot(&name)
+        .await
+        .unwrap()
+        .expect("the root wavelet")
+        .snapshot;
+    data.document(blip)
+        .unwrap_or_else(|| panic!("no blip {blip}"))
+        .content()
+        .to_xml_string()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn files_are_attached_read_and_fetched_with_a_bearer_token() {
+    let server = Server::start().await;
+    let token = server.token("alice", &["read", "write"]).await;
+    let mcp = Mcp {
+        server: &server,
+        token: token.clone(),
+    };
+    let tools = &mcp;
+    let new_wave = |title: &'static str| async move {
+        let (is_error, text) = tools
+            .tool("create_wave", json!({"title": title, "text": "First."}))
+            .await;
+        assert!(!is_error, "{text}");
+        let created: Value = serde_json::from_str(&text).unwrap();
+        (
+            created["wave_id"].as_str().unwrap().to_owned(),
+            created["root_blip_id"].as_str().unwrap().to_owned(),
+        )
+    };
+    let (wave, root) = new_wave("Papers").await;
+    let (other, _) = new_wave("Elsewhere").await;
+
+    // The bytes go over HTTP, with the same token.
+    let notes = b"Remember the milk.\n".to_vec();
+    assert_eq!(
+        upload(
+            &server,
+            &token,
+            "example.com/notes1",
+            &wave,
+            "notes.txt",
+            &notes
+        )
+        .await,
+        201
+    );
+    assert_eq!(
+        upload(
+            &server,
+            &token,
+            "example.com/plan1",
+            &wave,
+            "plan.pdf",
+            &vec![7u8; 3000]
+        )
+        .await,
+        201
+    );
+
+    // Into a new blip at the end of the wave, after some text.
+    let (is_error, text) = mcp
+        .tool(
+            "attach_file",
+            json!({"wave_id": wave, "attachment_id": "example.com/notes1", "text": "The notes:"}),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+    let attached: Value = serde_json::from_str(&text).unwrap();
+    let blip = attached["blip_id"].as_str().unwrap().to_owned();
+    assert_eq!(attached["file_name"], "notes.txt");
+    // The element the web client writes for an upload.
+    assert_eq!(
+        blip_xml(&server, &wave, &blip).await,
+        "<body><line/>The notes:<line/><image attachment=\"example.com/notes1\">\
+         <caption>notes.txt</caption></image></body>"
+    );
+
+    // At the end of a blip there is, with a caption of its own.
+    let (is_error, text) = mcp
+        .tool(
+            "attach_file",
+            json!({"wave_id": wave, "attachment_id": "example.com/plan1", "blip_id": root,
+                   "caption": "The plan"}),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+    assert!(
+        blip_xml(&server, &wave, &root).await.ends_with(
+            "<line/><image attachment=\"example.com/plan1\"><caption>The plan</caption></image></body>"
+        ),
+        "{}",
+        blip_xml(&server, &wave, &root).await
+    );
+
+    // Reading shows them, with what the server stores of each.
+    let (_, text) = mcp.tool("read_wave", json!({"wave_id": wave})).await;
+    assert!(
+        text.contains(
+            "  The notes:\n  (attachment: notes.txt, text/plain, 19 bytes, id example.com/notes1)\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("  (attachment: plan.pdf, application/pdf, 2.9 KB, id example.com/plan1)\n"),
+        "{text}"
+    );
+
+    // The id fetches the file.
+    let fetched = server
+        .http
+        .get(server.url("/attachment/example.com/notes1"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(fetched.status(), 200);
+    assert_eq!(fetched.bytes().await.unwrap().to_vec(), notes);
+
+    // Refused: an id that was never uploaded, and a file of another wave.
+    let (is_error, text) = mcp
+        .tool(
+            "attach_file",
+            json!({"wave_id": wave, "attachment_id": "example.com/nothing"}),
+        )
+        .await;
+    assert!(is_error && text.contains("upload the file first"), "{text}");
+    let (is_error, text) = mcp
+        .tool(
+            "attach_file",
+            json!({"wave_id": other, "attachment_id": "example.com/notes1"}),
+        )
+        .await;
+    assert!(
+        is_error && text.contains("there is no attachment"),
+        "{text}"
+    );
+
+    // A read-only token reads them but cannot attach.
+    let cookie = server.user("alice").await;
+    let reader = Mcp {
+        server: &server,
+        token: server.token_for(&cookie, &["read"]).await,
+    };
+    let (is_error, text) = reader.tool("read_wave", json!({"wave_id": wave})).await;
+    assert!(!is_error && text.contains("id example.com/plan1"), "{text}");
+    let (is_error, text) = reader
+        .tool(
+            "attach_file",
+            json!({"wave_id": wave, "attachment_id": "example.com/plan1"}),
+        )
+        .await;
+    assert!(is_error && text.contains("read scope"), "{text}");
+    server.stop().await;
 }

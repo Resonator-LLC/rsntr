@@ -14,6 +14,9 @@ use resonator_model::id::ParticipantId;
 use resonator_robots::api::{JsonRpcResponse, OperationRequest};
 use resonator_robots::events::Reactor;
 use resonator_robots::ops::{OperationExecutor, Registry};
+use resonator_server::attachment::{
+    AttachmentId, AttachmentMetadata, AttachmentService, wave_ref_to_wavelet_name,
+};
 use serde_json::{Value, json};
 
 use crate::outline::{RenderOptions, WaveView, render};
@@ -182,7 +185,25 @@ fn selection(
     Ok(None)
 }
 
-/// `read_wave`: the outline of a wave, of one blip or of one thread.
+/// What the server stores of an attachment of this wavelet. None for an
+/// id that is not valid or not stored, and for an attachment of another
+/// wavelet: whoever reads this one may not be allowed to know of it.
+async fn stored_attachment(
+    attachments: &AttachmentService,
+    wave: &str,
+    wavelet: &str,
+    id: &str,
+) -> Option<AttachmentMetadata> {
+    let id = AttachmentId::deserialise(id).ok()?;
+    let metadata = attachments.metadata(&id).await.ok()??;
+    let local = wavelet.rsplit('/').next().unwrap_or(wavelet);
+    let here = wave_ref_to_wavelet_name(&format!("{wave}/~/{local}"))?;
+    (metadata.wavelet_name().as_ref() == Some(&here)).then_some(metadata)
+}
+
+/// `read_wave`: the outline of a wave, of one blip or of one thread. With
+/// `attachments` the files attached in it are shown with their name, type
+/// and size; without, with their caption only.
 pub async fn read_wave(
     runner: &dyn Runner,
     wave: &str,
@@ -190,8 +211,18 @@ pub async fn read_wave(
     blip_id: Option<&str>,
     thread_id: Option<&str>,
     budget: usize,
+    attachments: Option<&AttachmentService>,
 ) -> ToolResult<String> {
-    let view = fetch_with(runner, wave, wavelet, true).await?;
+    let mut view = fetch_with(runner, wave, wavelet, true).await?;
+    if let Some(attachments) = attachments {
+        for blip in view.blips.values_mut() {
+            for attachment in &mut blip.attachments {
+                attachment.stored = stored_attachment(attachments, wave, wavelet, &attachment.id)
+                    .await
+                    .map(|stored| (stored.file_name, stored.mime_type, stored.size));
+            }
+        }
+    }
     let only = selection(&view, blip_id, thread_id)?;
     let full = only.is_some();
     let text = render(
@@ -335,6 +366,93 @@ pub async fn append_blip(runner: &dyn Runner, wave: &str, wavelet: &str, text: &
     )
     .await?;
     Ok(json!({"blip_id": new_blip_id(&data)?}))
+}
+
+/// What `attach_file` is asked: which uploaded file, and where it goes.
+#[derive(Debug, Clone, Copy)]
+pub struct Attach<'a> {
+    pub attachment_id: &'a str,
+    /// The blip to put it at the end of; none for a new blip at the end
+    /// of the wave.
+    pub blip: Option<&'a str>,
+    /// The text of the new blip, before the file.
+    pub text: &'a str,
+    /// The caption; the file's name if none.
+    pub caption: Option<&'a str>,
+}
+
+/// `attach_file`: puts a file that was uploaded for this wave
+/// (`POST /attachment`) into a blip.
+pub async fn attach_file(
+    runner: &dyn Runner,
+    attachments: &AttachmentService,
+    wave: &str,
+    wavelet: &str,
+    attach: Attach<'_>,
+) -> ToolResult {
+    let Attach {
+        attachment_id,
+        blip,
+        text,
+        caption,
+    } = attach;
+    let Some(stored) = stored_attachment(attachments, wave, wavelet, attachment_id).await else {
+        return Err(format!(
+            "there is no attachment {attachment_id} of wave {wave}; upload the file first: POST /attachment \
+             with the form fields attachmentId and waveRef (the wave id) and the file"
+        ));
+    };
+    let caption = caption
+        .map(str::trim)
+        .filter(|caption| !caption.is_empty())
+        .unwrap_or(&stored.file_name);
+    let attachment = json!({"type": "ATTACHMENT",
+                            "properties": {"attachmentId": attachment_id, "caption": caption}});
+    let line = json!({"type": "LINE", "properties": {}});
+    // One element an operation: `document.modify` puts in one a match.
+    let insert = |id: &str, blip: &str, element: &Value| {
+        op(
+            id,
+            "document.modify",
+            json!({"waveId": wave, "waveletId": wavelet, "blipId": blip,
+                   "modifyAction": {"modifyHow": "INSERT_AFTER", "elements": [element]}}),
+        )
+    };
+    let (mut ops, target, own_line) = match blip {
+        // On a line of its own at the end of the blip.
+        Some(blip) => (Vec::new(), blip, true),
+        None => {
+            let append = op(
+                "append",
+                "wavelet.appendBlip",
+                json!({"waveId": wave, "waveletId": wavelet,
+                       "blipData": blip_data(wave, wavelet, "TBD_new", text)}),
+            )?;
+            (vec![append], "TBD_new", !text.trim().is_empty())
+        }
+    };
+    let new = blip.is_none();
+    if own_line {
+        ops.push(insert("line", target, &line)?);
+    }
+    ops.push(insert("attach", target, &attachment)?);
+    let responses = runner.run(ops).await;
+    for response in &responses {
+        if let Some(message) = response.error_message() {
+            return Err(friendly(message));
+        }
+    }
+    let blip_id = if new {
+        let data = responses
+            .first()
+            .and_then(|r| serde_json::to_value(r).ok())
+            .map(|v| v["data"].clone())
+            .unwrap_or_default();
+        new_blip_id(&data)?
+    } else {
+        blip.unwrap_or_default().to_owned()
+    };
+    Ok(json!({"blip_id": blip_id, "attachment_id": attachment_id, "file_name": stored.file_name}))
 }
 
 /// `reply_to_blip`: a reply under a blip (a new thread on it), or with

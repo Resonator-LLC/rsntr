@@ -17,13 +17,14 @@ import { copyText } from "../clipboard";
 
 import { codeGroups, codeHint, completeCodeWord, suggestCodeWords } from "../../net/pairCode";
 import type { JoinStage, PersonDevice, PersonOverview } from "../../net/person";
-import type { MyProfile } from "../../net/http";
+import type { MyProfile, TokensService } from "../../net/http";
 import type { PushStore } from "../../platform/push/pushStore";
 import { BackIcon } from "../../shared/wave/icons";
 import { AddressSettings, addressShown, useAddresses } from "./AddressSettings";
 import type { AddressStore } from "./addressStore";
 import { LedgerBalance, LedgerSwitch, useLedger } from "./LedgerSettings";
 import type { LedgerStore } from "./ledgerStore";
+import { TokenSettings } from "./TokenSettings";
 import { NativeSettings, nativeShown } from "./NativeSettings";
 import { PushSettings, pushShown } from "./PushSettings";
 import {
@@ -74,6 +75,8 @@ export interface SettingsPageProps {
   readonly calendarAddress?: AddressStore;
   /** The inbox address; its part shows while the server has it on. */
   readonly inboxAddress?: AddressStore;
+  /** The account's access tokens; their part shows with it. */
+  readonly tokens?: TokensService;
   /** For tests. */
   readonly store?: SettingsStore;
   readonly now?: () => number;
@@ -1165,6 +1168,11 @@ export function SettingsPage(props: SettingsPageProps) {
           {props.ledger !== undefined && props.ledger.settings.value !== null ? (
             <Section title="Ledger" id="ledger">
               <LedgerSwitch store={props.ledger} />
+            </Section>
+          ) : null}
+          {props.tokens !== undefined ? (
+            <Section title="Access tokens" id="tokens">
+              <TokenSettings api={props.tokens} />
             </Section>
           ) : null}
         </div>

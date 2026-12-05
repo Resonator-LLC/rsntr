@@ -257,6 +257,22 @@ test("the mount dialog makes a password that signs in to the mount", async ({ pa
   });
   expect(made.status).toBe(403);
 
+  // Settings lists it, and revoking it shuts the mount.
+  await page.locator(".files-mount .btn-primary").click();
+  await page.locator(".topbar-settings:visible").click();
+  const row = page.locator("[data-section=tokens] [role=listitem]");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Files mount");
+  await expect(row).toContainText("May read.");
+  await shoot(page, "files-04-tokens");
+  await row.locator("[data-action=token-revoke]").click();
+  await row.locator("[data-action=token-revoke-yes]").click();
+  await expect(row).toHaveCount(0);
+  const shut = await fetch(`${servers.backendUrl}/dav/`, { method: "PROPFIND", headers: { Authorization: basic } });
+  expect(shut.status).toBe(401);
+  await switchTo(page, "files");
+  await page.locator("[data-action=mount]").click();
+
   // Gone when the dialog is closed.
   await page.locator(".files-mount .btn-primary").click();
   await page.locator("[data-action=mount]").click();

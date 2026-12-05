@@ -627,6 +627,60 @@ export class HttpFilesService implements FilesService {
   }
 }
 
+/** An access token of the account. Its value is told only when it is made. */
+export interface AccessToken {
+  readonly id: number;
+  readonly name: string;
+  /** `read`, `write`, `sql`. */
+  readonly scopes: readonly string[];
+  /** ms. */
+  readonly createdAt: number;
+  /** ms; null if it does not expire. */
+  readonly expiresAt: number | null;
+  /** ms; null if it was never used. */
+  readonly lastUsedAt: number | null;
+}
+
+/** The access tokens of the signed-in account. */
+export interface TokensService {
+  list(): Promise<readonly AccessToken[]>;
+  /** Ends a token; whatever signs in with it is kept out from then on. */
+  revoke(id: number): Promise<void>;
+}
+
+/** {@link TokensService} over `GET /auth/tokens` and `DELETE /auth/tokens/<id>`. */
+export class HttpTokensService implements TokensService {
+  constructor(private readonly transport: HttpTransport) {}
+
+  async list(): Promise<readonly AccessToken[]> {
+    const body = jsonObject(await this.transport.expectOk("/auth/tokens"));
+    const list: unknown[] = Array.isArray(body["tokens"]) ? body["tokens"] : [];
+    const out: AccessToken[] = [];
+    const time = (value: unknown): number | null => (typeof value === "number" ? value : null);
+    for (const token of list) {
+      if (isObject(token) && typeof token["id"] === "number") {
+        const scopes: unknown[] = Array.isArray(token["scopes"]) ? token["scopes"] : [];
+        out.push({
+          id: token["id"],
+          name: typeof token["name"] === "string" ? token["name"] : "",
+          scopes: scopes.filter((scope): scope is string => typeof scope === "string"),
+          createdAt: time(token["created_at"]) ?? 0,
+          expiresAt: time(token["expires_at"]),
+          lastUsedAt: time(token["last_used_at"]),
+        });
+      }
+    }
+    return out;
+  }
+
+  async revoke(id: number): Promise<void> {
+    const response = await this.transport.request(`/auth/tokens/${id}`, { method: "DELETE" });
+    if (response.status >= 300 && response.status !== 404) {
+      throw failure(response, "data");
+    }
+  }
+}
+
 /**
  * The HTTP API of the wave server.
  *
@@ -642,6 +696,7 @@ export class WaveHttpApi {
   readonly attachments: AttachmentService;
   /** The files of waves (docs/files.md); only where the session says `files`. */
   readonly files: FilesService;
+  readonly tokens: TokensService;
   /** Person mode: devices, pairing, recovery, contacts (device nodes). */
   readonly person: PersonApi;
 
@@ -650,6 +705,7 @@ export class WaveHttpApi {
     this.search = new HttpSearchService(this.transport);
     this.attachments = new HttpAttachmentService(this.transport);
     this.files = new HttpFilesService(this.transport);
+    this.tokens = new HttpTokensService(this.transport);
     this.person = new PersonApi(this.transport);
   }
 

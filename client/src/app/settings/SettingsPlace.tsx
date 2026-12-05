@@ -48,6 +48,7 @@ export function SettingsPlace({ services }: { services: AppServices }) {
     <main class="app-body app-body-settings" id="main">
       <SettingsPage
         api={client.api.person}
+        tokens={client.api.tokens}
         address={info?.address ?? ""}
         connection={{ status: net, text: NET_STATUS_TEXT[net], connectNow: session.reconnect }}
         device={device}

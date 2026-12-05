@@ -105,6 +105,13 @@ test("folders in folders; files uploaded, renamed, moved and deleted", async ({ 
   expect((await names(page))[0]).toBe("plan.png");
   await page.locator("[data-sort=name]").click();
 
+  // The button above the list has the menu of what is chosen, or of the folder.
+  await entry(page, "notes.txt").click();
+  await expect(page.locator("[data-action=head-share]")).toHaveCount(0);
+  await page.locator("[data-action=head-more]").click();
+  await expect(page.locator(".files-menu [role=menuitem]")).toHaveText(["Open", "Download", "Rename", "Move to...", "Delete"]);
+  await page.keyboard.press("Escape");
+
   // Renamed from the menu.
   await entry(page, "notes.txt").click({ button: "right" });
   await fromMenu(page, "rename");

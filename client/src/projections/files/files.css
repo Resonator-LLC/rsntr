@@ -369,7 +369,8 @@ a.files-crumb:hover {
   cursor: pointer;
   opacity: 0;
 }
-.files-more .icon {
+.files-more .icon,
+[data-action="head-more"] .icon {
   stroke-width: 3;
   stroke-linecap: round;
 }

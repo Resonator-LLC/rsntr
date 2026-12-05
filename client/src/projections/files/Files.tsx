@@ -643,8 +643,8 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
 
   // The menu of a row of the tree: what the row itself can do, whatever
   // the pane shows.
-  const openTreeMenu = (row: TreeRow, x: number, y: number, from: HTMLElement | null): void => {
-    const items: MenuItem[] = [{ label: "Open", action: "open", run: () => go(row.place) }];
+  const openTreeMenu = (row: TreeRow, x: number, y: number, from: HTMLElement | null, here = false): void => {
+    const items: MenuItem[] = here ? [] : [{ label: "Open", action: "open", run: () => go(row.place) }];
     const id = row.id;
     const item = id !== undefined ? folders.find((folder) => folder.id === id) : undefined;
     if (id !== undefined && item !== undefined) {
@@ -676,8 +676,33 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
       const waveId = item.waveId;
       if (waveId) items.push({ label: "Show the wave", action: "wave", run: () => nav.openWave(waveId) });
     }
-    setMenu({ x, y, items, from });
+    if (items.length > 0) setMenu({ x, y, items, from });
   };
+
+  // The buttons above the list do what the menus do, for where there is
+  // no right click: on what is chosen, else on the folder that is open.
+  const headShare =
+    chosenEntries.length === 1
+      ? chosenEntries[0]!.type === "folder"
+        ? chosenEntries[0]!.id
+        : undefined
+      : chosenEntries.length === 0
+        ? ownId
+        : undefined;
+  const openHeadMenu = (from: HTMLElement): void => {
+    const box = from.getBoundingClientRect();
+    const x = Math.max(8, box.right - 200);
+    const y = box.bottom + 2;
+    const first = chosenEntries[0];
+    if (first !== undefined) {
+      openMenu(first, x, y, from);
+      return;
+    }
+    const row = ownId !== undefined ? treeRows(ensembles, folders, new Set()).find((r) => r.id === ownId) : undefined;
+    if (row !== undefined) openTreeMenu(row, x, y, from, true);
+    else openMenu(null, x, y, from);
+  };
+  const headMenuHas = chosenEntries.length > 0 || ownId !== undefined || place.kind === "root";
 
   // ---- dragging: rows of the view, and files from outside ----
 
@@ -1131,6 +1156,33 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
             {waveId !== undefined ? (
               <button type="button" class="btn btn-ghost" data-action="show-wave" onClick={() => nav.openWave(waveId)}>
                 Show the wave
+              </button>
+            ) : null}
+            {headShare !== undefined ? (
+              <button
+                type="button"
+                class="btn btn-ghost"
+                data-action="head-share"
+                onClick={() => setAsking({ kind: "share", id: headShare })}
+              >
+                Share
+              </button>
+            ) : null}
+            {headMenuHas ? (
+              <button
+                type="button"
+                class="btn btn-ghost files-mode"
+                data-action="head-more"
+                aria-haspopup="menu"
+                title={chosenEntries.length > 0 ? "Actions on what is chosen" : "Actions on this folder"}
+                onClick={(event) => openHeadMenu(event.currentTarget)}
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M5 12h.01 M12 12h.01 M19 12h.01" />
+                </svg>
+                <span class="visually-hidden">
+                  {chosenEntries.length > 0 ? "Actions on what is chosen" : "Actions on this folder"}
+                </span>
               </button>
             ) : null}
             {(["list", "grid"] as const).map((which) => (

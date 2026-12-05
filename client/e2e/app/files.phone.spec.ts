@@ -43,6 +43,24 @@ test("files on a phone: a folder is made, gone into and takes a file", async ({ 
   await noSidewaysScroll(page);
   await shoot(page, "files-phone-01");
 
+  // The buttons above the list do what the menus do: on the open folder,
+  await expect(page.locator("[data-action=head-share]")).toBeVisible();
+  await page.locator("[data-action=head-more]").click();
+  await expect(page.locator(".files-menu [role=menuitem]")).toHaveText([
+    "Rename",
+    "Share...",
+    "Move to...",
+    "Delete",
+    "Show the wave",
+  ]);
+  await shoot(page, "files-phone-02-actions");
+  await page.keyboard.press("Escape");
+  // and Share opens the folder's dialog.
+  await page.locator("[data-action=head-share]").click();
+  await expect(page.locator("dialog.files-share")).toContainText("Share Trips");
+  await page.locator("dialog.files-share .btn-primary").click();
+  await noSidewaysScroll(page);
+
   // Back up by the path.
   await page.locator(".files-crumb", { hasText: "Files" }).click();
   await expect(name("Trips")).toHaveCount(1);

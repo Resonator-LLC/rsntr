@@ -2,7 +2,8 @@
 
 The web client is one shell and a list of projections. A projection is a
 view over the user's waves: Conversations, Agenda, Calendar, Notes and
-Map. The shell knows no projection by name. It draws what the
+Map, and Files where the server has it on (`docs/files.md`; a projection
+says so with `available`). The shell knows no projection by name. It draws what the
 registry holds.
 
 Read this file and the code it names. Nothing else is needed to add a
@@ -774,7 +775,8 @@ Each projection gets a `<id>.phone.spec.ts` next to its desktop spec.
   a page that starts the real app with one more projection ("Probe"),
   served by Vite with the API proxied to the test server
   (`e2e/shell/support.ts`). The built client has five projections
-  (Conversations, Agenda, Calendar, Notes, Map); the specs of each in
+  (Conversations, Agenda, Calendar, Notes, Map) and Files, shown where
+  the server has it on; the specs of each in
   `e2e/app/` go through its switcher and tab bar.
 - Screenshot tests (`npm run test:visual`) compare pixels of the built
   client. They need Docker (`DOCKER="sudo -n docker"` where it needs

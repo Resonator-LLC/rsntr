@@ -234,7 +234,7 @@ test("Settings has the mount: a password made there signs in, and revoking it sh
   await newFolder(page, "Shared");
   await expect(page.locator("[data-action=mount]")).toHaveCount(0);
   await page.locator(".topbar-settings:visible").click();
-  const section = page.locator("[data-section=tokens]");
+  const section = page.locator("[data-section=integrations]");
   const url = await section.locator("[data-mount=url]").innerText();
   expect(url).toMatch(/\/dav\/$/);
   const user = await section.locator("[data-mount=user]").innerText();
@@ -286,7 +286,7 @@ test("Settings has the mount: a password made there signs in, and revoking it sh
   // The password is gone from the page when Settings is left.
   await page.locator(".settings-back").click();
   await page.locator(".topbar-settings:visible").click();
-  await expect(page.locator("[data-section=tokens] [data-mount=password]")).toHaveCount(0);
+  await expect(page.locator("[data-section=integrations] [data-mount=password]")).toHaveCount(0);
   expect(realProblems(problems)).toEqual([]);
 });
 

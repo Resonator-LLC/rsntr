@@ -89,6 +89,13 @@
   list-style: none;
 }
 
+/* The parts of one section, each with a line above it but the first. */
+.settings-parts > .settings-part + .settings-part {
+  border-top: 1px solid var(--c-border);
+  padding-top: var(--sp-3);
+  margin-top: var(--sp-3);
+}
+
 .settings-row {
   display: flex;
   align-items: center;

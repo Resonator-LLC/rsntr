@@ -83,7 +83,7 @@ not answer 404):
 - For the inbox address, a line on what to do with it, or a link to the
   recipes below.
 
-The web client has this in Settings, section "Calendar and inbox"
+The web client has this in Settings, section "Integrations"
 (`client/src/app/settings/addressStore.ts`, `AddressSettings.tsx`). The
 address is shown until the person says "I have copied it" or leaves
 Settings. It is held in memory only. Both "Make a new one" and "Drop"

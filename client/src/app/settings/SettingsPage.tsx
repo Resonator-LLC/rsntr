@@ -1161,20 +1161,28 @@ export function SettingsPage(props: SettingsPageProps) {
             </Section>
           ) : null}
           {body}
-          {addressShown(props.calendarAddress) || addressShown(props.inboxAddress) ? (
-            <Section title="Calendar and inbox" id="addresses">
-              {addressShown(props.calendarAddress) ? <AddressSettings store={props.calendarAddress} /> : null}
-              {addressShown(props.inboxAddress) ? <AddressSettings store={props.inboxAddress} /> : null}
-            </Section>
-          ) : null}
           {props.ledger !== undefined && props.ledger.settings.value !== null ? (
             <Section title="Ledger" id="ledger">
               <LedgerSwitch store={props.ledger} />
             </Section>
           ) : null}
-          {props.tokens !== undefined ? (
-            <Section title="Access tokens" id="tokens">
-              <TokenSettings api={props.tokens} mount={props.mount} />
+          {/* What other programs reach the account by: the calendar and
+              inbox addresses, the mount of Files, the access tokens. */}
+          {addressShown(props.calendarAddress) || addressShown(props.inboxAddress) || props.tokens !== undefined ? (
+            <Section title="Integrations" id="integrations">
+              <div class="settings-parts">
+                {addressShown(props.calendarAddress) ? (
+                  <div class="settings-part" data-part="calendar">
+                    <AddressSettings store={props.calendarAddress} />
+                  </div>
+                ) : null}
+                {addressShown(props.inboxAddress) ? (
+                  <div class="settings-part" data-part="inbox">
+                    <AddressSettings store={props.inboxAddress} />
+                  </div>
+                ) : null}
+                {props.tokens !== undefined ? <TokenSettings api={props.tokens} mount={props.mount} /> : null}
+              </div>
             </Section>
           ) : null}
         </div>

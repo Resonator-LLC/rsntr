@@ -43,7 +43,7 @@ async function openAgenda(page: Page, user: User): Promise<void> {
 
 async function openSettings(page: Page): Promise<void> {
   await page.locator(".topbar-settings:visible").click();
-  await expect(page.locator("[data-section=addresses]")).toBeVisible();
+  await expect(page.locator("[data-section=integrations]")).toBeVisible();
 }
 
 async function saved(page: Page): Promise<void> {

@@ -485,7 +485,7 @@ request.
 address from it and the origin it runs at, and shows it to the person
 then: it cannot be asked for again. A Settings page shows "made on
 <date>", a button to make a new one and a button to drop it. The web
-client's is in Settings, "Calendar and inbox"; see
+client's is in Settings, "Integrations"; see
 [inbox-address.md](inbox-address.md), "What the client's Settings must
 offer". `GET /session` has `"calendar": true` while the calendar address
 is on.

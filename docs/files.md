@@ -78,7 +78,7 @@ take that long to show.
 
 Sign in with HTTP Basic: the user name is the account's address (or the
 part before the `@`), the password is a personal access token with the
-`read` scope. Settings, Access tokens has the mount: its address, the user
+`read` scope. Settings, Integrations has the mount: its address, the user
 name and "Make a password", which makes such a token and shows it once.
 The same part lists the tokens of the account and revokes them. The
 account's password is not taken, and neither is a session cookie. A bearer

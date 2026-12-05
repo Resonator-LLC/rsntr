@@ -65,7 +65,7 @@ function MountSettings({ mount, onMade }: { readonly mount: MountInfo; readonly 
     }
   };
   return (
-    <div data-testid="mount">
+    <div class="settings-part" data-part="mount" data-testid="mount">
       <div class="settings-row">
         <div class="settings-row-main">
           <span>Mount your files</span>
@@ -152,61 +152,68 @@ export function TokenSettings({
   return (
     <>
       {mount !== undefined ? <MountSettings mount={mount} onMade={() => void load()} /> : null}
-      <p class="settings-help">
-        A program signs in with an access token in place of your password, such as a computer that mounts your files.
-        Revoke one and whatever uses it is kept out at once.
-      </p>
-      {tokens !== null && tokens.length === 0 ? (
-        <p class="settings-help" data-testid="tokens-none">
-          There are none.
+      <div class="settings-part" data-part="tokens">
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <span>Access tokens</span>
+          </div>
+        </div>
+        <p class="settings-help">
+          A program signs in with an access token in place of your password, such as a computer that mounts your files.
+          Revoke one and whatever uses it is kept out at once.
         </p>
-      ) : null}
-      {tokens !== null && tokens.length > 0 ? (
-        <div class="settings-list" role="list" aria-label="Access tokens">
-          {tokens.map((token) => (
-            <div class="settings-row" role="listitem" key={token.id} data-token={token.id}>
-              <div class="settings-row-main">
-                <span>{token.name || "(no name)"}</span>
-                <span class="settings-row-sub">
-                  {scopesText(token.scopes)}. {timesText(token, now())}.
-                </span>
-              </div>
-              <div class="settings-row-actions">
-                {confirming === token.id ? (
-                  <>
+        {tokens !== null && tokens.length === 0 ? (
+          <p class="settings-help" data-testid="tokens-none">
+            There are none.
+          </p>
+        ) : null}
+        {tokens !== null && tokens.length > 0 ? (
+          <div class="settings-list" role="list" aria-label="Access tokens">
+            {tokens.map((token) => (
+              <div class="settings-row" role="listitem" key={token.id} data-token={token.id}>
+                <div class="settings-row-main">
+                  <span>{token.name || "(no name)"}</span>
+                  <span class="settings-row-sub">
+                    {scopesText(token.scopes)}. {timesText(token, now())}.
+                  </span>
+                </div>
+                <div class="settings-row-actions">
+                  {confirming === token.id ? (
+                    <>
+                      <button
+                        type="button"
+                        class="btn btn-danger"
+                        data-action="token-revoke-yes"
+                        disabled={busy}
+                        onClick={() => revoke(token)}
+                      >
+                        Revoke
+                      </button>
+                      <button type="button" class="btn btn-ghost" disabled={busy} onClick={() => setConfirming(null)}>
+                        Keep
+                      </button>
+                    </>
+                  ) : (
                     <button
                       type="button"
-                      class="btn btn-danger"
-                      data-action="token-revoke-yes"
+                      class="btn"
+                      data-action="token-revoke"
+                      aria-label={`Revoke ${token.name || "the token"}`}
                       disabled={busy}
-                      onClick={() => revoke(token)}
+                      onClick={() => setConfirming(token.id)}
                     >
                       Revoke
                     </button>
-                    <button type="button" class="btn btn-ghost" disabled={busy} onClick={() => setConfirming(null)}>
-                      Keep
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    class="btn"
-                    data-action="token-revoke"
-                    aria-label={`Revoke ${token.name || "the token"}`}
-                    disabled={busy}
-                    onClick={() => setConfirming(token.id)}
-                  >
-                    Revoke
-                  </button>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      ) : null}
-      <p class="settings-help" role="status" data-testid="tokens-said">
-        {said}
-      </p>
+            ))}
+          </div>
+        ) : null}
+        <p class="settings-help" role="status" data-testid="tokens-said">
+          {said}
+        </p>
+      </div>
     </>
   );
 }

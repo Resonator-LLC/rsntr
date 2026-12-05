@@ -59,10 +59,10 @@ const text = (el: HTMLElement, testId: string): string | null =>
 describe("the addresses in Settings", () => {
   test("nothing shows where the server has neither", async () => {
     const el = await show({});
-    expect(el.querySelector('[data-section="addresses"]')).toBeNull();
+    expect(el.querySelector('[data-section="integrations"]')).toBeNull();
     const off = storeOf("calendar", false);
     const again = await show({ calendar: off.store });
-    expect(again.querySelector('[data-section="addresses"]')).toBeNull();
+    expect(again.querySelector('[data-section="integrations"]')).toBeNull();
   });
 
   test("only the kind the server has on shows", async () => {

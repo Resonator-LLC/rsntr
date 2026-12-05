@@ -114,7 +114,7 @@ At cut-over, on the host, after a build with this page is deployed:
 What stops working, as planned: calendar addresses and inbox addresses of
 the old robot (`/planator/api/calendar/<token>.ics`,
 `/planator/api/inbox/<token>`). People make new ones in Settings,
-"Calendar and inbox", once `[planner] calendar` and `inbox` are on; the
+"Integrations", once `[planner] calendar` and `inbox` are on; the
 new paths are `/calendar/<token>.ics` and `/inbox/<token>`. Push
 subscriptions of the old app end with its worker. Say so in the changelog.
 

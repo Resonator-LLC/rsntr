@@ -26,6 +26,7 @@ import { LedgerBalance, LedgerSwitch, useLedger } from "./LedgerSettings";
 import type { LedgerStore } from "./ledgerStore";
 import { type MountInfo, TokenSettings } from "./TokenSettings";
 import { NativeSettings, nativeShown } from "./NativeSettings";
+import { type PasswordApi, PasswordSettings } from "./PasswordSettings";
 import { PushSettings, pushShown } from "./PushSettings";
 import {
   type SettingsApi,
@@ -76,6 +77,8 @@ export interface SettingsPageProps {
   /** The inbox address; its part shows while the server has it on. */
   readonly inboxAddress?: AddressStore;
   /** The account's access tokens; their part shows with it. */
+  /** Changing the password: on a server, where accounts sign in with one. */
+  readonly password?: PasswordApi;
   readonly tokens?: TokensService;
   /** The mount of Files; shows with the tokens where the server has it on. */
   readonly mount?: MountInfo;
@@ -1023,6 +1026,7 @@ export function SettingsPage(props: SettingsPageProps) {
         <Section title="You" id="you">
           {props.profile !== undefined ? <ProfileEditor api={props.profile} onChanged={props.onProfileChanged} /> : null}
           <Address address={props.address} />
+          {props.password !== undefined ? <PasswordSettings api={props.password} address={props.address} /> : null}
           {balance}
         </Section>
       ) : null;

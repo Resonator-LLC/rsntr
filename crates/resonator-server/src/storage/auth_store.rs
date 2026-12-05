@@ -171,6 +171,30 @@ impl AuthStore {
             .await
     }
 
+    /// Deletes every session of a participant but one; returns the id
+    /// hashes of the deleted ones.
+    pub async fn delete_other_sessions_of(
+        &self,
+        participant: &ParticipantId,
+        keep: [u8; 32],
+    ) -> Result<Vec<[u8; 32]>, StorageError> {
+        let address = participant.address().to_owned();
+        self.db
+            .write(move |conn| {
+                let deleted = conn
+                    .prepare_cached(
+                        "DELETE FROM sessions WHERE address = ?1 AND id_hash <> ?2 \
+                         RETURNING id_hash",
+                    )?
+                    .query_map(rusqlite::params![address, keep], |row| {
+                        row.get::<_, [u8; 32]>(0)
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(deleted)
+            })
+            .await
+    }
+
     /// Deletes the sessions that expired before `now`; returns how many.
     pub async fn delete_expired_sessions(&self, now: i64) -> Result<usize, StorageError> {
         self.db

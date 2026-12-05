@@ -49,6 +49,7 @@ export function SettingsPlace({ services }: { services: AppServices }) {
       <SettingsPage
         api={client.api.person}
         tokens={client.api.tokens}
+        password={device ? undefined : client.api}
         mount={
           info?.webdav === true
             ? {

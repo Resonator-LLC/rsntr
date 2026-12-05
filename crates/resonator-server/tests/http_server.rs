@@ -638,6 +638,99 @@ async fn access_is_denied_to_non_participants() {
 // ---- Sign-out and socket authentication ----
 
 #[tokio::test]
+async fn the_password_is_changed_over_http() {
+    let server = TestServer::start().await;
+    let here = server.user("alice").await;
+    let elsewhere = server.user("alice").await;
+    let change = |cookie: Option<String>, body: Value| {
+        let mut request = server.http.post(server.url("/auth/password")).json(&body);
+        if let Some(cookie) = cookie {
+            request = request.header("Cookie", cookie);
+        }
+        async move { request.send().await.unwrap() }
+    };
+    let good = json!({"current_password": "alice-password", "new_password": "a new password"});
+
+    // Not signed in.
+    assert_eq!(change(None, good.clone()).await.status(), 401);
+    // A wrong current password, and a new one that is not accepted.
+    let wrong = change(
+        Some(here.clone()),
+        json!({"current_password": "nope", "new_password": "a new password"}),
+    )
+    .await;
+    assert_eq!(wrong.status(), 403);
+    assert_eq!(
+        wrong.json::<Value>().await.unwrap()["message"],
+        "The current password is not correct"
+    );
+    let long = "x".repeat(2000);
+    let refused = change(
+        Some(here.clone()),
+        json!({"current_password": "alice-password", "new_password": long}),
+    )
+    .await;
+    assert_eq!(refused.status(), 400);
+    // An access token may not change the password.
+    let (token, _) = server
+        .create_token(&here, "agent", &["read", "write"])
+        .await;
+    let by_token = server
+        .http
+        .post(server.url("/auth/password"))
+        .bearer_auth(&token)
+        .json(&good)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_token.status(), 403);
+    assert_eq!(
+        server
+            .sign_in_response("alice", "alice-password")
+            .await
+            .status(),
+        200
+    );
+
+    // The change: the other sessions end (the one above and the one just
+    // made), this one stays.
+    let changed = change(Some(here.clone()), good).await;
+    assert_eq!(changed.status(), 200);
+    assert_eq!(
+        changed.json::<Value>().await.unwrap(),
+        json!({"status": "SUCCESS", "sessions_ended": 2})
+    );
+    let session: Value = server
+        .get("/session", Some(&here))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(session["address"], "alice@example.com");
+    let other: Value = server
+        .get("/session", Some(&elsewhere))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(other.get("address"), None);
+    assert_eq!(
+        server
+            .sign_in_response("alice", "alice-password")
+            .await
+            .status(),
+        403
+    );
+    assert_eq!(
+        server
+            .sign_in_response("alice", "a new password")
+            .await
+            .status(),
+        200
+    );
+}
+
+#[tokio::test]
 async fn sign_out_invalidates_the_socket() {
     let server = TestServer::start().await;
     let alice = user("alice");

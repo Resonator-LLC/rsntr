@@ -784,6 +784,24 @@ export class WaveHttpApi {
   }
 
   /**
+   * `POST /auth/password`: changes the password of the signed-in account,
+   * which gives its current one. The account's other sessions end; this
+   * one stays. Resolves to how many ended. Rejects with {@link AuthError}:
+   * `invalidCredentials` (the current password is wrong, with the server's
+   * text), `badRequest` (the new one is not accepted, with the server's
+   * text), `rateLimited`, `unauthorized`, `crossSite`.
+   */
+  async changePassword(current: string, next: string): Promise<number> {
+    const response = await this.transport.expectOk(
+      "/auth/password",
+      { method: "POST", json: { current_password: current, new_password: next } },
+      "signin",
+    );
+    const ended = jsonObject(response)["sessions_ended"];
+    return typeof ended === "number" && ended >= 0 ? ended : 0;
+  }
+
+  /**
    * `POST /auth/signout`: ends the session and every connection using it.
    * Succeeds if nobody was signed in.
    */

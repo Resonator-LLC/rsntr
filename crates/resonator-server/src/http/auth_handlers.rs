@@ -389,6 +389,54 @@ pub(super) async fn register(
     }
 }
 
+// ---- Changing the password ----
+
+/// `POST /auth/password` with `current_password` and `new_password`, from
+/// a signed-in session: changes the account's password and ends its other
+/// sessions. Answers `{"status": "SUCCESS", "sessions_ended": n}`; 401
+/// when not signed in, 403 for a wrong current password or a caller that
+/// is not a session, 400 for a new password that is not accepted, 429
+/// after too many wrong attempts.
+pub(super) async fn change_password(
+    State(state): State<AppState>,
+    context: Context,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(identity) = &context.identity else {
+        return failure(StatusCode::UNAUTHORIZED, "Not logged in");
+    };
+    let fields = match Fields::parse(&headers, &body) {
+        Ok(fields) => fields,
+        Err(message) => return failure(StatusCode::BAD_REQUEST, message),
+    };
+    let result = state
+        .auth
+        .change_password(
+            identity,
+            fields.get("current_password").unwrap_or(""),
+            fields.get("new_password").unwrap_or(""),
+            context.client,
+        )
+        .await;
+    match result {
+        Ok(ended) => json(
+            StatusCode::OK,
+            json!({"status": RESPONSE_STATUS_SUCCESS, "sessions_ended": ended}),
+        ),
+        Err(error @ AuthError::RateLimited { retry_after_secs }) => {
+            rate_limited(&state, &error, retry_after_secs)
+        }
+        Err(error @ (AuthError::WrongPassword | AuthError::Forbidden(_))) => {
+            failure(StatusCode::FORBIDDEN, error)
+        }
+        Err(error @ (AuthError::PasswordTooShort { .. } | AuthError::PasswordTooLong)) => {
+            failure(StatusCode::BAD_REQUEST, error)
+        }
+        Err(error) => internal_error(error),
+    }
+}
+
 // ---- Personal access tokens ----
 
 fn token_json(info: &AccessTokenInfo) -> serde_json::Value {

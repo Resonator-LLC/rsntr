@@ -5,7 +5,8 @@
 //! (`/auth/signin`, `/auth/signout`, `/auth/register`, `/socket`,
 //! `/fetch/*`, `/waveref/*`, `/profile/*`, `/iniavatars/*`, `/locale/*`,
 //! `/search/*`, `/notification/*`, `/attachment/*`, `/thumbnail/*`,
-//! `/attachmentsInfo`); `/session`, `/auth/tokens`, `/search/changes`,
+//! `/attachmentsInfo`); `/session`, `/auth/tokens`, `/auth/password`,
+//! `/search/changes`,
 //! `/healthz` and `/metrics` are new. Handlers
 //! are thin: they resolve the caller to an [`Identity`] (see
 //! [`RequestContext`]) and call the library layers ([`crate::auth`],
@@ -40,7 +41,7 @@ use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post};
 use axum::{Extension, Router};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -761,6 +762,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             get(auth::list_tokens).post(auth::create_token),
         )
         .route("/auth/tokens/{id}", delete(auth::revoke_token))
+        .route("/auth/password", post(auth::change_password))
         .route("/fetch/{*path}", get(wave::fetch))
         .route("/waveref/{*path}", get(wave::waveref))
         .route("/{short}", get(wave::short_wave))

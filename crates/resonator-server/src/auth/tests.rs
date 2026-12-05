@@ -615,6 +615,136 @@ async fn sign_out_ends_the_session_and_announces_it() {
     );
 }
 
+// ---- Changing the password ----
+
+#[tokio::test]
+async fn the_password_is_changed_with_the_current_one() {
+    let fx = Fixture::new();
+    fx.register("frodo", "password").await;
+    let here = fx.auth.sign_in("frodo", "password", CLIENT).await.unwrap();
+    let elsewhere = fx.auth.sign_in("frodo", "password", CLIENT).await.unwrap();
+    let (token, _) = fx
+        .auth
+        .create_token(&here.identity, "agent", Scopes::ALL, None)
+        .await
+        .unwrap();
+    let mut revocations = fx.auth.revocations();
+
+    let ended = fx
+        .auth
+        .change_password(&here.identity, "password", "a new password", CLIENT)
+        .await
+        .unwrap();
+    // The other session ended and its connections are told; this one stays.
+    assert_eq!(ended, 1);
+    assert!(fx.auth.validate(&here.identity).await.unwrap());
+    assert!(!fx.auth.validate(&elsewhere.identity).await.unwrap());
+    let Credential::Session(other) = elsewhere.identity.credential else {
+        panic!("a session");
+    };
+    assert_eq!(
+        revocations.recv().await.unwrap(),
+        Revocation::Session(other)
+    );
+    // Access tokens are credentials of their own and stay.
+    assert!(fx.auth.authenticate_bearer(&token).await.unwrap().is_some());
+    // The old password no longer signs in; the new one does.
+    assert!(matches!(
+        fx.auth.sign_in("frodo", "password", CLIENT).await,
+        Err(AuthError::InvalidCredentials)
+    ));
+    assert!(
+        fx.auth
+            .sign_in("frodo", "a new password", CLIENT)
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn a_password_change_is_refused() {
+    let fx = Fixture::new();
+    fx.register("frodo", "password").await;
+    let here = fx.auth.sign_in("frodo", "password", CLIENT).await.unwrap();
+
+    // A new password the server would not take at registration either.
+    assert!(matches!(
+        fx.auth
+            .change_password(&here.identity, "password", "", CLIENT)
+            .await,
+        Err(AuthError::PasswordTooShort { .. })
+    ));
+    let long = "x".repeat(MAX_PASSWORD_BYTES + 1);
+    assert!(matches!(
+        fx.auth
+            .change_password(&here.identity, "password", &long, CLIENT)
+            .await,
+        Err(AuthError::PasswordTooLong)
+    ));
+    // Only a session may: not an access token, even one that may write.
+    let (token, _) = fx
+        .auth
+        .create_token(&here.identity, "agent", Scopes::ALL, None)
+        .await
+        .unwrap();
+    let by_token = fx.auth.authenticate_bearer(&token).await.unwrap().unwrap();
+    assert!(matches!(
+        fx.auth
+            .change_password(&by_token, "password", "a new password", CLIENT)
+            .await,
+        Err(AuthError::Forbidden(_))
+    ));
+    // Nothing changed.
+    assert!(
+        fx.auth
+            .sign_in("frodo", "password", OTHER_CLIENT)
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn wrong_current_passwords_back_off_like_failed_sign_ins() {
+    let fx = Fixture::new();
+    fx.register("frodo", "password").await;
+    let here = fx.auth.sign_in("frodo", "password", CLIENT).await.unwrap();
+    for _ in 0..3 {
+        assert!(matches!(
+            fx.auth
+                .change_password(&here.identity, "wrong", "a new password", CLIENT)
+                .await,
+            Err(AuthError::WrongPassword)
+        ));
+    }
+    // Now even the right one has to wait, and so does a sign-in from here.
+    assert!(matches!(
+        fx.auth
+            .change_password(&here.identity, "password", "a new password", CLIENT)
+            .await,
+        Err(AuthError::RateLimited { .. })
+    ));
+    assert!(matches!(
+        fx.auth.sign_in("frodo", "password", CLIENT).await,
+        Err(AuthError::RateLimited { .. })
+    ));
+    // The password is still the old one.
+    assert!(
+        fx.auth
+            .sign_in("frodo", "password", OTHER_CLIENT)
+            .await
+            .is_ok()
+    );
+    // After the delay the right one works.
+    fx.clock.advance(1_000);
+    assert_eq!(
+        fx.auth
+            .change_password(&here.identity, "password", "a new password", CLIENT)
+            .await
+            .unwrap(),
+        1
+    );
+}
+
 #[tokio::test]
 async fn removing_an_account_removes_its_credentials() {
     let fx = Fixture::new();

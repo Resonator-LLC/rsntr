@@ -227,6 +227,8 @@ pub enum AuthError {
     PasswordTooShort { min: usize },
     #[error("Password is too long")]
     PasswordTooLong,
+    #[error("The current password is not correct")]
+    WrongPassword,
     /// The request is not allowed for this identity.
     #[error("{0}")]
     Forbidden(String),
@@ -754,6 +756,104 @@ impl AuthService {
         let count = self.inner.store.delete_sessions_of(participant).await?;
         self.revoke(Revocation::Participant(participant.clone()));
         Ok(count)
+    }
+
+    // ---- Changing the password ----
+
+    /// Changes the password of the signed-in account, which must give its
+    /// current one. Only a session may do it: an access token is made for
+    /// one purpose and must not be able to take the account over. The
+    /// other sessions of the account end, so that somebody who knew the
+    /// old password is signed out; this one stays. Access tokens stay too:
+    /// they are credentials of their own, listed and revoked by the
+    /// account. Returns how many other sessions ended.
+    ///
+    /// A wrong current password counts as a failed sign-in of the account
+    /// from this client, with the same delays: a borrowed session must not
+    /// be a way to try passwords.
+    pub async fn change_password(
+        &self,
+        identity: &Identity,
+        current: &str,
+        new: &str,
+        client: IpAddr,
+    ) -> Result<usize, AuthError> {
+        let Credential::Session(session) = identity.credential else {
+            return Err(AuthError::Forbidden(
+                "The password can only be changed from a signed-in session".to_owned(),
+            ));
+        };
+        let settings = &self.inner.settings;
+        if new.chars().count() < settings.password_min_length {
+            return Err(AuthError::PasswordTooShort {
+                min: settings.password_min_length,
+            });
+        }
+        if new.len() > MAX_PASSWORD_BYTES {
+            return Err(AuthError::PasswordTooLong);
+        }
+        let id = &identity.participant;
+        let account_key = format!("a|{}|{client}", id.address());
+        let client_key = format!("c|{client}");
+        {
+            let limiters = lock(&self.inner.limiters);
+            let now = self.now();
+            let wait = limiters
+                .sign_in
+                .check(&account_key, now)
+                .and(limiters.sign_in_client.check(&client_key, now));
+            if let Err(wait) = wait {
+                return Err(AuthError::RateLimited {
+                    retry_after_secs: (wait as u64).div_ceil(1000).max(1),
+                });
+            }
+        }
+        let Some(AccountData::Human(mut human)) = self.inner.accounts.get_account(id).await? else {
+            return Err(AuthError::Forbidden(
+                "This account has no password".to_owned(),
+            ));
+        };
+        let Some(digest) = human.password_digest.clone() else {
+            return Err(AuthError::Forbidden(
+                "This account has no password".to_owned(),
+            ));
+        };
+        let candidate = if current.len() > MAX_PASSWORD_BYTES {
+            String::new()
+        } else {
+            current.to_owned()
+        };
+        let verified = self.hash_job(move || digest.verify(&candidate)).await?;
+        if !verified || current.len() > MAX_PASSWORD_BYTES {
+            let now = self.now();
+            let mut limiters = lock(&self.inner.limiters);
+            limiters.sign_in.record_failure(&account_key, now);
+            limiters.sign_in_client.record_failure(&client_key, now);
+            return Err(AuthError::WrongPassword);
+        }
+        lock(&self.inner.limiters)
+            .sign_in
+            .record_success(&account_key);
+        let (password, params) = (new.to_owned(), settings.password_params.clone());
+        let digest = self
+            .hash_job(move || PasswordDigest::with_params(&password, params))
+            .await?
+            .map_err(|e| AuthError::Internal(e.to_string()))?;
+        human.password_digest = Some(digest);
+        self.inner
+            .accounts
+            .put_account(AccountData::Human(human))
+            .await?;
+        let ended = self
+            .inner
+            .store
+            .delete_other_sessions_of(id, session)
+            .await?;
+        for other in &ended {
+            self.revoke(Revocation::Session(*other));
+        }
+        tracing::info!(participant = %id, sessions_ended = ended.len(), "password changed");
+        Ok(ended.len())
     }
 
     // ---- Bearer tokens ----

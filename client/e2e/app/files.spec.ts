@@ -78,8 +78,9 @@ test("folders in folders; files uploaded, renamed, moved and deleted", async ({ 
   expect(await crumbs(page)).toEqual(["Files", "Work", "Contracts"]);
   expect(hash(page)).toMatch(/^#~files\/f\/[a-z0-9]+$/);
 
-  // Three files, each with the icon of its kind.
-  await upload(page, page.locator("[data-action=choose]"), [
+  // Three files, each with the icon of its kind. They go in with the
+  // button of the top bar, which nothing of the bar may cover.
+  await upload(page, page.locator("[data-action=upload]:visible"), [
     { name: "lease.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 lease") },
     { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") },
     { name: "plan.png", mimeType: "image/png", buffer: PNG },

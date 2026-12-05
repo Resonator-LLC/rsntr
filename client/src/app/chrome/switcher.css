@@ -42,7 +42,7 @@
 }
 
 /* ---- a narrow window: the switcher shows its icons, and the bar's
-   other parts give the search box room. Five names, the search box and
+   other parts give the search box room. The names, the search box and
    the status fit from 80em on. ---- */
 
 @container app (min-width: 48em) and (max-width: 79.99em) {
@@ -66,6 +66,23 @@
   }
   .app:has(.switcher-top) .topbar-search {
     min-width: 12rem;
+  }
+}
+/* Files puts three buttons into the bar, which do not shrink as a search
+   box does: with the names they reached under the status. So in Files
+   the switcher keeps its icons up to 90em. */
+@container app (min-width: 80em) and (max-width: 89.99em) {
+  .app:has(.topbar .files-head) .switcher-top .switcher-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .app:has(.topbar .files-head) .switcher-top .switcher-item {
+    position: relative;
+    min-width: 2.25rem;
   }
 }
 /* Narrower still: the mark stands for the product's name and the dot for

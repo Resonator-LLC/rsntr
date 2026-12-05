@@ -12,6 +12,8 @@ use resonator_model::doc::DocView;
 
 use crate::attachment::{AttachmentError, AttachmentId, AttachmentService};
 
+pub mod tree;
+
 /// The element that shows an attachment, and the attribute naming it.
 const IMAGE_TAG: &str = "image";
 const ATTACHMENT_ATTRIBUTE: &str = "attachment";

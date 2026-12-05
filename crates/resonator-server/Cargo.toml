@@ -48,6 +48,10 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 rusqlite = { version = "0.41", features = ["bundled", "hooks", "limits"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# WebDAV for the Files mount (`[files] webdav`): the protocol, over a
+# file system of our own. None of its file systems or extras.
+dav-server = { version = "0.12", default-features = false }
+bytes = "1"
 sha2 = "0.10"
 subtle = "2"
 thiserror = "2"

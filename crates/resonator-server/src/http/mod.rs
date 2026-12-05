@@ -18,6 +18,7 @@
 mod attachment_handlers;
 mod auth_handlers;
 mod calendar_handlers;
+mod dav_handlers;
 mod device_handlers;
 mod files_handlers;
 mod inbox_handlers;
@@ -738,6 +739,12 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
     } else {
         Router::new()
     };
+    // Absent unless the WebDAV mount of Files is on.
+    let dav = if state.config.files.enabled && state.config.files.webdav {
+        dav_handlers::routes(&state)
+    } else {
+        Router::new()
+    };
     Router::new()
         .route("/healthz", get(wave::healthz))
         .route("/metrics", get(wave::metrics))
@@ -846,6 +853,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(calendar)
         .merge(inbox)
         .merge(files)
+        .merge(dav)
         .merge(extra)
         .layer(DefaultBodyLimit::max(state.config.http_max_body_size))
         .layer(axum::middleware::from_fn_with_state(

@@ -742,6 +742,25 @@ fn envelope_shape() {
     );
 }
 
+/// `pending` is Resonator's own field (not in the Java golden file): the
+/// interim answer of a submission that waits for its host. Without it on
+/// the wire the client reads the answer as a rejection.
+#[test]
+fn submit_response_carries_pending() {
+    let response = ProtocolSubmitResponse {
+        operations_applied: Some(0),
+        error_message: None,
+        hashed_version_after_application: None,
+        pending: Some(true),
+    };
+    let json = to_json(&response).unwrap();
+    assert_eq!(json, r#"{"1":0,"4":true}"#);
+    assert_eq!(
+        from_json::<ProtocolSubmitResponse>(&json).unwrap(),
+        response
+    );
+}
+
 #[test]
 fn reading_is_lenient_where_the_original_is() {
     // Plain integers and exponent forms for int52, lower-case hex, unknown

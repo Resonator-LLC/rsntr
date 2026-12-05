@@ -527,6 +527,7 @@ json_message!(ProtocolSubmitResponse, "ProtocolSubmitResponse" {
     1 => operations_applied: one int32,
     2 => error_message: one string,
     3 => hashed_version_after_application: one message,
+    4 => pending: one boolean,
 });
 
 // rpc.proto

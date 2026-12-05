@@ -82,8 +82,10 @@ label (by dragging the ensemble onto the wave) or if it matches the ensemble's q
 Several ensembles can be on at once; the list is then the waves of any of
 them. Which ones are on is kept on the device.
 
-The row over the list shows the pinned ensembles and the ones that are on
-(those first). With many it folds to two lines, or scrolls on a phone.
+The row over the list shows the pinned ensembles, always in the same order,
+and before them any that is on without being pinned. With many it folds to
+two lines ("More" tells how many under the fold are on), or scrolls on a
+phone.
 "Ensembles" opens the picker, which lists all of them, finds one by name,
 and pins or unpins it. A new ensemble is pinned.
 

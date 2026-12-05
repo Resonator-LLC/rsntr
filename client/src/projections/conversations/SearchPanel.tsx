@@ -429,11 +429,14 @@ export function SearchPanel({
     setActiveIds(ids);
     saveActive(address, ids);
   };
-  // The row: the ones that are on first (so that they are always in sight),
-  // then the other pinned ones in their order. With room the row wraps, to
-  // two lines at most until "More" opens it; on a phone it is one line.
+  // The row: the pinned ensembles in their order, which never changes when
+  // one is switched, so that no pill moves under the pointer. One that is
+  // on without being pinned stands before them. With room the row wraps,
+  // to two lines at most until "More" opens it; "More" tells how many of
+  // the ones under the fold are on. On a phone the row is one line.
   const [rowOpen, setRowOpen] = useState(false);
   const [rowFolds, setRowFolds] = useState(false);
+  const [hiddenOn, setHiddenOn] = useState(0);
   const rowRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = rowRef.current;
@@ -441,9 +444,14 @@ export function SearchPanel({
       return;
     }
     const measure = (): void => {
-      if (!el.classList.contains("is-open")) {
-        setRowFolds(el.scrollHeight > el.clientHeight + 1);
+      if (el.classList.contains("is-open")) {
+        return;
       }
+      const folds = el.scrollHeight > el.clientHeight + 1;
+      setRowFolds(folds);
+      const fold = el.getBoundingClientRect().bottom - 1;
+      const on = Array.from(el.querySelectorAll('.ens-pills [aria-pressed="true"]'));
+      setHiddenOn(folds ? on.filter((pill) => pill.getBoundingClientRect().top >= fold).length : 0);
     };
     measure();
     if (typeof ResizeObserver === "undefined") {
@@ -453,13 +461,14 @@ export function SearchPanel({
     observer.observe(el);
     return () => observer.disconnect();
   }, [all, activeIds, rowOpen]);
-  /** Switches from the row; the pill moves, and the focus goes with it. */
+  /** Switches from the row. A pill that leaves it hands the focus to "Ensembles". */
   const goFromRow = (ensemble: Ensemble): void => {
     goEnsemble(ensemble);
     requestAnimationFrame(() => {
       const row = rowRef.current;
-      const moved = row?.querySelector<HTMLElement>(`[data-ensemble="${ensemble.id}"]`);
-      (moved ?? row?.querySelector<HTMLElement>(".ens-all"))?.focus({ preventScroll: true });
+      if (row !== null && row.querySelector(`[data-ensemble="${ensemble.id}"]`) === null) {
+        row.querySelector<HTMLElement>(".ens-all")?.focus({ preventScroll: true });
+      }
     });
   };
   const pill = (ensemble: Ensemble) => (
@@ -481,7 +490,9 @@ export function SearchPanel({
       }}
     >
       <span class="ens-dot" aria-hidden="true" />
-      {ensemble.name}
+      <span class="ens-name" data-name={ensemble.name}>
+        {ensemble.name}
+      </span>
     </button>
   );
   useEffect(() => {
@@ -771,9 +782,8 @@ export function SearchPanel({
         ref={rowRef}
         onFocusIn={(event) => {
           // The keyboard reached a pill under the fold: show it.
-          const row = event.currentTarget;
-          const target = event.target as HTMLElement;
-          if (!rowOpen && rowFolds && target.offsetTop - row.offsetTop >= row.clientHeight) {
+          const fold = event.currentTarget.getBoundingClientRect().bottom - 1;
+          if (!rowOpen && rowFolds && (event.target as HTMLElement).getBoundingClientRect().top >= fold) {
             setRowOpen(true);
           }
         }}
@@ -801,13 +811,8 @@ export function SearchPanel({
           <PlusIcon />
         </button>
         <div class="ens-pills">
-          {activeList.length > 1 ? (
-            <button type="button" class="ens-pill ens-clear" title="Switch them all off" onClick={clearActive}>
-              <CloseIcon />
-              Clear
-            </button>
-          ) : null}
-          {activeList.map(pill)}
+          {activeList.filter((e) => !isPinned(e)).map(pill)}
+          {all.filter(isPinned).map(pill)}
           {active !== null ? (
             <button
               type="button"
@@ -819,17 +824,34 @@ export function SearchPanel({
               <EditIcon />
             </button>
           ) : null}
-          {all.filter((e) => isPinned(e) && !activeIds.includes(e.id)).map(pill)}
+          {activeList.length > 1 ? (
+            <button type="button" class="ens-pill ens-clear" title="Switch them all off" onClick={clearActive}>
+              <CloseIcon />
+              Clear
+            </button>
+          ) : null}
         </div>
         {rowOpen || rowFolds ? (
           <button
             type="button"
             class="ens-pill ens-more"
             aria-expanded={rowOpen}
-            title={rowOpen ? "Fold the row to two lines" : "Show the whole row"}
+            title={
+              rowOpen
+                ? "Fold the row to two lines"
+                : hiddenOn > 0
+                  ? `Show the whole row: ${hiddenOn} more ${hiddenOn === 1 ? "is" : "are"} on`
+                  : "Show the whole row"
+            }
             onClick={() => setRowOpen(!rowOpen)}
           >
             {rowOpen ? "Less" : "More"}
+            {!rowOpen && hiddenOn > 0 ? (
+              <span class="ens-more-on">
+                {hiddenOn}
+                <span class="visually-hidden"> more on</span>
+              </span>
+            ) : null}
           </button>
         ) : null}
       </nav>

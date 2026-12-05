@@ -333,8 +333,8 @@
   background: var(--ens, var(--c-text-3));
 }
 
-/* The row: "Ensembles" (the picker) and "+", then the pills: the
-   ensembles that are on, then the other pinned ones. On a phone the pills
+/* The row: "Ensembles" (the picker) and "+", then the pills: the pinned
+   ensembles, always in the same order. On a phone the pills
    are one line that scrolls and fades out where there is more. With room
    they wrap, to two lines until "More" opens the row, so that nothing is
    off to the right and the list below keeps its place. */
@@ -368,6 +368,18 @@
   color: var(--c-text-3);
   font-variant-numeric: tabular-nums;
 }
+/* A pill that is on is bold. Its name keeps the width of the bold text
+   also while it is off, so that switching one moves no other. */
+.ens-name {
+  display: inline-grid;
+}
+.ens-name::after {
+  content: attr(data-name);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+}
 .ens-pill.ens-new {
   padding: 0 var(--sp-2);
 }
@@ -383,6 +395,18 @@
 }
 .ens-pill.ens-more {
   display: none;
+}
+/* How many of the ensembles under the fold are on. */
+.ens-more-on {
+  min-width: 1.125rem;
+  padding: 0 var(--sp-1);
+  border-radius: var(--radius-round);
+  background: var(--c-accent);
+  color: var(--c-surface);
+  font-size: var(--fs-xs, 0.75rem);
+  font-weight: 600;
+  line-height: 1.125rem;
+  text-align: center;
 }
 @container app (min-width: 48em) {
   .ens-row {
@@ -402,7 +426,7 @@
   }
   /* Room for "More" at the end of the first line. */
   .ens-row.has-more {
-    padding-inline-end: 4rem;
+    padding-inline-end: 5rem;
   }
   /* The pills flow in the row itself, after the two buttons. */
   .ens-pills {

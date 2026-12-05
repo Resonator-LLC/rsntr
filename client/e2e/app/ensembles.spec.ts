@@ -175,42 +175,54 @@ test("tens of ensembles: several on at once, a row that does not run off, and a 
     expect(box.top >= edge.y + edge.height - 1 || box.bottom <= edge.y + edge.height).toBe(true);
   }
   await shoot(page, "ensembles-many");
+  // "More" tells that ensembles under the fold are on.
   const more = page.locator(".ens-more");
   await expect(more).toHaveAttribute("aria-expanded", "false");
+  const hiddenOn = Number(await more.locator(".ens-more-on").evaluate((el) => el.firstChild?.textContent));
+  expect(hiddenOn).toBeGreaterThan(10);
   await more.click();
   await expect(more).toHaveText("Less");
   expect(await inSight("Topic 22")).toBe(true);
   expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await shoot(page, "ensembles-many-open");
   expect(await violations(page, ".ens-row")).toEqual([]);
-  await more.click();
-  expect((await row.boundingBox())!.height).toBe(folded);
 
-  // With all off but one, that one is first in the row, in sight.
+  // Switching a pill moves no pill: each stays where it was.
+  const places = (): Promise<string[]> =>
+    page.locator(".ens-pills .ens-pill[data-ensemble]").evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return `${el.textContent} ${Math.round(r.left)},${Math.round(r.top)}`;
+      }),
+    );
   await page.locator(".ens-clear").click();
   await expect(page.locator('.ens-row .ens-pill[aria-pressed="true"]')).toHaveCount(0);
-  expect(await inSight("Topic 22")).toBe(false);
+  const before = await places();
+  for (const name of ["Topic 05", "Alpha", "Topic 22"]) {
+    await pill(name).click();
+    await expect(pill(name)).toHaveAttribute("aria-pressed", "true");
+    await expect(pill(name)).toBeFocused();
+    expect(await places()).toEqual(before);
+  }
+  await page.locator(".ens-clear").click();
+  expect(await places()).toEqual(before);
   await more.click();
-  await pill("Topic 22").click();
-  await expect(pill("Topic 22")).toHaveAttribute("aria-pressed", "true");
-  // It moved to the front, and the focus went with it.
-  await expect(pill("Topic 22")).toBeFocused();
-  await more.click();
-  expect(await inSight("Topic 22")).toBe(true);
-  await expect(page.locator(".ens-pills > :first-child")).toHaveText("Topic 22");
-  await shoot(page, "ensembles-many-one");
-  await pill("Topic 22").click();
+  expect((await row.boundingBox())!.height).toBe(folded);
+  await expect(more.locator(".ens-more-on")).toHaveCount(0);
   await pill("Alpha").click();
   await pill("Beta").click();
+  expect(await places()).toEqual(before);
   await expect(page.locator(".digest")).toHaveCount(2, { timeout: 15_000 });
 
   // What is on is still on after a reload.
   await page.reload();
   await expect(pill("Beta")).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
   await expect(page.locator(".digest")).toHaveCount(2, { timeout: 15_000 });
+  await more.click();
   await page.locator(".ens-clear").click();
   await expect(page.locator('.ens-row .ens-pill[aria-pressed="true"]')).toHaveCount(0);
   await expect(page.locator(".digest")).toHaveCount(3, { timeout: 15_000 });
+  await more.click();
 
   // The picker: all of them and the built-in ones, found by typing.
   const all = page.locator(".ens-all");

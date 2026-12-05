@@ -1665,6 +1665,7 @@ async fn kind_token_tells_planner_items_apart() {
         ("w+todo", "Buy milk"),
         ("w+event", "Dinner"),
         ("w+dated", "Pay rent"),
+        ("w+folder", "Contracts"),
         ("w+talk", "Just talk"),
     ] {
         create_wave(waves, &alice, wave, &[], title).await;
@@ -1686,6 +1687,12 @@ async fn kind_token_tells_planner_items_apart() {
         serde_json::json!({"id": "d", "todo": true, "start": "2026-12-01"}),
     )
     .await;
+    // A folder is a folder alone, also when marked to do.
+    fields(
+        "w+folder",
+        serde_json::json!({"id": "f", "folder": true, "todo": true}),
+    )
+    .await;
     server.app().state().search.flush().await;
 
     let sorted = |mut ids: Vec<String>| {
@@ -1697,7 +1704,11 @@ async fn kind_token_tells_planner_items_apart() {
         ("kind:todo", &["w+dated", "w+todo"]),
         ("kind:event", &["w+dated", "w+event"]),
         ("kind:event kind:todo", &["w+dated"]),
-        ("-kind:todo doc:planator", &["w+event", "w+note"]),
+        ("kind:folder", &["w+folder"]),
+        (
+            "-kind:todo doc:planator",
+            &["w+event", "w+folder", "w+note"],
+        ),
         // The inbox without planner items, and with the events let in.
         ("in:inbox -doc:planator", &["w+talk"]),
         (

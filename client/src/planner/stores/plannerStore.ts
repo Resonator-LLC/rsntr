@@ -50,12 +50,23 @@ const IDLE: PlannerStatus = { phase: "idle", online: false, pending: 0, loaded: 
 const NONE: readonly Item[] = [];
 
 export class PlannerStore {
-  private readonly itemsSignal: Signal<readonly Item[]> = signal(NONE);
+  // everything read, folders too
+  private readonly allSignal: Signal<readonly Item[]> = signal(NONE);
+  private readonly itemsSignal: ReadonlySignal<readonly Item[]> = computed(() => {
+    const all = this.allSignal.value;
+    return all.some((item) => item.folder) ? all.filter((item) => !item.folder) : all;
+  });
   private readonly statusSignal: Signal<PlannerStatus> = signal(IDLE);
   private readonly draftsSignal: Signal<ReadonlySet<string>> = signal(new Set<string>());
 
-  /** Every item, as last read. The same array until something changes. */
+  /** Every item but the folders, as last read. The same array until something changes. */
   readonly items: ReadonlySignal<readonly Item[]> = this.itemsSignal;
+  /** The folders of the Files projection: the items marked `folder`. */
+  readonly folders: ReadonlySignal<readonly Item[]> = computed(() =>
+    this.allSignal.value.filter((item) => item.folder),
+  );
+  /** The tree of folders (`model/tree.ts`). */
+  readonly folderTree: ReadonlySignal<Node[]> = computed(() => buildTree([...this.folders.value]));
   /** Phase, connection, changes on their way, progress, last error. */
   readonly status: ReadonlySignal<PlannerStatus> = this.statusSignal;
   /** The list is whole: the first round of the session is done. */
@@ -97,7 +108,7 @@ export class PlannerStore {
         return;
       }
       if (change.kind === "items") {
-        this.itemsSignal.value = sync.items();
+        this.allSignal.value = sync.items();
         if (change.removed.length > 0) {
           this.forgetDrafts(change.removed);
         }
@@ -111,7 +122,7 @@ export class PlannerStore {
     });
     sync.start();
     this.statusSignal.value = sync.status();
-    this.itemsSignal.value = sync.items();
+    this.allSignal.value = sync.items();
   }
 
   /** Lets everything of the session go. */
@@ -123,7 +134,7 @@ export class PlannerStore {
     this.homes.clear();
     this.reading.clear();
     this.readOnce.clear();
-    this.itemsSignal.value = NONE;
+    this.allSignal.value = NONE;
     this.statusSignal.value = IDLE;
     if (this.draftsSignal.peek().size > 0) {
       this.draftsSignal.value = new Set();
@@ -327,7 +338,9 @@ export class PlannerStore {
    * among what is there: index 0 is first, past the end is last.
    */
   moveTo(id: string, parent: string | undefined, index: number): Promise<Item> {
-    const others = siblings([...this.itemsSignal.peek()], parent).filter((item) => item.id !== id);
+    // a folder has its place among folders, any other item among the others
+    const among = this.item(id)?.folder ? this.folders.peek() : this.itemsSignal.peek();
+    const others = siblings([...among], parent).filter((item) => item.id !== id);
     const at = Math.max(0, Math.min(index, others.length));
     const before = others[at - 1];
     const after = others[at];

@@ -29,7 +29,7 @@
 //! no text a person writes turns into it by accident.
 //!
 //! The same column holds a word for each kind of planner item the wavelet
-//! is ([`kind_token`]: event, todo, note), for the `kind:` token.
+//! is ([`kind_token`]: event, todo, note, folder), for the `kind:` token.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -133,6 +133,9 @@ fn item_kinds(wavelet: &WaveletData) -> Vec<&'static str> {
     let Some(item) = read_item(wavelet) else {
         return Vec::new();
     };
+    if item.folder {
+        return vec!["folder"];
+    }
     let mut kinds = Vec::new();
     if item.start.is_some() {
         kinds.push("event");

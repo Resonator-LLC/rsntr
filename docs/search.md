@@ -20,7 +20,7 @@ A query is a list of tokens and words. Everything in one group must hold.
 | `word`, `"two words"`, `pre*` | Text in the wave (title or blips) |
 | `title:word` | Text in the title |
 | `doc:planator` | The wave holds a data document with that id (not a blip, not empty) |
-| `kind:event`, `kind:todo`, `kind:note` | The wave is a planner item of that kind: with a start it is an event, marked to do it is a todo (with a date it is both), otherwise a note |
+| `kind:event`, `kind:todo`, `kind:note`, `kind:folder` | The wave is a planner item of that kind: with a start it is an event, marked to do it is a todo (with a date it is both), otherwise a note. An item marked as a folder (see [files.md](files.md)) is a folder and nothing else |
 | `in:inbox`, `in:archive`, `in:mute`, `in:trash` | The wave's place for you |
 | `with:alice@example.com` | `alice` is on the wave (`with:alice` for your domain) |
 | `creator:alice@example.com` | `alice` started the wave |

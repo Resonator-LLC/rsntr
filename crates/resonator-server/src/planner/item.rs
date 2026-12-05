@@ -27,7 +27,8 @@ pub const FIELDS_DOC: &str = "planator";
 pub const SEPARATOR: &str = " \u{b7} ";
 
 /// The fields everyone on the wave shares (`SHARED` in `fields.ts`).
-const SHARED: [&str; 7] = [
+const SHARED: [&str; 8] = [
+    "folder",
     "start",
     "tz",
     "duration",
@@ -82,6 +83,8 @@ pub struct Item {
     pub location: Option<String>,
     /// Marked as something to do.
     pub todo: bool,
+    /// A folder of the Files projection: its attachments are its files.
+    pub folder: bool,
     pub reminders: Vec<Reminder>,
     /// When the item last changed, ms: the latest of when it was made,
     /// when its text changed and when a shared field was written.
@@ -235,6 +238,7 @@ pub fn read_item_from(
         duration: value("duration").and_then(Value::as_f64),
         location,
         todo: value("todo") == Some(&Value::Bool(true)),
+        folder: value("folder") == Some(&Value::Bool(true)),
         reminders: reminders(value("reminders")),
         changed,
     })

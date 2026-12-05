@@ -40,6 +40,24 @@ describe("the planner store", () => {
     expect(store.item("x")).toBeUndefined();
   });
 
+  test("folders are kept apart: not among the items, in a tree of their own", async () => {
+    const { sync, store } = make();
+    const top = newItem({ title: "Work", folder: true }, 1000);
+    const inner = newItem({ title: "Contracts", folder: true, parent: top.id }, 2000);
+    const other = newItem({ title: "Home", folder: true }, 3000);
+    sync.ready([newItem({ title: "Idea" }, 500), top, inner, other]);
+    expect(store.items.value.map((i) => i.title)).toEqual(["Idea"]);
+    expect(store.tree.value.map((n) => n.item.title)).toEqual(["Idea"]);
+    expect(store.folders.value.map((i) => i.title).sort()).toEqual(["Contracts", "Home", "Work"]);
+    const tree = store.folderTree.value;
+    expect(tree.map((n) => n.item.title)).toEqual(["Home", "Work"]);
+    expect(tree[1]!.children.map((n) => n.item.title)).toEqual(["Contracts"]);
+    // a folder moves among the folders: last at the top is after "Work"
+    const moved = await store.moveTo(inner.id, undefined, 2);
+    expect(moved.parent).toBeUndefined();
+    expect(store.folderTree.value.map((n) => n.item.title)).toEqual(["Home", "Work", "Contracts"]);
+  });
+
   test("a change before the session is loaded rejects and throws nothing", async () => {
     const store = new PlannerStore({ client: {} as WaveClient, waves: {} as WaveHolder });
     await expect(store.create({ title: "x" })).rejects.toThrow("not loaded");

@@ -26,9 +26,11 @@
 //! * `doc:<id>`: the wave holds a data document with that id (a document
 //!   that is not a blip, and is not empty), in a conversation the user is
 //!   on. Needs the full-text index, like free text.
-//! * `kind:event`, `kind:todo`, `kind:note`: the wave is a planner item of
-//!   that kind (an item with a start is an event, one marked to do is a
-//!   todo, and one that is neither is a note; a todo with a date is both).
+//! * `kind:event`, `kind:todo`, `kind:note`, `kind:folder`: the wave is a
+//!   planner item of that kind (an item with a start is an event, one
+//!   marked to do is a todo, and one that is neither is a note; a todo with
+//!   a date is both). An item marked as a folder is a folder and nothing
+//!   else.
 //!   Any other value is invalid. Needs the full-text index.
 //! * A leading `-` negates a token: `-with:bob`, `-in:mute`, `-word`. It
 //!   applies to `in`, `with`, `creator`, `id`, `label`, `title`, `doc`, `kind` and
@@ -103,7 +105,7 @@ impl TokenQueryType {
 }
 
 /// The values of `kind:`: the kinds of planner item.
-pub const ITEM_KINDS: [&str; 3] = ["event", "todo", "note"];
+pub const ITEM_KINDS: [&str; 4] = ["event", "todo", "note", "folder"];
 
 /// The values of `orderby:` (`QueryHelper.OrderByValueType`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -359,7 +361,7 @@ fn parse_tokens(tokens: Vec<(String, bool)>) -> Result<ParsedQuery, InvalidQuery
             }
             TokenQueryType::Kind if !ITEM_KINDS.contains(&value) => {
                 return Err(InvalidQuery(format!(
-                    "Invalid kind: {value} (use event, todo or note)"
+                    "Invalid kind: {value} (use event, todo, note or folder)"
                 )));
             }
             TokenQueryType::After | TokenQueryType::Before

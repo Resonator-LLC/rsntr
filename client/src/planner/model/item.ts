@@ -47,6 +47,9 @@ export interface Item {
   assets: string[];
   // something to be done, some time: it shows in the agenda also with no date
   todo?: boolean;
+  // a folder of the Files projection: its attachments are its files. a
+  // folder shows there and nowhere else, and sits under folders alone
+  folder?: boolean;
   // where it sits in the notes tree: under which item, and its place among
   // the others there. the account's own, not shared with the wave
   parent?: string;
@@ -73,6 +76,7 @@ export const FIELDS = [
   "participants",
   "assets",
   "todo",
+  "folder",
   "parent",
   "order",
   "role",

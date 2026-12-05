@@ -21,7 +21,7 @@ type MutableDocument = rdoc.MutableDocument;
 export const FIELDS_DOC = "planator";
 
 // one value each
-export const PLAIN = ["start", "tz", "duration", "location", "todo"] as const;
+export const PLAIN = ["start", "tz", "duration", "location", "todo", "folder"] as const;
 // lists, written whole
 export const LISTS = ["reminders", "participants"] as const;
 // kept for the account alone, not for the others on the wave
@@ -139,6 +139,7 @@ export function applyFields(item: Item, shared: RemoteFields, own: RemoteFields)
   set("duration", num(value(shared, "duration")));
   set("location", place(value(shared, "location")));
   set("todo", value(shared, "todo") === true ? true : undefined);
+  set("folder", value(shared, "folder") === true ? true : undefined);
   item.reminders = reminders(value(shared, "reminders"));
   item.participants = people(value(shared, "participants"));
   set("parent", str(value(own, "parent")));

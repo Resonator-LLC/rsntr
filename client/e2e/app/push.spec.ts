@@ -228,13 +228,18 @@ test("the switch subscribes; a push reaches the worker; a click opens the wave; 
   const a = await open(browser, alice, false);
   const b = await open(full, bob, true);
   await b.page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-  // Headless Chromium loses the first notification after its start (seen
-  // with 1.65): show one that does not matter first.
+  // Headless Chromium loses the first notification after its start on
+  // some machines (seen with 1.65) and keeps it on others: show one that
+  // does not matter first, and take it away where it was kept.
   await b.page.evaluate(async () => {
     await (await navigator.serviceWorker.getRegistration("/"))?.showNotification("First", { tag: "first" });
   });
   await b.page.waitForTimeout(500);
-  expect(await notifications(b.page)).toEqual([]);
+  await b.page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration("/");
+    for (const shown of (await registration?.getNotifications()) ?? []) shown.close();
+  });
+  await expect.poll(() => notifications(b.page)).toEqual([]);
 
   // Off by default. Bob switches it on.
   await b.page.locator(".topbar-settings").click();

@@ -527,12 +527,12 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
     if (place.kind !== "folder" && place.kind !== "root") go(ROOT);
   };
 
-  // A note where one is: in the open folder or note, or at the top.
+  // A note in the open folder or note. The top has none: a note in no
+  // folder is in Notes.
   const newNote = (): void => {
-    if (place.kind !== "folder" && place.kind !== "root") return;
-    if (place.kind === "folder" && ownId === undefined) return;
-    if (ownId !== undefined) planner.ui.fold(ownId, false);
-    void planner.newItem(ownId !== undefined ? { parent: ownId } : {});
+    if (place.kind !== "folder" || ownId === undefined) return;
+    planner.ui.fold(ownId, false);
+    void planner.newItem({ parent: ownId });
   };
 
   const uploadTo = (target: string, files: readonly File[]): void => {
@@ -1061,8 +1061,8 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
         type="button"
         class="btn search-new"
         data-action="new-note"
-        disabled={!ready || (place.kind !== "root" && !writable)}
-        title={place.kind === "root" || writable ? undefined : "Open one of your folders to make a note in it"}
+        disabled={!ready || !writable}
+        title={writable ? undefined : "Open one of your folders to make a note in it"}
         onClick={newNote}
       >
         <PlusIcon />

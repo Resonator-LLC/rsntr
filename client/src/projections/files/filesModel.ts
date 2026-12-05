@@ -76,20 +76,16 @@ export const isNote = (item: Item): boolean => item.folder !== true;
 export const folderName = (item: Item): string => item.title.trim() || (isNote(item) ? UNTITLED_NOTE : UNTITLED);
 
 /**
- * The folders and the notes Files shows, as one list. Of the notes: not
- * the homes ("Scheduled", "Map") nor what sits under them, and not what
- * the notes tree puts under "Scheduled" (a dated item with no parent, and
- * what sits under it).
+ * The folders and the notes Files shows, as one list. Of the notes: those
+ * that sit in a folder, right in it or under a note in it. A note in no
+ * folder is in Notes only: the top of Files does not list the notes again.
  */
 export function ownItems(folders: readonly Item[], notes: readonly Item[]): Item[] {
   const byId = new Map([...folders, ...notes].map((item) => [item.id, item]));
   const shown = notes.filter((note) => {
     let top = note;
-    for (let up: Item | undefined = note; up !== undefined; up = tree.parentOf(byId, up)) {
-      if (up.role !== undefined) return false;
-      top = up;
-    }
-    return !(isNote(top) && !!top.start);
+    for (let up: Item | undefined = note; up !== undefined; up = tree.parentOf(byId, up)) top = up;
+    return !isNote(top);
   });
   return [...folders, ...shown];
 }

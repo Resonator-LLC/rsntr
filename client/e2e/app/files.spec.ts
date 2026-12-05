@@ -404,14 +404,8 @@ test("notes are made next to folders: documents that hold notes and files", asyn
     await expect(itemText(page)).toHaveCount(0);
   };
 
-  // A note at the top: written in the editor, then listed after the folders.
-  await page.locator("[data-action=new-note]:visible").click();
-  await write("Ideas");
-  expect(await names(page)).toEqual(["Inbox", "Notes", "Events", "Todos", "Projects", "Ideas"]);
-  await expect(entry(page, "Ideas").locator(".files-note")).toHaveCount(1);
-  await expect(entry(page, "Ideas").locator(".files-col-kind")).toHaveText("Note");
-  // It holds nothing: it is not in the tree.
-  await expect(node(page, "Ideas")).toHaveCount(0);
+  // The top makes no notes and lists none: a note in no folder is in Notes.
+  await expect(page.locator("[data-action=new-note]:visible")).toBeDisabled();
 
   // A note in a folder.
   await entry(page, "Projects").dblclick();
@@ -444,30 +438,36 @@ test("notes are made next to folders: documents that hold notes and files", asyn
   await page.locator("[data-action=done]").click();
   await shoot(page, "files-06-note");
 
-  // The top note moves into the folder.
-  await page.locator(".files-crumb", { hasText: "Files" }).click();
+  // A second note in the folder moves into the first.
+  await node(page, "Projects").click();
+  await page.locator("[data-action=new-note]:visible").click();
+  await write("Ideas");
+  expect(await names(page)).toEqual(["Ideas", "Roadmap"]);
   await entry(page, "Ideas").click({ button: "right" });
   await fromMenu(page, "move");
-  await page.locator(".files-pick-row", { hasText: "Projects" }).click();
+  await page.locator(".files-pick-row", { hasText: "Roadmap" }).click();
   await expect(entry(page, "Ideas")).toHaveCount(0);
-  await node(page, "Projects").click();
-  expect(await names(page)).toEqual(["Ideas", "Roadmap"]);
+  await node(page, "Roadmap").click();
+  expect(await names(page)).toEqual(["Ideas", "Milestones", "plan.txt"]);
+  // The top lists the folder, not the notes.
+  await page.locator(".files-crumb", { hasText: "Files" }).click();
+  expect(await names(page)).toEqual(["Inbox", "Notes", "Events", "Todos", "Projects"]);
 
   // In Notes they are notes: those in a folder at the top, the one under a note under it.
   await switchTo(page, "notes");
   await expect(noteNode(page, "Roadmap")).toHaveAttribute("aria-level", "1");
-  await expect(noteNode(page, "Ideas")).toHaveAttribute("aria-level", "1");
+  await expect(noteNode(page, "Ideas")).toHaveAttribute("aria-level", "2");
   await expect(noteNode(page, "Milestones")).toHaveAttribute("aria-level", "2");
   await expect(noteNode(page, "Projects")).toHaveCount(0);
 
   // A note is deleted from Files.
   await switchTo(page, "files");
-  await node(page, "Projects").click();
+  await node(page, "Roadmap").click();
   await entry(page, "Ideas").click({ button: "right" });
   await fromMenu(page, "delete");
   await expect(page.locator("dialog")).toContainText("Delete this note?");
   await page.locator('dialog [data-action="confirm"]').click();
   await expect(entry(page, "Ideas")).toHaveCount(0);
-  expect(await names(page)).toEqual(["Roadmap"]);
+  expect(await names(page)).toEqual(["Milestones", "plan.txt"]);
   expect(realProblems(problems)).toEqual([]);
 });

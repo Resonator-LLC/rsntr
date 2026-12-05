@@ -262,21 +262,19 @@ describe("notes among the folders", () => {
   const own = ownItems(all, notes);
   const names = (items: readonly Item[]): string[] => items.map((item) => item.title);
 
-  test("are the notes of the tree's top and what sits in folders, not the homes nor what is scheduled", () => {
-    expect(names(own.filter(isNote)).sort()).toEqual(["Loose", "Plan", "Review", "Scan", "Step"]);
+  test("are those that sit in a folder, right in it or under a note in it", () => {
+    expect(names(own.filter(isNote)).sort()).toEqual(["Plan", "Review", "Step"]);
     expect(own.filter((item) => !isNote(item))).toEqual(all);
   });
 
   test("come after the folders of a place, by name", () => {
-    expect(names(foldersUnder(own, undefined))).toEqual(["Home", "Work", "Loose", "Scan"]);
+    expect(names(foldersUnder(own, undefined))).toEqual(["Home", "Work"]);
     expect(names(foldersUnder(own, work.id))).toEqual(["Archive 2", "Archive 10", "contracts", "Plan", "Review"]);
     expect(names(foldersUnder(own, plan.id))).toEqual(["Step"]);
     const top = rootEntries(ensembles, own).map((entry) => (entry.type === "folder" ? [entry.name, entry.icon] : []));
-    expect(top.slice(-4)).toEqual([
+    expect(top.slice(-2)).toEqual([
       ["Home", "folder"],
       ["Work", "folder"],
-      ["Loose", "note"],
-      ["Scan", "note"],
     ]);
     // sorted by name, the notes stay after the folders
     const sorted = sortEntries(folderEntries(own, work, new Map()), { by: "name", down: true });
@@ -292,7 +290,7 @@ describe("notes among the folders", () => {
   test("are in the tree only while they hold something", () => {
     expect(holdsSomething(own, plan)).toBe(true);
     expect(holdsSomething(own, withFile)).toBe(true);
-    expect(holdsSomething(own, loose)).toBe(false);
+    expect(holdsSomething(own, datedInWork)).toBe(false);
     const rows = treeRows([], own, new Set()).slice(1);
     expect(rows.map((row) => `${row.depth} ${row.name} ${row.icon}`)).toEqual([
       "0 Home folder",
@@ -301,13 +299,12 @@ describe("notes among the folders", () => {
       "1 Archive 10 folder",
       "1 contracts folder",
       "1 Plan note",
-      "0 Scan note",
     ]);
   });
 
   test("go under a folder or a note; a folder goes under no note", () => {
-    expect(canMoveFolder(own, loose.id, work.id)).toBe(true);
-    expect(canMoveFolder(own, loose.id, plan.id)).toBe(true);
+    expect(canMoveFolder(own, datedInWork.id, home.id)).toBe(true);
+    expect(canMoveFolder(own, datedInWork.id, plan.id)).toBe(true);
     expect(canMoveFolder(own, plan.id, step.id)).toBe(false);
     expect(canMoveFolder(own, plan.id, undefined)).toBe(true);
     expect(canMoveFolder(own, home.id, plan.id)).toBe(false);

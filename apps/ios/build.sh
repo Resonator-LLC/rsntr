@@ -31,11 +31,21 @@ derived="$root/target/ios/DerivedData"
 
 [ -f "$root/client/dist/index.html" ] || (cd "$root/client" && npm ci && npm run build)
 
+# The library is built for the iOS the app is for (project.yml). Left
+# alone, rustc links for iOS 10, where the C code of aws-lc-sys does not
+# link (___chkstk_darwin is missing).
+IPHONEOS_DEPLOYMENT_TARGET=$(sed -n 's/^ *iOS: *"\(.*\)"$/\1/p' "$here/project.yml")
+: "${IPHONEOS_DEPLOYMENT_TARGET:?no iOS deployment target in project.yml}"
+export IPHONEOS_DEPLOYMENT_TARGET
+
 targets="aarch64-apple-ios-sim"
-case "$what" in device | archive) targets="aarch64-apple-ios aarch64-apple-ios-sim" ;; esac
+case "$what" in device | archive | library) targets="aarch64-apple-ios aarch64-apple-ios-sim" ;; esac
 for target in $targets; do
   (cd "$root" && cargo build -p resonator-ffi --lib --release --target "$target")
 done
+# library: the node library for devices and the simulator, and no more
+# (CI: what a release links, without signing).
+[ "$what" = library ] && exit 0
 
 # The XCFramework: the static library per platform with the C header and
 # its module map (named module.modulemap, as Xcode looks it up).

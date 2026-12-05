@@ -131,6 +131,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ios
+      # The device library first: a release links it, and it has failed
+      # where the simulator's did not (v0.5.0).
+      - name: Device library
+        run: apps/ios/build.sh library
       - name: Simulator build (unsigned)
         run: apps/ios/build.sh simulator
 

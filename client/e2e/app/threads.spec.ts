@@ -55,6 +55,8 @@ const DEPTH = 8;
 test("a back-and-forth is shown flat on a phone", async ({ page }) => {
   const problems = watchProblems(page);
   await newWave(page, "flat", "Back and forth");
+  // The tab is named after the open wave.
+  await expect(page).toHaveTitle("Back and forth - Resonator");
   // Each reply is the only reply to the one before: Enter on the focused message.
   for (let i = 1; i <= DEPTH; i++) {
     await page.locator(".blip-focused").focus();
@@ -81,6 +83,19 @@ test("a back-and-forth is shown flat on a phone", async ({ page }) => {
   expect(await shownDepth(page, "Beside number 3")).toBe(1);
   expect(await shownDepth(page, "Reply number 4 ")).toBe(2);
   expect(await shownDepth(page, "Reply number 8 ")).toBe(2);
+
+  // Renamed with the wave; the app's own name again once the wave is closed.
+  await content(page, "Back and forth").click();
+  await page.locator(".blip-focused [data-action=edit]").click();
+  await expect(editing(page)).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" again");
+  await page.keyboard.press("Shift+Enter");
+  await expect(page).toHaveTitle("Back and forth again - Resonator");
+  await page.locator(".wave-back").click();
+  await expect(page).toHaveTitle("Resonator");
+  await page.goBack();
+  await expect(page).toHaveTitle("Back and forth again - Resonator");
 
   // On a wide screen nothing is flat.
   await page.setViewportSize({ width: 1280, height: 800 });

@@ -364,6 +364,23 @@ export function WaveView(props: WaveViewProps) {
   const store = ui?.store ?? null;
   const hasConversation = store?.hasConversation.value ?? false;
 
+  // The browser tab is named after the open wave; the wave's name first,
+  // as tabs cut names off at the end.
+  useEffect(() => {
+    if (ui === null || typeof document === "undefined") {
+      return;
+    }
+    const app = document.title;
+    const stop = effect(() => {
+      const title = ui.store.title.value;
+      document.title = ui.store.hasConversation.value ? `${title === "" ? "Untitled wave" : title} - ${app}` : app;
+    });
+    return () => {
+      stop();
+      document.title = app;
+    };
+  }, [ui]);
+
   // The view is rooted so that the focused blip is shown (see `zoom.ts`).
   useEffect(() => {
     if (ui === null) {

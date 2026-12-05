@@ -195,6 +195,17 @@ describe("session", () => {
     expect(bare.placeSearchHosts).toBe(undefined);
   });
 
+  test("getSession tells the largest attachment the server takes", async () => {
+    const base = { domain: "a.example", id: "seed", websocket_address: "x:1" };
+    const { api: http } = api(json({ ...base, attachment_max_size: 1000 }));
+    expect((await http.getSession()).attachmentMaxSize).toBe(1000);
+    // A server that does not say, or says nonsense: no limit is known.
+    for (const value of [undefined, 0, -1, 1.5, "1000"]) {
+      const { api: other } = api(json({ ...base, attachment_max_size: value }));
+      expect((await other.getSession()).attachmentMaxSize).toBe(undefined);
+    }
+  });
+
   test("getSession tells whether the server federates", async () => {
     const { api: http } = api(
       json({ domain: "a.example", id: "seed", websocket_address: "x:1", federation: true }),

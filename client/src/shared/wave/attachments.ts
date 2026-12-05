@@ -11,7 +11,7 @@
 // the wave (`waveRef`) for the server to fetch it for.
 
 import { IdGeneratorImpl, WaveRef, type WaveId } from "../../model/id";
-import type { AttachmentService } from "../../net/http";
+import type { AttachmentService, SessionInfo } from "../../net/http";
 import type { AttachmentInfo, AttachmentSource } from "../editor/api";
 
 /** A few random characters of the id alphabet. */
@@ -19,6 +19,36 @@ function randomToken(): string {
   const bytes = new Uint8Array(6);
   crypto.getRandomValues(bytes);
   return [...bytes].map((byte) => (byte % 36).toString(36)).join("");
+}
+
+/**
+ * What to tell the user when a file is larger than the server takes (the
+ * `attachmentMaxSize` of its session), or null when it is not, or when the
+ * server does not say: it then refuses a larger file itself.
+ */
+export function overLimit(session: SessionInfo | null, name: string, size: number): string | null {
+  const limit = session?.attachmentMaxSize;
+  if (limit === undefined || size <= limit) {
+    return null;
+  }
+  return `${name || "The file"} is over ${formatLimit(limit)} and was left out.`;
+}
+
+/** A size limit as a person reads it: `25 MB`, `1.5 GB`, `500 KB`. */
+export function formatLimit(bytes: number): string {
+  const units = ["bytes", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${Math.round(value * 10) / 10} ${units[unit]}`;
+}
+
+/** Whether an upload failed because the server found the file too large. */
+export function refusedAsTooLarge(failure: unknown): boolean {
+  return failure instanceof Error && (failure as { status?: number }).status === 413;
 }
 
 /**

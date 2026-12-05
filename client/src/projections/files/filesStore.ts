@@ -15,11 +15,9 @@ import type { MutableDocument } from "../../model/doc";
 import type { WaveFile, WaveFiles } from "../../net/http";
 import { itemDoc, type Item } from "../../planner";
 import type { PlannerStore } from "../../planner/stores/plannerStore";
-import { AttachmentIdGenerator, baseFileName } from "../../shared/wave/attachments";
+import { AttachmentIdGenerator, baseFileName, overLimit, refusedAsTooLarge } from "../../shared/wave/attachments";
 import { type FileView, folderName, foldersUnder, freeName } from "./filesModel";
 
-/** The largest file the server takes, by default. */
-export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 /** Pages of an automatic folder read at once. */
 const AUTO_PAGES = 6;
 
@@ -245,8 +243,10 @@ export class FilesStore {
         const transfer = transfers[i]!;
         const shown = file.name || "The file";
         try {
-          if (file.blob.size > MAX_FILE_BYTES) {
-            this.options.report(`${shown} is over 25 MB and was left out.`);
+          // The server says how large a file it takes.
+          const over = overLimit(this.options.client.session, file.name, file.blob.size);
+          if (over !== null) {
+            this.options.report(over);
             continue;
           }
           const ref = open.attachmentRef();
@@ -259,8 +259,12 @@ export class FilesStore {
           open.typed();
           taken.push(name);
           added += 1;
-        } catch {
-          this.options.report(`${shown} could not be uploaded.`);
+        } catch (failure) {
+          this.options.report(
+            refusedAsTooLarge(failure)
+              ? `${shown} is too large for this server, or your space for files is used up.`
+              : `${shown} could not be uploaded.`,
+          );
         } finally {
           done(transfer.key);
         }

@@ -130,6 +130,9 @@ pub(super) async fn session(State(state): State<AppState>, context: Context) -> 
         // Where the client may search for places (a Nominatim service);
         // the content security policy allows connecting to the same.
         "place_search_hosts": state.config.place_search_hosts,
+        // The largest attachment taken, in bytes, so that a client can
+        // refuse a larger file before it sends it.
+        "attachment_max_size": state.config.attachment_max_size,
     });
     // Where else one may register; only when configured.
     if state.config.registration_open() && !state.config.other_servers.is_empty() {

@@ -5,11 +5,14 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { WaveClient } from "../../client";
 import { type BlipView, EditToolbar, createBlipView } from "../../shared/editor";
-import { AttachmentIdGenerator, WaveAttachments, baseFileName } from "../../shared/wave/attachments";
+import {
+  AttachmentIdGenerator,
+  WaveAttachments,
+  baseFileName,
+  overLimit,
+  refusedAsTooLarge,
+} from "../../shared/wave/attachments";
 import type { OpenItem } from "../sync/planner";
-
-/** Files over this size are left out. */
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
 export interface ItemTextProps {
   readonly open: OpenItem;
@@ -91,8 +94,10 @@ export function ItemText({ open, client, blank, onProblem }: ItemTextProps) {
       if (attachments === null || view === null) {
         return;
       }
-      if (file.size > MAX_FILE_BYTES) {
-        onProblem(`${file.name} is over 25 MB and was left out.`);
+      // The server says how large a file it takes.
+      const over = overLimit(client.session, file.name, file.size);
+      if (over !== null) {
+        onProblem(over);
         continue;
       }
       const attachmentId = ids.next();
@@ -100,8 +105,13 @@ export function ItemText({ open, client, blank, onProblem }: ItemTextProps) {
         await attachments.upload(attachmentId, file, file.name || "file");
         view.exec({ type: "insertAttachment", attachmentId, caption: baseFileName(file.name || "file") });
         open.typed();
-      } catch {
-        onProblem(`${file.name || "The file"} could not be uploaded.`);
+      } catch (failure) {
+        const shown = file.name || "The file";
+        onProblem(
+          refusedAsTooLarge(failure)
+            ? `${shown} is too large for this server, or your space for files is used up.`
+            : `${shown} could not be uploaded.`,
+        );
       }
     }
   };

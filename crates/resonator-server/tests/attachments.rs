@@ -642,6 +642,14 @@ async fn ids_cannot_reach_outside_the_store() {
 #[tokio::test]
 async fn oversized_and_malformed_uploads_are_rejected() {
     let (server, alice, _, _) = setup(|config| config.attachment_max_size = 10_000).await;
+    // The session names the limit, so that a client can refuse before it sends.
+    let session: serde_json::Value = server
+        .get("/session", Some(&alice))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(session["attachment_max_size"], 10_000);
     // At the limit.
     assert_eq!(
         upload(&server, &alice, "att+fits", "fits.bin", &vec![7u8; 10_000])

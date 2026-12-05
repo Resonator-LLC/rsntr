@@ -99,6 +99,11 @@ export interface SessionInfo {
   readonly files?: boolean;
   /** The folders can be mounted over WebDAV at `/dav/` (docs/files.md). */
   readonly webdav?: boolean;
+  /**
+   * The largest attachment the server takes, in bytes. Absent from a
+   * server that does not say; it still refuses a larger one itself (413).
+   */
+  readonly attachmentMaxSize?: number;
 }
 
 /** What `/session` tells about a device node. */
@@ -737,6 +742,7 @@ export class WaveHttpApi {
       ...(body["inbox"] === true ? { inbox: true } : {}),
       ...(body["files"] === true ? { files: true } : {}),
       ...(body["webdav"] === true ? { webdav: true } : {}),
+      ...attachmentMaxSize(body["attachment_max_size"]),
     };
   }
 
@@ -1073,6 +1079,11 @@ function origins<K extends string>(key: K, value: unknown): Partial<Record<K, re
     found[key] = list;
   }
   return found;
+}
+
+/** The `attachment_max_size` of `/session`: a whole number of bytes, at least 1. */
+function attachmentMaxSize(value: unknown): { attachmentMaxSize?: number } {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 ? { attachmentMaxSize: value } : {};
 }
 
 /** `other_servers` of `/session`: the plain domain names in it, if any. */

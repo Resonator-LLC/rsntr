@@ -40,7 +40,10 @@ folders inside it are waves of their own and are shared one by one.
 An attachment belongs to one wavelet for good. So moving a file to another
 folder uploads it again to that folder's wave and deletes the old one.
 Files are stored on the server as they are, not encrypted. The limits of
-attachments hold: 25 MiB a file, 1 GiB an uploader.
+attachments hold: `attachment_max_size` a file (25 MiB unless the
+configuration says otherwise) and `attachment_user_quota` an uploader
+(1 GiB). `GET /session` names the first as `attachment_max_size`, in
+bytes, and the client refuses a larger file before it sends it.
 
 ## Configuration
 

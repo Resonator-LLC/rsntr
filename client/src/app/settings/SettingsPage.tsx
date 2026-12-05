@@ -24,7 +24,7 @@ import { AddressSettings, addressShown, useAddresses } from "./AddressSettings";
 import type { AddressStore } from "./addressStore";
 import { LedgerBalance, LedgerSwitch, useLedger } from "./LedgerSettings";
 import type { LedgerStore } from "./ledgerStore";
-import { TokenSettings } from "./TokenSettings";
+import { type MountInfo, TokenSettings } from "./TokenSettings";
 import { NativeSettings, nativeShown } from "./NativeSettings";
 import { PushSettings, pushShown } from "./PushSettings";
 import {
@@ -77,6 +77,8 @@ export interface SettingsPageProps {
   readonly inboxAddress?: AddressStore;
   /** The account's access tokens; their part shows with it. */
   readonly tokens?: TokensService;
+  /** The mount of Files; shows with the tokens where the server has it on. */
+  readonly mount?: MountInfo;
   /** For tests. */
   readonly store?: SettingsStore;
   readonly now?: () => number;
@@ -1172,7 +1174,7 @@ export function SettingsPage(props: SettingsPageProps) {
           ) : null}
           {props.tokens !== undefined ? (
             <Section title="Access tokens" id="tokens">
-              <TokenSettings api={props.tokens} />
+              <TokenSettings api={props.tokens} mount={props.mount} />
             </Section>
           ) : null}
         </div>

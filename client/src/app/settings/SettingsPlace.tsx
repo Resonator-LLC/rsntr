@@ -49,6 +49,15 @@ export function SettingsPlace({ services }: { services: AppServices }) {
       <SettingsPage
         api={client.api.person}
         tokens={client.api.tokens}
+        mount={
+          info?.webdav === true
+            ? {
+                url: `${client.api.baseUrl || window.location.origin}/dav/`,
+                user: info.address ?? "",
+                makePassword: () => client.api.files.mountToken(),
+              }
+            : undefined
+        }
         address={info?.address ?? ""}
         connection={{ status: net, text: NET_STATUS_TEXT[net], connectNow: session.reconnect }}
         device={device}

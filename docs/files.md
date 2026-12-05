@@ -78,12 +78,12 @@ take that long to show.
 
 Sign in with HTTP Basic: the user name is the account's address (or the
 part before the `@`), the password is a personal access token with the
-`read` scope. The Mount dialog of Files makes one ("Make a password")
-and shows it once; `POST /auth/tokens` makes one too. Settings, Access tokens
-lists the tokens of the account and revokes them. The account's password is not
-taken, and neither is a session cookie. A bearer token works too. Thirty
-wrong sign-ins from one address in ten minutes are answered with 429 after
-that.
+`read` scope. Settings, Access tokens has the mount: its address, the user
+name and "Make a password", which makes such a token and shows it once.
+The same part lists the tokens of the account and revokes them. The
+account's password is not taken, and neither is a session cookie. A bearer
+token works too. Thirty wrong sign-ins from one address in ten minutes are
+answered with 429 after that.
 
 The methods are OPTIONS, PROPFIND, GET and HEAD (with `Range`). All others
 are refused.

@@ -31,7 +31,94 @@ export function timesText(token: AccessToken, now: number): string {
   return parts.join(", ");
 }
 
-export function TokenSettings({ api, now = Date.now }: { readonly api: TokensService; readonly now?: () => number }) {
+/** What mounting the folders of Files needs; given where the server has the mount on. */
+export interface MountInfo {
+  /** The WebDAV address. */
+  readonly url: string;
+  /** The account's address: the user name. */
+  readonly user: string;
+  /** Makes an access token that may only read, and returns it. */
+  readonly makePassword: () => Promise<string>;
+}
+
+/** The mount of Files: its address, the user name, and a password made for it. */
+function MountSettings({ mount, onMade }: { readonly mount: MountInfo; readonly onMade: () => void }) {
+  const [password, setPassword] = useState<string | null>(null);
+  const [said, setSaid] = useState("");
+  const make = (): void => {
+    setSaid("");
+    mount.makePassword().then(
+      (made) => {
+        setPassword(made);
+        onMade();
+      },
+      () => setSaid("The password could not be made."),
+    );
+  };
+  const copy = (): void => {
+    if (password === null) return;
+    const failed = (): void => setSaid("Select the password and copy it.");
+    if (navigator.clipboard?.writeText !== undefined) {
+      navigator.clipboard.writeText(password).then(() => setSaid("Copied."), failed);
+    } else {
+      failed();
+    }
+  };
+  return (
+    <div data-testid="mount">
+      <div class="settings-row">
+        <div class="settings-row-main">
+          <span>Mount your files</span>
+          <span class="settings-row-sub">
+            Address: <code data-mount="url">{mount.url}</code>
+          </span>
+          <span class="settings-row-sub">
+            User name: <code data-mount="user">{mount.user}</code>
+          </span>
+          {password !== null ? (
+            <span class="settings-row-sub">
+              Password: <code data-mount="password">{password}</code>
+            </span>
+          ) : null}
+        </div>
+        <div class="settings-row-actions">
+          {password === null ? (
+            <button type="button" class="btn" data-action="mount-password" onClick={make}>
+              Make a password
+            </button>
+          ) : (
+            <button type="button" class="btn" data-action="mount-copy" onClick={copy}>
+              Copy
+            </button>
+          )}
+        </div>
+      </div>
+      <p class="settings-help">
+        Your folders of Files open as a network drive on your computer, read-only, over WebDAV.
+      </p>
+      <p class="settings-help" role="status" data-testid="mount-said">
+        {said}
+      </p>
+      <p class="settings-help">
+        {password === null
+          ? "The password is made for the mount alone: it can read your files and nothing else. It is not your own password."
+          : "Keep it now: it is shown this once. It is listed below as Files mount, where it can be revoked."}{" "}
+        macOS: Finder, Go, Connect to Server. Windows: Map network drive. Linux: the file manager's "Connect to
+        server", with davs:// in place of https://.
+      </p>
+    </div>
+  );
+}
+
+export function TokenSettings({
+  api,
+  mount,
+  now = Date.now,
+}: {
+  readonly api: TokensService;
+  readonly mount?: MountInfo;
+  readonly now?: () => number;
+}) {
   const [tokens, setTokens] = useState<readonly AccessToken[] | null>(null);
   const [said, setSaid] = useState("");
   const [confirming, setConfirming] = useState<number | null>(null);
@@ -64,6 +151,7 @@ export function TokenSettings({ api, now = Date.now }: { readonly api: TokensSer
 
   return (
     <>
+      {mount !== undefined ? <MountSettings mount={mount} onMade={() => void load()} /> : null}
       <p class="settings-help">
         A program signs in with an access token in place of your password, such as a computer that mounts your files.
         Revoke one and whatever uses it is kept out at once.

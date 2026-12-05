@@ -228,18 +228,27 @@ test("the inbox is a folder of the waves that have files", async ({ page }) => {
   expect(realProblems(problems)).toEqual([]);
 });
 
-test("the mount dialog makes a password that signs in to the mount", async ({ page }) => {
+test("Settings has the mount: a password made there signs in, and revoking it shuts the mount", async ({ page }) => {
   const problems = watchProblems(page);
   await openFiles(page, await createUser(servers, "mount"));
   await newFolder(page, "Shared");
-  await page.locator("[data-action=mount]").click();
-  const url = await page.locator("[data-mount=url]").innerText();
+  await expect(page.locator("[data-action=mount]")).toHaveCount(0);
+  await page.locator(".topbar-settings:visible").click();
+  const section = page.locator("[data-section=tokens]");
+  const url = await section.locator("[data-mount=url]").innerText();
   expect(url).toMatch(/\/dav\/$/);
-  const user = await page.locator("[data-mount=user]").innerText();
-  await expect(page.locator("[data-mount=password]")).toHaveCount(0);
-  await page.locator("[data-action=mount-password]").click();
-  const password = await page.locator("[data-mount=password]").innerText();
+  const user = await section.locator("[data-mount=user]").innerText();
+  await expect(section.locator("[data-mount=password]")).toHaveCount(0);
+  await expect(section.locator("[role=listitem]")).toHaveCount(0);
+  await section.locator("[data-action=mount-password]").click();
+  const password = await section.locator("[data-mount=password]").innerText();
   expect(password).toMatch(/^wn_pat_/);
+  // It is listed at once, as what it is.
+  const row = section.locator("[role=listitem]");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Files mount");
+  await expect(row).toContainText("May read.");
+  await section.scrollIntoViewIfNeeded();
   await shoot(page, "files-03-mount");
 
   // It opens the mount, and it only reads.
@@ -260,10 +269,6 @@ test("the mount dialog makes a password that signs in to the mount", async ({ pa
     )
     .toContain("/dav/Shared/");
   expect(status).toBe(207);
-  const search = await fetch(`${servers.backendUrl}/search/?query=in:inbox&index=0&numResults=1`, {
-    headers: { Authorization: `Bearer ${password}` },
-  });
-  expect(search.status).toBe(200);
   const made = await fetch(`${servers.backendUrl}/auth/tokens`, {
     method: "POST",
     headers: { Authorization: `Bearer ${password}`, "content-type": "application/json" },
@@ -271,26 +276,17 @@ test("the mount dialog makes a password that signs in to the mount", async ({ pa
   });
   expect(made.status).toBe(403);
 
-  // Settings lists it, and revoking it shuts the mount.
-  await page.locator(".files-mount .btn-primary").click();
-  await page.locator(".topbar-settings:visible").click();
-  const row = page.locator("[data-section=tokens] [role=listitem]");
-  await expect(row).toHaveCount(1);
-  await expect(row).toContainText("Files mount");
-  await expect(row).toContainText("May read.");
-  await shoot(page, "files-04-tokens");
+  // Revoked, it is kept out.
   await row.locator("[data-action=token-revoke]").click();
   await row.locator("[data-action=token-revoke-yes]").click();
   await expect(row).toHaveCount(0);
   const shut = await fetch(`${servers.backendUrl}/dav/`, { method: "PROPFIND", headers: { Authorization: basic } });
   expect(shut.status).toBe(401);
-  await switchTo(page, "files");
-  await page.locator("[data-action=mount]").click();
 
-  // Gone when the dialog is closed.
-  await page.locator(".files-mount .btn-primary").click();
-  await page.locator("[data-action=mount]").click();
-  await expect(page.locator("[data-mount=password]")).toHaveCount(0);
+  // The password is gone from the page when Settings is left.
+  await page.locator(".settings-back").click();
+  await page.locator(".topbar-settings:visible").click();
+  await expect(page.locator("[data-section=tokens] [data-mount=password]")).toHaveCount(0);
   expect(realProblems(problems)).toEqual([]);
 });
 

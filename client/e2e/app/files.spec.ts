@@ -13,7 +13,7 @@ test.describe.configure({ mode: "serial" });
 let servers: TestServers;
 
 test.beforeAll(async () => {
-  servers = await TestServers.start({ config: ["[files]", "enabled = true", ""].join("\n") });
+  servers = await TestServers.start({ config: ["[files]", "enabled = true", "webdav = true", ""].join("\n") });
 });
 test.afterAll(async () => {
   await servers?.stop();
@@ -211,5 +211,55 @@ test("the inbox is a folder of the waves that have files", async ({ page }) => {
   // The wave keeps its own.
   await node(page, "Inbox").click();
   await expect(entry(page, "Floor plans")).toHaveCount(1, { timeout: 20_000 });
+  expect(realProblems(problems)).toEqual([]);
+});
+
+test("the mount dialog makes a password that signs in to the mount", async ({ page }) => {
+  const problems = watchProblems(page);
+  await openFiles(page, await createUser(servers, "mount"));
+  await newFolder(page, "Shared");
+  await page.locator("[data-action=mount]").click();
+  const url = await page.locator("[data-mount=url]").innerText();
+  expect(url).toMatch(/\/dav\/$/);
+  const user = await page.locator("[data-mount=user]").innerText();
+  await expect(page.locator("[data-mount=password]")).toHaveCount(0);
+  await page.locator("[data-action=mount-password]").click();
+  const password = await page.locator("[data-mount=password]").innerText();
+  expect(password).toMatch(/^wn_pat_/);
+  await shoot(page, "files-03-mount");
+
+  // It opens the mount, and it only reads.
+  const basic = `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}`;
+  // A new folder shows in the mount within its 20 seconds.
+  let status = 0;
+  await expect
+    .poll(
+      async () => {
+        const listing = await fetch(`${servers.backendUrl}/dav/`, {
+          method: "PROPFIND",
+          headers: { Authorization: basic, Depth: "1" },
+        });
+        status = listing.status;
+        return await listing.text();
+      },
+      { timeout: 40_000, intervals: [1000] },
+    )
+    .toContain("/dav/Shared/");
+  expect(status).toBe(207);
+  const search = await fetch(`${servers.backendUrl}/search/?query=in:inbox&index=0&numResults=1`, {
+    headers: { Authorization: `Bearer ${password}` },
+  });
+  expect(search.status).toBe(200);
+  const made = await fetch(`${servers.backendUrl}/auth/tokens`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${password}`, "content-type": "application/json" },
+    body: JSON.stringify({ name: "more" }),
+  });
+  expect(made.status).toBe(403);
+
+  // Gone when the dialog is closed.
+  await page.locator(".files-mount .btn-primary").click();
+  await page.locator("[data-action=mount]").click();
+  await expect(page.locator("[data-mount=password]")).toHaveCount(0);
   expect(realProblems(problems)).toEqual([]);
 });

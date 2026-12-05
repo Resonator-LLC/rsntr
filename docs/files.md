@@ -72,7 +72,8 @@ take that long to show.
 
 Sign in with HTTP Basic: the user name is the account's address (or the
 part before the `@`), the password is a personal access token with the
-`read` scope (Settings, Access tokens). The account's password is not
+`read` scope. The Mount dialog of Files makes one ("Make a password")
+and shows it once; `POST /auth/tokens` makes one too. The account's password is not
 taken, and neither is a session cookie. A bearer token works too. Thirty
 wrong sign-ins from one address in ten minutes are answered with 429 after
 that.

@@ -320,6 +320,28 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [said, setSaid] = useState("");
+  // the password of the mount, once made: shown until the dialog closes
+  const [mountToken, setMountToken] = useState<string | null>(null);
+  const [mountSaid, setMountSaid] = useState("");
+  const closeMount = (): void => {
+    setAsking(null);
+    setMountToken(null);
+    setMountSaid("");
+  };
+  const makeMountToken = (): void => {
+    setMountSaid("");
+    client.api.files.mountToken().then(setMountToken, () => setMountSaid("The password could not be made."));
+  };
+  const copyMountToken = (): void => {
+    if (mountToken === null) return;
+    const done = (): void => setMountSaid("Copied.");
+    const failed = (): void => setMountSaid("Select the password and copy it.");
+    if (navigator.clipboard?.writeText !== undefined) {
+      navigator.clipboard.writeText(mountToken).then(done, failed);
+    } else {
+      failed();
+    }
+  };
   const paneRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   // a new folder is renamed as soon as it shows
@@ -1106,7 +1128,7 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
         />
       ) : null}
       {asking?.kind === "mount" ? (
-        <Dialog title="Mount your files" onClose={() => setAsking(null)} class="files-mount">
+        <Dialog title="Mount your files" onClose={closeMount} class="files-mount">
           <div class="dialog-body">
             <p>Your folders can be opened on your computer as a network drive, read-only, over WebDAV.</p>
             <dl class="files-mount-facts">
@@ -1116,28 +1138,39 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
               </dd>
               <dt>User name</dt>
               <dd>
-                <code>{info?.address ?? ""}</code>
+                <code data-mount="user">{info?.address ?? ""}</code>
               </dd>
               <dt>Password</dt>
-              <dd>An access token with the read scope. Make one in Settings.</dd>
+              <dd>
+                {mountToken === null ? (
+                  <button type="button" class="btn" data-action="mount-password" onClick={makeMountToken}>
+                    Make a password
+                  </button>
+                ) : (
+                  <>
+                    <code data-mount="password">{mountToken}</code>{" "}
+                    <button type="button" class="btn" data-action="mount-copy" onClick={copyMountToken}>
+                      Copy
+                    </button>
+                  </>
+                )}
+              </dd>
             </dl>
+            <p class="pl-hint" role="status" data-mount="said">
+              {mountSaid}
+            </p>
+            <p class="pl-hint">
+              {mountToken === null
+                ? "The password is made for the mount alone: it can read your files and nothing else. It is not your own password."
+                : "Keep it now: it is shown this once. It can read your files and nothing else."}
+            </p>
             <p class="pl-hint">
               macOS: Finder, Go, Connect to Server. Windows: Map network drive. Linux: the file manager's "Connect to
               server", with davs:// in place of https://.
             </p>
           </div>
           <div class="dialog-actions">
-            <button
-              type="button"
-              class="btn"
-              onClick={() => {
-                setAsking(null);
-                nav.openSettings();
-              }}
-            >
-              Open Settings
-            </button>
-            <button type="button" class="btn btn-primary" onClick={() => setAsking(null)}>
+            <button type="button" class="btn btn-primary" onClick={closeMount}>
               Done
             </button>
           </div>

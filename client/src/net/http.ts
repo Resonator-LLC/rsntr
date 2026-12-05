@@ -554,6 +554,11 @@ export interface FilesService {
    * Resolves also when it was gone already.
    */
   remove(attachmentId: string): Promise<void>;
+  /**
+   * Makes an access token that may only read, for mounting the folders,
+   * and returns it. It is told this once.
+   */
+  mountToken(): Promise<string>;
 }
 
 function waveFile(value: unknown): WaveFile | null {
@@ -602,6 +607,14 @@ export class HttpFilesService implements FilesService {
   async of(waveId: string): Promise<readonly WaveFile[]> {
     const response = await this.transport.expectOk(`/files/of?waveId=${encodeURIComponent(waveId)}`);
     return waveFileList(jsonObject(response)["files"]);
+  }
+
+  async mountToken(): Promise<string> {
+    const response = await this.transport.expectOk("/auth/tokens", {
+      method: "POST",
+      json: { name: "Files mount", scopes: ["read"] },
+    });
+    return stringField(jsonObject(response), "token", response);
   }
 
   async remove(attachmentId: string): Promise<void> {

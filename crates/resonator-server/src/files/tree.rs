@@ -13,6 +13,13 @@ use serde_json::Value;
 /// The search that lists the inbox folder: the inbox without the
 /// planner's items (`inboxQuery([])` in `ensembles.ts`).
 pub const INBOX_QUERY: &str = "in:inbox -doc:planator";
+/// The automatic folders after the inbox: the planner's items by kind,
+/// which the inbox leaves out (the built-in ensembles of `ensembles.ts`).
+pub const KIND_FOLDERS: [(&str, &str); 3] = [
+    ("Notes", "in:inbox kind:note"),
+    ("Events", "in:inbox kind:event"),
+    ("Todos", "in:inbox kind:todo"),
+];
 /// The search that lists the account's folders.
 pub const FOLDERS_QUERY: &str = "kind:folder";
 /// The data document of the settings wave that holds the ensembles.

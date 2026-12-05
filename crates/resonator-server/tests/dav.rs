@@ -279,6 +279,26 @@ async fn the_mount_shows_the_tree_and_serves_the_files() {
         ],
     )
     .await;
+    // A note with a file.
+    let note = create_wave(waves, &me, "w+note", &[], "Recipe").await;
+    write_elements(
+        waves,
+        &me,
+        &root_name(&note),
+        "planator",
+        &[("f", &[("j", "\"note1\""), ("k", "id")])],
+    )
+    .await;
+    upload(
+        &server,
+        &alice,
+        "w+note",
+        "example.com/n1",
+        "soup.txt",
+        b"salt",
+    )
+    .await;
+    show(&server, &me, "w+note", &[("example.com/n1", "soup.txt")]).await;
     server.app().state().search.flush().await;
 
     let (token, _) = server.create_token(&alice, "mount", &["read"]).await;
@@ -311,9 +331,26 @@ async fn the_mount_shows_the_tree_and_serves_the_files() {
     // The tree.
     assert_eq!(
         inside(&server, "/dav/", me).await,
-        ["/dav/Inbox/", "/dav/My%20clients/", "/dav/Work/"]
+        [
+            "/dav/Events/",
+            "/dav/Inbox/",
+            "/dav/My%20clients/",
+            "/dav/Notes/",
+            "/dav/Todos/",
+            "/dav/Work/"
+        ]
     );
-    assert_eq!(inside(&server, "/dav/", ("alice", &token)).await.len(), 3);
+    assert_eq!(inside(&server, "/dav/", ("alice", &token)).await.len(), 6);
+    // A note with a file is under Notes, not in the inbox.
+    assert_eq!(
+        inside(&server, "/dav/Notes/", me).await,
+        ["/dav/Notes/Recipe/"]
+    );
+    assert_eq!(
+        inside(&server, "/dav/Notes/Recipe/", me).await,
+        ["/dav/Notes/Recipe/soup.txt"]
+    );
+    assert!(inside(&server, "/dav/Todos/", me).await.is_empty());
     assert_eq!(
         inside(&server, "/dav/Inbox/", me).await,
         ["/dav/Inbox/Deals/"]
@@ -433,7 +470,10 @@ async fn the_mount_shows_the_tree_and_serves_the_files() {
     // Bob sees none of it.
     let (token, _) = server.create_token(&bob, "mount", &["read"]).await;
     let bob = ("bob", token.as_str());
-    assert_eq!(inside(&server, "/dav/", bob).await, ["/dav/Inbox/"]);
+    assert_eq!(
+        inside(&server, "/dav/", bob).await,
+        ["/dav/Events/", "/dav/Inbox/", "/dav/Notes/", "/dav/Todos/"]
+    );
     assert!(inside(&server, "/dav/Inbox/", bob).await.is_empty());
     for path in [
         "/dav/Work/Contracts/notes.txt",

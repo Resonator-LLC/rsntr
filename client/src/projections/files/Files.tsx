@@ -263,7 +263,12 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
   );
   useEffect(() => () => store.dispose(), [store]);
 
-  const ensembles = ensembleStore.list.value;
+  // Notes, Events and Todos first: the inbox leaves the planner's items
+  // out, so their files show there. The built-in Files is the folders
+  // themselves.
+  const builtins = ensembleStore.builtins.value;
+  const own = ensembleStore.list.value;
+  const ensembles = useMemo(() => [...builtins.filter((builtin) => builtin.kind !== "folder"), ...own], [builtins, own]);
   const folders = planner.store.folders.value;
   const ready = planner.store.ready.value;
   const closed = planner.ui.closed.value;

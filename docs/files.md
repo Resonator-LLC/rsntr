@@ -16,7 +16,8 @@ default.
   where they like.
 - Folders are found with the search `kind:folder`. They are no notes and do
   not show in the inbox, in Notes, Agenda, Calendar or Map.
-- The inbox and each ensemble show as automatic folders. They hold one
+- The inbox, the planner's items by kind (Notes, Events, Todos) and each
+  ensemble show as automatic folders. They hold one
   folder for each of their waves that has files. Nothing is changed through
   them.
 
@@ -60,6 +61,7 @@ third `write`.
 
 ```
 /dav/Inbox/<wave>/<file>
+/dav/Notes/<wave>/<file>      (also Events, Todos)
 /dav/<ensemble>/<wave>/<file>
 /dav/<folder>/.../<file>
 ```

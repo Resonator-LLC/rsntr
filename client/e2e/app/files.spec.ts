@@ -5,7 +5,7 @@
 import { type Locator, type Page, expect, test } from "@playwright/test";
 
 import { type User, createUser, shoot, signIn, watchProblems } from "./support/app";
-import { hash, realProblems, switchTo } from "./support/planner";
+import { hash, itemText, realProblems, switchTo } from "./support/planner";
 import { TestServers } from "./support/servers";
 
 test.describe.configure({ mode: "serial" });
@@ -60,12 +60,12 @@ test("folders in folders; files uploaded, renamed, moved and deleted", async ({ 
   expect(hash(page)).toBe("#~files");
   await expect(page.locator(".switcher-top .switcher-item.is-current")).toHaveText("Files");
   // The top: the inbox, then the user's folders.
-  expect(await names(page)).toEqual(["Inbox"]);
+  expect(await names(page)).toEqual(["Inbox", "Notes", "Events", "Todos"]);
   await expect(page.locator("[data-action=upload]")).toBeDisabled();
 
   await newFolder(page, "Work");
   await newFolder(page, "Home");
-  expect(await names(page)).toEqual(["Inbox", "Home", "Work"]);
+  expect(await names(page)).toEqual(["Inbox", "Notes", "Events", "Todos", "Home", "Work"]);
   await expect(node(page, "Work")).toBeVisible();
 
   // Into Work, and a folder in it.
@@ -284,5 +284,34 @@ test("the mount dialog makes a password that signs in to the mount", async ({ pa
   await page.locator(".files-mount .btn-primary").click();
   await page.locator("[data-action=mount]").click();
   await expect(page.locator("[data-mount=password]")).toHaveCount(0);
+  expect(realProblems(problems)).toEqual([]);
+});
+
+test("a note with a file shows under Notes", async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.goto(servers.baseUrl);
+  await signIn(page, await createUser(servers, "noted"));
+  await switchTo(page, "notes");
+  await page.locator("[data-action=new-item]:visible").click();
+  await expect(itemText(page)).toBeVisible();
+  await itemText(page).click();
+  await page.keyboard.type("Recipe");
+  await page.keyboard.press("Enter");
+  await upload(page, page.locator('.pl-text .edit-toolbar [data-command="attach"]'), [
+    { name: "soup.txt", mimeType: "text/plain", buffer: Buffer.from("salt") },
+  ]);
+  await expect(page.locator(".pl-text .doc-image, .pl-text [data-attachment]").first()).toBeVisible({ timeout: 15_000 });
+  await page.locator("[data-action=done]").click();
+  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible({ timeout: 15_000 });
+
+  await switchTo(page, "files");
+  await node(page, "Notes").click();
+  await expect(entry(page, "Recipe")).toHaveCount(1, { timeout: 20_000 });
+  await entry(page, "Recipe").dblclick();
+  expect(await crumbs(page)).toEqual(["Files", "Notes", "Recipe"]);
+  expect(await names(page)).toEqual(["soup.txt"]);
+  // The inbox has none of it.
+  await node(page, "Inbox").click();
+  await expect(page.locator(".files-view [data-entry]")).toHaveCount(0);
   expect(realProblems(problems)).toEqual([]);
 });

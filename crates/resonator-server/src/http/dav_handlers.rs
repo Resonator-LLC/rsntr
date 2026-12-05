@@ -1,8 +1,8 @@
 //! The WebDAV mount of Files (`/dav/`, see `docs/files.md`); the routes
 //! exist only while `[files] webdav` is on. Read-only.
 //!
-//! What is served is what the Files projection shows: `Inbox` and one
-//! folder for each ensemble, each holding a folder for every wave of
+//! What is served is what the Files projection shows: `Inbox`, `Notes`,
+//! `Events`, `Todos` and one folder for each ensemble, each holding a folder for every wave of
 //! theirs that has files, then the account's own folders with their
 //! files.
 //!
@@ -307,6 +307,13 @@ impl FilesFs {
                     node: Node::Auto(INBOX_QUERY.to_owned()),
                     modified: 0,
                 }];
+                for (name, query) in tree::KIND_FOLDERS {
+                    entries.push(Entry {
+                        name: name.to_owned(),
+                        node: Node::Auto(query.to_owned()),
+                        modified: 0,
+                    });
+                }
                 for ensemble in self.ensembles(who).await? {
                     entries.push(Entry {
                         name: tree::safe_name(&ensemble.name, "Ensemble"),

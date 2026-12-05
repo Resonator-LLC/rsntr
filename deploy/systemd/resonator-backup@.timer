@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily backup of the resonator database of %i
+Description=Daily backup of the database and attachments of resonator@%i
 
 [Timer]
 OnCalendar=*-*-* 03:17:00

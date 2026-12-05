@@ -60,9 +60,18 @@ ssh root@<ip> systemctl reload caddy       # retry certificates right away
 - **Logs:** `journalctl -u resonator@rsntr.net -f`, `-u resonator-push`,
   `-u iroh-relay`, `-u caddy`.
 - **Backups:** daily per domain to `/var/backups/resonator/<domain>`,
-  kept 14 days (`resonator-backup@<domain>.timer`), plus DigitalOcean's
-  weekly droplet backups. To restore: stop the instance, `gunzip` a copy to
-  `/var/lib/resonator/<domain>/resonator.db` (owner `resonator`), and start it.
+  kept 14 days (`resonator-backup@<domain>.timer`, which runs
+  `resonator-backup.sh`): the database as `resonator-<time>.db.gz` and
+  the attachment files as `attachments/<time>/`. Each day's directory
+  holds every file; unchanged ones are hard links to the day before, so
+  it costs only the new ones. The keys (`federation.key`,
+  `web-push.key`) are not in it. These backups are on the same disk
+  as the server, so DigitalOcean's weekly droplet backups are the copy
+  off the host. To restore: stop the instance, `gunzip` a copy to
+  `/var/lib/resonator/<domain>/resonator.db`, copy the `files`
+  directory of the same day to
+  `/var/lib/resonator/<domain>/attachments/files` (all owned by
+  `resonator`), and start it.
 - **Health:** `curl https://rsntr.net/healthz`,
   `curl https://psh.rsntr.net/health`, `curl https://rly.rsntr.net/`.
 - **Metrics:** only on the host: `curl 127.0.0.1:9898/metrics`,

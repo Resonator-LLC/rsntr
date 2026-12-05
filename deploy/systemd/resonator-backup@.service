@@ -1,9 +1,10 @@
-# A consistent copy of the database of resonator@<domain>, kept 14 days.
+# The daily backup of resonator@<domain>: a consistent copy of the database
+# and the attachment files, each kept 14 days (deploy/resonator-backup.sh).
 [Unit]
-Description=Back up the resonator database of %i
+Description=Back up the database and attachments of resonator@%i
 
 [Service]
 Type=oneshot
 User=resonator
 Group=resonator
-ExecStart=/bin/sh -c 'set -eu; d=/var/backups/resonator/%i; f="$d/resonator-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).db"; /usr/local/bin/resonator --config /etc/resonator/%i.toml backup "$f"; gzip "$f"; find "$d" -name "resonator-*.db.gz" -mtime +14 -delete'
+ExecStart=/usr/local/bin/resonator-backup %i

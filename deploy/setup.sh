@@ -16,7 +16,7 @@ RELAY_HOST=${RELAY_HOST:-rly.rsntr.net}
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq caddy ufw unattended-upgrades sqlite3 >/dev/null
+apt-get install -y -qq caddy ufw unattended-upgrades sqlite3 rsync >/dev/null
 
 for user in resonator resonator-push iroh-relay; do
   id "$user" >/dev/null 2>&1 || useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin "$user"
@@ -65,6 +65,7 @@ SH
 chmod 755 /usr/local/sbin/iroh-relay-cert
 
 install -m 644 "$here"/systemd/* /etc/systemd/system/
+install -m 755 "$here/resonator-backup.sh" /usr/local/bin/resonator-backup
 systemctl daemon-reload
 
 ufw default deny incoming >/dev/null

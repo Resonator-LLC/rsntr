@@ -522,3 +522,6 @@ a.files-crumb:hover {
     height: var(--tap);
   }
 }
+.files-share-add {
+  margin-top: var(--sp-3);
+}

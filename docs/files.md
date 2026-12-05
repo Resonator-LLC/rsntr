@@ -21,6 +21,10 @@ default.
   folder for each of their waves that has files. Nothing is changed through
   them.
 
+Sharing a folder is adding people to its wave ("Share..." in the menu of a
+folder): they get the folder with its files and may change them. The
+folders inside it are waves of their own and are shared one by one.
+
 An attachment belongs to one wavelet for good. So moving a file to another
 folder uploads it again to that folder's wave and deletes the old one.
 Files are stored on the server as they are, not encrypted. The limits of

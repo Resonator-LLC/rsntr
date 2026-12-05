@@ -315,3 +315,76 @@ test("a note with a file shows under Notes", async ({ page }) => {
   await expect(page.locator(".files-view [data-entry]")).toHaveCount(0);
   expect(realProblems(problems)).toEqual([]);
 });
+
+test("a folder is shared from the menu of the tree, and the other has it with its files", async ({ browser }) => {
+  const alice = await createUser(servers, "alice");
+  const bob = await createUser(servers, "bob");
+  const page = await (await browser.newContext()).newPage();
+  const problems = watchProblems(page);
+  await openFiles(page, alice);
+  await newFolder(page, "Team");
+  await newFolder(page, "Mine");
+
+  // The tree has a menu of its own: renamed from it, without going in.
+  await node(page, "Mine").click({ button: "right" });
+  await expect(page.locator(".files-menu [role=menuitem]")).toHaveText([
+    "Open",
+    "Rename",
+    "Share...",
+    "Move to...",
+    "Delete",
+    "Show the wave",
+  ]);
+  await fromMenu(page, "rename");
+  await page.locator(".files-rename").fill("Private");
+  await page.locator(".files-rename").press("Enter");
+  await expect(node(page, "Private")).toHaveCount(1);
+  // An automatic folder is only opened.
+  await node(page, "Inbox").click({ button: "right" });
+  await expect(page.locator(".files-menu [role=menuitem]")).toHaveText(["Open"]);
+  await page.keyboard.press("Escape");
+
+  await node(page, "Team").click();
+  await upload(page, page.locator("[data-action=choose]"), [
+    { name: "roster.txt", mimeType: "text/plain", buffer: Buffer.from("anna, ben") },
+  ]);
+  await expect(entry(page, "roster.txt")).toHaveCount(1, { timeout: 20_000 });
+
+  // Shared with Bob; what is no address is refused.
+  await node(page, "Team").click({ button: "right" });
+  await fromMenu(page, "share");
+  const share = page.locator("dialog.files-share");
+  await expect(share.locator("[data-share=none]")).toBeVisible();
+  await share.getByLabel("Share with").fill("somebody");
+  await share.locator("[data-action=share-add]").click();
+  await expect(share.getByRole("status")).toContainText("is not an address");
+  await share.getByLabel("Share with").fill(bob.address);
+  await share.getByLabel("Share with").press("Enter");
+  await expect(share.locator(`[data-share="${bob.address}"]`)).toBeVisible();
+  await shoot(page, "files-05-share");
+  await share.locator(".btn-primary").click();
+  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible({ timeout: 15_000 });
+
+  // Bob has the folder and the file, and not the other folder.
+  const other = await (await browser.newContext()).newPage();
+  await openFiles(other, bob);
+  await expect(node(other, "Team")).toBeVisible({ timeout: 20_000 });
+  await expect(node(other, "Private")).toHaveCount(0);
+  await node(other, "Team").click();
+  await expect(entry(other, "roster.txt")).toHaveCount(1, { timeout: 20_000 });
+
+  // No longer shared: it is gone for Bob.
+  await entry(page, "roster.txt").click();
+  await page.locator(".files-crumb", { hasText: "Files" }).click();
+  await entry(page, "Team").click({ button: "right" });
+  await fromMenu(page, "share");
+  await share.getByRole("button", { name: `Stop sharing with ${bob.address}` }).click();
+  await expect(share.locator("[data-share=none]")).toBeVisible();
+  await share.locator(".btn-primary").click();
+  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible({ timeout: 15_000 });
+  await other.reload();
+  await expect(other.locator(".files-view")).toBeVisible();
+  await expect(other.locator(".files-tree [role=treeitem]").first()).toBeVisible();
+  await expect(node(other, "Team")).toHaveCount(0, { timeout: 20_000 });
+  expect(realProblems(problems)).toEqual([]);
+});

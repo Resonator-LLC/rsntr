@@ -12,7 +12,7 @@ import "./files.css";
 
 import type { ProjectionProps } from "../../app/projection";
 import { projectionRoute } from "../../app/route";
-import type { Item } from "../../planner";
+import { type Item, person } from "../../planner";
 import { Icon } from "../../planner/ui";
 import { openLightbox } from "../../shared/editor/lightbox";
 import { PlusIcon } from "../../shared/icons";
@@ -186,6 +186,100 @@ const Indent = ({ depth }: { depth: number }) => (
   </>
 );
 
+/**
+ * Who a folder is shared with. A folder is a wave: sharing it is adding
+ * people to the wave, and they get the folder with all its files.
+ */
+function ShareFolder({
+  item,
+  me,
+  onChange,
+  onClose,
+}: {
+  item: Item;
+  me: string;
+  onChange: (people: Item["participants"]) => void;
+  onClose: () => void;
+}) {
+  const [who, setWho] = useState("");
+  const [said, setSaid] = useState("");
+  const people = item.participants.filter((p) => p.address !== undefined && p.address !== me);
+  const add = (): void => {
+    const names = who
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (names.length === 0) return;
+    const made = names.map(person);
+    const bad = made.filter((p) => p.address === undefined);
+    if (bad.length > 0) {
+      setSaid(`${bad[0]!.text} is not an address. Write it like anna@example.com.`);
+      return;
+    }
+    setWho("");
+    setSaid("");
+    const have = new Set(item.participants.map((p) => p.text));
+    const fresh = made.filter((p) => !have.has(p.text));
+    if (fresh.length > 0) onChange([...item.participants, ...fresh]);
+  };
+  return (
+    <Dialog title={`Share ${item.title.trim() || "the folder"}`} onClose={onClose} class="files-share">
+      <div class="dialog-body">
+        <p>Whoever you add gets this folder with its files, and can add, rename and delete files in it.</p>
+        {people.length === 0 ? (
+          <p class="pl-hint" data-share="none">
+            It is shared with nobody.
+          </p>
+        ) : (
+          <div class="pl-chips" role="list" aria-label="Shared with">
+            {people.map((p) => (
+              <span key={p.text} class="pl-chip is-address" role="listitem" data-share={p.address}>
+                {p.text}
+                <button
+                  type="button"
+                  aria-label={`Stop sharing with ${p.text}`}
+                  onClick={() => onChange(item.participants.filter((x) => x.text !== p.text))}
+                >
+                  &times;
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div class="pl-line files-share-add">
+          <input
+            class="pl-input pl-grow"
+            placeholder="An address like anna@example.com"
+            aria-label="Share with"
+            autoComplete="off"
+            autoCapitalize="off"
+            value={who}
+            onInput={(event) => setWho(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === ",") {
+                event.preventDefault();
+                add();
+              }
+            }}
+          />
+          <button type="button" class="btn" data-action="share-add" onClick={add}>
+            Add
+          </button>
+        </div>
+        <p class="pl-hint" role="status">
+          {said}
+        </p>
+        <p class="pl-hint">The folders in it are waves of their own: share each one that others should see.</p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-primary" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
 /** Where something goes: a list of the user's folders to pick from. */
 function PickFolder({
   title,
@@ -245,6 +339,7 @@ type Asking =
   | { readonly kind: "delete-folder"; readonly item: Item }
   | { readonly kind: "move-files"; readonly from: string | null; readonly files: readonly FileView[] }
   | { readonly kind: "move-folder"; readonly id: string }
+  | { readonly kind: "share"; readonly id: string }
   | { readonly kind: "mount" };
 
 export function Files({ services, route, topBarSlot }: ProjectionProps) {
@@ -508,6 +603,7 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
     }
     if (entry.type === "folder" && entry.id !== undefined && group.length === 1) {
       const id = entry.id;
+      items.push({ label: "Share...", action: "share", run: () => setAsking({ kind: "share", id }) });
       items.push({ label: "Move to...", action: "move", run: () => setAsking({ kind: "move-folder", id }) });
       items.push({ label: "Delete", action: "delete", danger: true, run: () => askDelete(group) });
     } else if (files.length > 0 && files.length === group.length) {
@@ -543,6 +639,44 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
       if (writable) items.push({ label: "Upload files...", action: "upload", run: chooseFiles });
     }
     if (items.length > 0) setMenu({ x, y, items, from });
+  };
+
+  // The menu of a row of the tree: what the row itself can do, whatever
+  // the pane shows.
+  const openTreeMenu = (row: TreeRow, x: number, y: number, from: HTMLElement | null): void => {
+    const items: MenuItem[] = [{ label: "Open", action: "open", run: () => go(row.place) }];
+    const id = row.id;
+    const item = id !== undefined ? folders.find((folder) => folder.id === id) : undefined;
+    if (id !== undefined && item !== undefined) {
+      const key = `f/${id}`;
+      const above: Place = row.parent !== undefined ? { kind: "folder", id: row.parent } : ROOT;
+      items.push({
+        label: "Rename",
+        action: "rename",
+        run: () => {
+          // it is renamed where it is listed: in the folder it sits in
+          if (placeKey(above) === placeId) {
+            setChosen(new Set([key]));
+            setFocused(key);
+            setRenaming(key);
+          } else {
+            fresh.current = key;
+            go(above);
+          }
+        },
+      });
+      items.push({ label: "Share...", action: "share", run: () => setAsking({ kind: "share", id }) });
+      items.push({ label: "Move to...", action: "move", run: () => setAsking({ kind: "move-folder", id }) });
+      items.push({
+        label: "Delete",
+        action: "delete",
+        danger: true,
+        run: () => setAsking({ kind: "delete-folder", item }),
+      });
+      const waveId = item.waveId;
+      if (waveId) items.push({ label: "Show the wave", action: "wave", run: () => nav.openWave(waveId) });
+    }
+    setMenu({ x, y, items, from });
   };
 
   // ---- dragging: rows of the view, and files from outside ----
@@ -675,6 +809,9 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
     } else if (event.key === "ArrowLeft") {
       if (row.kids > 0 && !isClosed && row.id !== undefined) planner.ui.fold(row.id, true);
       else if (row.parent !== undefined) focusTree(`f/${row.parent}`);
+    } else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+      const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      openTreeMenu(row, box.left + 24, box.bottom - 4, event.currentTarget as HTMLElement);
     } else if (event.key === "Enter" || event.key === " ") go(row.place);
     else done = false;
     if (done) event.preventDefault();
@@ -917,6 +1054,12 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
                   go(row.place);
                 }}
                 onKeyDown={(event) => onTreeKey(event, row, at)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setTreeFocus(row.key);
+                  openTreeMenu(row, event.clientX, event.clientY, event.currentTarget);
+                }}
                 onFocus={(event) => {
                   if (event.target === event.currentTarget) setTreeFocus(row.key);
                 }}
@@ -1132,6 +1275,16 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
           onPick={(id) => {
             if (id !== undefined) planner.ui.fold(id, false);
             void store.moveFolder(asking.id, id);
+          }}
+          onClose={() => setAsking(null)}
+        />
+      ) : null}
+      {asking?.kind === "share" && folders.some((f) => f.id === asking.id) ? (
+        <ShareFolder
+          item={folders.find((f) => f.id === asking.id)!}
+          me={info?.address ?? ""}
+          onChange={(people) => {
+            planner.store.update(asking.id, { participants: people }).catch(() => setSaid("The folder could not be shared."));
           }}
           onClose={() => setAsking(null)}
         />

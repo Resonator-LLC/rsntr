@@ -1155,11 +1155,13 @@ impl SearchService {
                 &parsed.text,
                 &parsed.title,
                 parsed.values(TokenQueryType::Doc),
+                parsed.values(TokenQueryType::Kind),
             );
-            let not_text = index::fts_any(
+            let mut not_text = index::fts_any(
                 &parsed.negated_text,
                 &parsed.negated_title,
                 parsed.negated_values(TokenQueryType::Doc),
+                parsed.negated_values(TokenQueryType::Kind),
             );
             if text.is_some() || not_text.is_some() {
                 // Just after start-up the full-text table may not be there yet.
@@ -1169,7 +1171,18 @@ impl SearchService {
                     waited += Duration::from_millis(10);
                 }
                 if !inner.full_text() {
-                    return Ok(nothing(None));
+                    // Without the index no wave is known to hold a data
+                    // document, so leaving such waves out leaves out
+                    // nothing: the inbox without planner items is then
+                    // the whole inbox.
+                    let only_docs_left_out = text.is_none()
+                        && parsed.negated_text.is_empty()
+                        && parsed.negated_title.is_empty();
+                    if !only_docs_left_out {
+                        // This group finds nothing; another may.
+                        continue;
+                    }
+                    not_text = None;
                 }
             }
             let is_all = !parsed.has(TokenQueryType::In);

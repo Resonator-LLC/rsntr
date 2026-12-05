@@ -15,7 +15,7 @@ mod waves;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use resonator_model::docop::DocOpBuilder;
+use resonator_model::docop::{Attributes, DocOpBuilder, invert};
 use resonator_model::id::{ParticipantId, WaveId, WaveletName};
 use resonator_model::operation::WaveletOperation;
 use resonator_model::proto::json::from_json;
@@ -1134,6 +1134,22 @@ async fn search_without_full_text_still_serves_the_inbox() {
     );
     // Free text finds nothing rather than everything.
     assert!(found_for(&server, &cookie, "words").await.is_empty());
+    // No wave is known to be a planner item, so the inbox without them is
+    // the inbox; asking for them finds nothing.
+    assert_eq!(
+        found_for(&server, &cookie, "in:inbox -doc:planator").await,
+        ["w+one"]
+    );
+    assert_eq!(
+        found_for(
+            &server,
+            &cookie,
+            "in:inbox -doc:planator OR in:inbox kind:event"
+        )
+        .await,
+        ["w+one"]
+    );
+    assert!(found_for(&server, &cookie, "kind:event").await.is_empty());
     server.shutdown().await;
 }
 
@@ -1602,6 +1618,110 @@ async fn doc_token_finds_waves_holding_a_data_document() {
     assert_eq!(
         found_for(&server, &alice_cookie, "doc:planator").await,
         ["w+item"]
+    );
+    server.shutdown().await;
+}
+
+/// Writes the planner fields of a wave in place of what was there.
+async fn set_item_fields(waves: &WaveServer, author: &ParticipantId, wave: &WaveId, fields: Value) {
+    let name = root_name(wave);
+    let data = waves::wavelet(waves, &name).await;
+    let mut ops = Vec::new();
+    if let Some(old) = data.document("planator")
+        && !old.content().to_xml_string().is_empty()
+    {
+        let all = old.content().as_operation();
+        ops.push(WaveletOperation::blip_content(
+            common::context(author),
+            "planator",
+            invert(all.as_op()).expect("inverse"),
+        ));
+    }
+    let mut builder = DocOpBuilder::new();
+    for (key, value) in fields.as_object().expect("fields") {
+        let attributes = Attributes::from_pairs([("j", value.to_string()), ("k", key.clone())])
+            .expect("attributes");
+        builder = builder.element_start("f", attributes).element_end();
+    }
+    ops.push(WaveletOperation::blip_content(
+        common::context(author),
+        "planator",
+        builder.build().expect("fields"),
+    ));
+    waves
+        .submit_request(&name, delta(author, data.hashed_version(), ops))
+        .await
+        .expect("submit");
+}
+
+#[tokio::test]
+async fn kind_token_tells_planner_items_apart() {
+    let server = TestServer::start().await;
+    let cookie = server.user("alice").await;
+    let alice = user("alice");
+    let waves = server.app().server();
+    for (wave, title) in [
+        ("w+note", "Idea"),
+        ("w+todo", "Buy milk"),
+        ("w+event", "Dinner"),
+        ("w+dated", "Pay rent"),
+        ("w+talk", "Just talk"),
+    ] {
+        create_wave(waves, &alice, wave, &[], title).await;
+    }
+    let alice = &alice;
+    let fields = |wave: &str, fields: Value| {
+        let wave = wave_id(wave);
+        async move { set_item_fields(waves, alice, &wave, fields).await }
+    };
+    fields("w+note", serde_json::json!({"id": "n"})).await;
+    fields("w+todo", serde_json::json!({"id": "t", "todo": true})).await;
+    fields(
+        "w+event",
+        serde_json::json!({"id": "e", "start": "2026-11-27T18:00"}),
+    )
+    .await;
+    fields(
+        "w+dated",
+        serde_json::json!({"id": "d", "todo": true, "start": "2026-12-01"}),
+    )
+    .await;
+    server.app().state().search.flush().await;
+
+    let sorted = |mut ids: Vec<String>| {
+        ids.sort();
+        ids
+    };
+    let cases: &[(&str, &[&str])] = &[
+        ("kind:note", &["w+note"]),
+        ("kind:todo", &["w+dated", "w+todo"]),
+        ("kind:event", &["w+dated", "w+event"]),
+        ("kind:event kind:todo", &["w+dated"]),
+        ("-kind:todo doc:planator", &["w+event", "w+note"]),
+        // The inbox without planner items, and with the events let in.
+        ("in:inbox -doc:planator", &["w+talk"]),
+        (
+            "in:inbox -doc:planator OR in:inbox kind:event",
+            &["w+dated", "w+event", "w+talk"],
+        ),
+        ("kind:wave", &[]),
+    ];
+    for (query, expected) in cases {
+        let ids = sorted(found_for(&server, &cookie, query).await);
+        assert_eq!(&ids, expected, "searching '{query}'");
+    }
+
+    // A note that gets a date is an event, and no note any more.
+    fields(
+        "w+note",
+        serde_json::json!({"id": "n", "start": "2026-12-24"}),
+    )
+    .await;
+    server.app().state().search.flush().await;
+    assert!(found_for(&server, &cookie, "kind:note").await.is_empty());
+    assert_eq!(
+        sorted(found_for(&server, &cookie, "kind:event").await),
+        ["w+dated", "w+event", "w+note"]
     );
     server.shutdown().await;
 }

@@ -80,6 +80,8 @@ pub struct Item {
     pub duration: Option<f64>,
     /// The text of the place.
     pub location: Option<String>,
+    /// Marked as something to do.
+    pub todo: bool,
     pub reminders: Vec<Reminder>,
     /// When the item last changed, ms: the latest of when it was made,
     /// when its text changed and when a shared field was written.
@@ -232,6 +234,7 @@ pub fn read_item_from(
         tz: text(value("tz")),
         duration: value("duration").and_then(Value::as_f64),
         location,
+        todo: value("todo") == Some(&Value::Bool(true)),
         reminders: reminders(value("reminders")),
         changed,
     })

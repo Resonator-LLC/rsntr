@@ -27,6 +27,9 @@
 //! ([`doc_token`]). It serves the `doc:` token of the query language. The
 //! word is the id in hex behind a fixed prefix, so the match is exact and
 //! no text a person writes turns into it by accident.
+//!
+//! The same column holds a word for each kind of planner item the wavelet
+//! is ([`kind_token`]: event, todo, note), for the `kind:` token.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -45,6 +48,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use super::query::{SortKeys, TextTerm};
+use crate::planner::item::read_item;
 use crate::storage::{Database, StorageError};
 
 /// Meta key: the version of the text normalisation the full-text table
@@ -53,7 +57,7 @@ const META_TEXT_SCHEME: &str = "search_text_scheme";
 
 /// Changes whenever [`fts_normalize`] or the tokenizer changes what is
 /// stored, which makes the next start refill the full-text table.
-const TEXT_SCHEME: &str = "2";
+const TEXT_SCHEME: &str = "3";
 
 pub(crate) const KIND_OTHER: i64 = 0;
 pub(crate) const KIND_CONVERSATIONAL: i64 = 1;
@@ -118,6 +122,30 @@ pub fn doc_token(doc_id: &str) -> String {
     token
 }
 
+/// The word a kind of planner item (`event`, `todo`, `note`) is indexed
+/// and searched as. The query parser lets no other kind through.
+pub fn kind_token(kind: &str) -> String {
+    format!("wvkind{kind}")
+}
+
+/// The kinds of planner item a wavelet is: none if it is not an item.
+fn item_kinds(wavelet: &WaveletData) -> Vec<&'static str> {
+    let Some(item) = read_item(wavelet) else {
+        return Vec::new();
+    };
+    let mut kinds = Vec::new();
+    if item.start.is_some() {
+        kinds.push("event");
+    }
+    if item.todo {
+        kinds.push("todo");
+    }
+    if kinds.is_empty() {
+        kinds.push("note");
+    }
+    kinds
+}
+
 /// The FTS5 phrase for a wavelet holding the data document `doc_id`.
 fn doc_phrase(doc_id: &str) -> String {
     format!("docs : \"{}\"", doc_token(doc_id))
@@ -150,29 +178,50 @@ fn fts_phrase(term: &TextTerm, column: Option<&str>) -> String {
 /// The FTS5 query for free-text terms: every term a phrase, all of them
 /// required. `None` if there are no terms.
 pub fn fts_query(terms: &[TextTerm]) -> Option<String> {
-    fts_query_in(terms, &[], &[])
+    fts_query_in(terms, &[], &[], &[])
 }
 
-fn fts_phrases(terms: &[TextTerm], title: &[TextTerm], docs: &[String]) -> Vec<String> {
+fn fts_phrases(
+    terms: &[TextTerm],
+    title: &[TextTerm],
+    docs: &[String],
+    kinds: &[String],
+) -> Vec<String> {
     terms
         .iter()
         .map(|term| fts_phrase(term, None))
         .chain(title.iter().map(|term| fts_phrase(term, Some("title"))))
         .chain(docs.iter().map(|doc_id| doc_phrase(doc_id)))
+        .chain(
+            kinds
+                .iter()
+                .map(|kind| format!("docs : \"{}\"", kind_token(kind))),
+        )
         .collect()
 }
 
 /// Like [`fts_query`], with title terms that must be in the title and
-/// the ids of data documents the wavelet must hold.
-pub fn fts_query_in(terms: &[TextTerm], title: &[TextTerm], docs: &[String]) -> Option<String> {
-    let phrases = fts_phrases(terms, title, docs);
+/// the ids of data documents the wavelet must hold, and the kinds of
+/// planner item it must be.
+pub fn fts_query_in(
+    terms: &[TextTerm],
+    title: &[TextTerm],
+    docs: &[String],
+    kinds: &[String],
+) -> Option<String> {
+    let phrases = fts_phrases(terms, title, docs, kinds);
     (!phrases.is_empty()).then(|| phrases.join(" "))
 }
 
 /// The FTS5 query matching any of the terms (anywhere), title terms or
-/// data documents.
-pub fn fts_any(terms: &[TextTerm], title: &[TextTerm], docs: &[String]) -> Option<String> {
-    let phrases = fts_phrases(terms, title, docs);
+/// data documents or kinds of planner item.
+pub fn fts_any(
+    terms: &[TextTerm],
+    title: &[TextTerm],
+    docs: &[String],
+    kinds: &[String],
+) -> Option<String> {
+    let phrases = fts_phrases(terms, title, docs, kinds);
     (!phrases.is_empty()).then(|| phrases.join(" OR "))
 }
 
@@ -252,6 +301,7 @@ impl WaveletEntry {
                 .documents()
                 .filter(|doc| !is_blip_id(doc.id()) && !doc.content().as_operation().is_empty())
                 .map(|doc| doc_token(doc.id()))
+                .chain(item_kinds(wavelet).into_iter().map(kind_token))
                 .collect::<Vec<_>>()
                 .join(" ");
             (title, content, docs)
@@ -933,13 +983,17 @@ mod tests {
         assert_eq!(doc_token("planator"), "wvdoc706c616e61746f72");
         assert_ne!(doc_token("Planator"), doc_token("planator"));
         assert_eq!(
-            fts_query_in(&[], &[], &["planator".to_owned()]).unwrap(),
+            fts_query_in(&[], &[], &["planator".to_owned()], &[]).unwrap(),
             "docs : \"wvdoc706c616e61746f72\""
         );
         // Nothing in an id can leave the phrase: it is hex.
         assert_eq!(
-            fts_any(&[], &[], &["a\" OR \"b".to_owned()]).unwrap(),
+            fts_any(&[], &[], &["a\" OR \"b".to_owned()], &[]).unwrap(),
             "docs : \"wvdoc6122204f52202262\""
+        );
+        assert_eq!(
+            fts_any(&[], &[], &[], &["event".to_owned(), "todo".to_owned()]).unwrap(),
+            "docs : \"wvkindevent\" OR docs : \"wvkindtodo\""
         );
     }
 

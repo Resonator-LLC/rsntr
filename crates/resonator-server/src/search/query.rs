@@ -26,9 +26,13 @@
 //! * `doc:<id>`: the wave holds a data document with that id (a document
 //!   that is not a blip, and is not empty), in a conversation the user is
 //!   on. Needs the full-text index, like free text.
+//! * `kind:event`, `kind:todo`, `kind:note`: the wave is a planner item of
+//!   that kind (an item with a start is an event, one marked to do is a
+//!   todo, and one that is neither is a note; a todo with a date is both).
+//!   Any other value is invalid. Needs the full-text index.
 //! * A leading `-` negates a token: `-with:bob`, `-in:mute`, `-word`. It
-//!   applies to `in`, `with`, `creator`, `id`, `label`, `title`, `doc` and free
-//!   text; a negated `orderby`, `after` or `before` is invalid. In the
+//!   applies to `in`, `with`, `creator`, `id`, `label`, `title`, `doc`, `kind` and
+//!   free text; a negated `orderby`, `after` or `before` is invalid. In the
 //!   original a leading `-` on a free-text term was punctuation.
 //! * The bare token `OR` splits a query into groups; a wave matches if it
 //!   matches any group ([`parse_queries`]). In the original `OR` was a
@@ -53,10 +57,11 @@ pub enum TokenQueryType {
     Before,
     Title,
     Doc,
+    Kind,
 }
 
 impl TokenQueryType {
-    pub const ALL: [TokenQueryType; 10] = [
+    pub const ALL: [TokenQueryType; 11] = [
         TokenQueryType::In,
         TokenQueryType::OrderBy,
         TokenQueryType::With,
@@ -67,6 +72,7 @@ impl TokenQueryType {
         TokenQueryType::Before,
         TokenQueryType::Title,
         TokenQueryType::Doc,
+        TokenQueryType::Kind,
     ];
 
     pub fn token(self) -> &'static str {
@@ -81,6 +87,7 @@ impl TokenQueryType {
             TokenQueryType::Before => "before",
             TokenQueryType::Title => "title",
             TokenQueryType::Doc => "doc",
+            TokenQueryType::Kind => "kind",
         }
     }
 
@@ -94,6 +101,9 @@ impl TokenQueryType {
         Self::from_token(token).is_some()
     }
 }
+
+/// The values of `kind:`: the kinds of planner item.
+pub const ITEM_KINDS: [&str; 3] = ["event", "todo", "note"];
 
 /// The values of `orderby:` (`QueryHelper.OrderByValueType`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -346,6 +356,11 @@ fn parse_tokens(tokens: Vec<(String, bool)>) -> Result<ParsedQuery, InvalidQuery
             }
             TokenQueryType::Label if value.parse::<i32>().is_err() => {
                 return Err(InvalidQuery(format!("Invalid label: {value}")));
+            }
+            TokenQueryType::Kind if !ITEM_KINDS.contains(&value) => {
+                return Err(InvalidQuery(format!(
+                    "Invalid kind: {value} (use event, todo or note)"
+                )));
             }
             TokenQueryType::After | TokenQueryType::Before
                 if parse_date_millis(value).is_none() =>
@@ -663,6 +678,16 @@ mod tests {
         assert_eq!(parsed.negated_values(TokenQueryType::Doc), ["tags"]);
         assert_eq!(parsed.text.len(), 1);
         assert!(parse_query("doc:").is_err());
+    }
+
+    #[test]
+    fn item_kinds() {
+        let parsed = parse_query("kind:event kind:todo -kind:note").unwrap();
+        assert_eq!(parsed.values(TokenQueryType::Kind), ["event", "todo"]);
+        assert_eq!(parsed.negated_values(TokenQueryType::Kind), ["note"]);
+        for bad in ["kind:", "kind:Event", "kind:wave"] {
+            assert!(parse_query(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

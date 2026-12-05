@@ -35,6 +35,7 @@ pub mod attachment;
 pub mod auth;
 pub mod clock;
 pub mod config;
+pub mod files;
 pub mod frontend;
 pub mod http;
 pub mod ledger;

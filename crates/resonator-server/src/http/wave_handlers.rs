@@ -154,6 +154,13 @@ pub(super) async fn session(State(state): State<AppState>, context: Context) -> 
     if state.config.planner.inbox {
         body["inbox"] = json!(true);
     }
+    // The Files projection, and its WebDAV mount at `/dav/`.
+    if state.config.files.enabled {
+        body["files"] = json!(true);
+    }
+    if state.config.files.webdav {
+        body["webdav"] = json!(true);
+    }
     // Device mode only: one person's device, signed in by its app.
     if let Some(device) = super::device_handlers::session_info(&state) {
         body["mode"] = json!("device");

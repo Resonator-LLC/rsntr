@@ -25,6 +25,7 @@ use crate::storage::{DatabaseOptions, Synchronous};
 mod apps;
 mod device;
 mod federation;
+mod files;
 mod integrations;
 mod ledger;
 mod person;
@@ -38,6 +39,7 @@ pub use device::{DeviceConfig, Mode};
 pub use federation::{
     DEFAULT_PAIRING_RENDEZVOUS, FederationConfig, FederationMode, FederationPeer, RelaySetting,
 };
+pub use files::FilesConfig;
 pub use ledger::{
     AgentPricing, LedgerAgentPrice, LedgerConfig, LedgerScope, LedgerServiceConfig,
     MIN_SERVICE_TOKEN_CHARS,
@@ -278,6 +280,10 @@ pub struct Config {
     /// (`[planner]`): reminders and the calendar address; off by default.
     #[serde(skip_serializing_if = "PlannerConfig::is_default")]
     pub planner: PlannerConfig,
+    /// The Files projection (`[files]`): listing the files of waves and
+    /// the WebDAV mount; off by default.
+    #[serde(skip_serializing_if = "FilesConfig::is_default")]
+    pub files: FilesConfig,
     /// Wave apps (`[apps]`); off by default, on in device mode's defaults.
     #[serde(skip_serializing_if = "AppsConfig::is_default")]
     pub apps: AppsConfig,
@@ -453,6 +459,7 @@ impl Default for Config {
             push: PushConfig::default(),
             web_push: WebPushConfig::default(),
             planner: PlannerConfig::default(),
+            files: FilesConfig::default(),
             apps: AppsConfig::default(),
             webrtc: WebRtcConfig::default(),
             ledger: LedgerConfig::default(),
@@ -1043,6 +1050,9 @@ impl Config {
             return invalid(message);
         }
         if let Err(message) = self.planner.validate() {
+            return invalid(message);
+        }
+        if let Err(message) = self.files.validate() {
             return invalid(message);
         }
         if let Err(message) = self.apps.validate() {

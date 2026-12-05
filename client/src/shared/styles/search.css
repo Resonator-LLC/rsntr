@@ -333,14 +333,216 @@
   background: var(--ens, var(--c-text-3));
 }
 
+/* The row: "Ensembles" (the picker) and "+", then the pills: the
+   ensembles that are on, then the other pinned ones. On a phone the pills
+   are one line that scrolls and fades out where there is more. With room
+   they wrap, to two lines until "More" opens the row, so that nothing is
+   off to the right and the list below keeps its place. */
 .ens-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--sp-1);
   padding: var(--sp-2) var(--sp-3);
   border-bottom: 1px solid var(--c-border);
+}
+.ens-pills {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  /* Room for the focus ring and the frame of a pill that is on. */
+  padding: 2px var(--sp-5) 2px 2px;
+  margin: -2px;
+  mask-image: linear-gradient(to left, transparent, #000 var(--sp-5));
+}
+.ens-pills::-webkit-scrollbar {
+  display: none;
+}
+.ens-all {
+  color: var(--c-text);
+}
+.ens-count {
+  color: var(--c-text-3);
+  font-variant-numeric: tabular-nums;
+}
+.ens-pill.ens-new {
+  padding: 0 var(--sp-2);
+}
+.ens-pill.ens-clear,
+.ens-pill.ens-more {
+  border-color: transparent;
+  background: transparent;
+  color: var(--c-accent);
+}
+.ens-clear .icon {
+  width: 1rem;
+  height: 1rem;
+}
+.ens-pill.ens-more {
+  display: none;
+}
+@container app (min-width: 48em) {
+  .ens-row {
+    position: relative;
+    flex-wrap: wrap;
+    align-items: center;
+    /* Clipped, not hidden: a hidden box can still be scrolled by the focus. */
+    overflow: hidden;
+    overflow: clip;
+    row-gap: var(--sp-2);
+    /* Two lines of pills, the gap between them, the padding and the border:
+       the third line starts where the box ends. */
+    max-height: calc(2 * var(--ens-line, 1.75rem) + 3 * var(--sp-2) + 1px);
+  }
+  .ens-row.is-open {
+    max-height: none;
+  }
+  /* Room for "More" at the end of the first line. */
+  .ens-row.has-more {
+    padding-inline-end: 4rem;
+  }
+  /* The pills flow in the row itself, after the two buttons. */
+  .ens-pills {
+    display: contents;
+  }
+  .ens-pill.ens-more {
+    display: inline-flex;
+    position: absolute;
+    top: var(--sp-2);
+    inset-inline-end: var(--sp-2);
+  }
+}
+
+/* The picker: every ensemble, found by name. A sheet at the bottom on a
+   phone, a dialog with room. */
+.dialog.ens-picker {
+  width: min(28rem, calc(100vw - 2 * var(--sp-4)));
+}
+.ens-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+}
+.ens-picker-list {
+  max-height: min(24rem, 55vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ens-picker-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ens-picker-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--c-surface);
+  color: var(--c-text-3);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.ens-picker-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.ens-picker-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--tap);
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--c-text);
+  text-align: start;
+  cursor: pointer;
+}
+.ens-picker-toggle:hover {
+  background: var(--c-surface-2);
+}
+.ens-picker-toggle[aria-pressed="true"] {
+  background: var(--c-accent-soft);
+  font-weight: 600;
+}
+.ens-picker-check {
+  flex: none;
+  display: inline-flex;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.ens-picker-check .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.ens-picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ens-picker-inbox {
+  flex: none;
+  min-height: 1.75rem;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-round);
+  background: var(--c-surface);
+  color: var(--c-text-3);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.ens-picker-inbox[aria-pressed="true"] {
+  border-color: var(--c-accent);
+  background: var(--c-accent-soft);
+  color: var(--c-text);
+  font-weight: 600;
+}
+.ens-picker-pin,
+.ens-picker-edit {
+  flex: none;
+  color: var(--c-text-3);
+}
+.ens-picker-pin[aria-pressed="true"] {
+  background: transparent;
+  color: var(--c-accent);
+}
+.ens-picker-pin[aria-pressed="true"] .icon {
+  fill: currentColor;
+}
+.ens-picker-none {
+  padding: var(--sp-3) var(--sp-2);
+  color: var(--c-text-3);
+}
+.ens-picker .dialog-actions {
+  justify-content: space-between;
+}
+.ens-picker-new {
+  margin-inline-end: auto;
+}
+@container app (max-width: 47.99em) {
+  .dialog.ens-picker {
+    width: 100%;
+    max-width: 100%;
+    max-height: 85dvh;
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    border-radius: var(--radius-2) var(--radius-2) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .ens-picker-list {
+    max-height: 50dvh;
+  }
 }
 
 .ens-pill {
@@ -379,6 +581,12 @@
 .ens-new .icon {
   width: 1rem;
   height: 1rem;
+}
+/* As tall as a pill, so that it does not make its line taller. */
+.ens-row .ens-edit {
+  flex: none;
+  width: var(--ens-line, 1.75rem);
+  height: var(--ens-line, 1.75rem);
 }
 .ens-edit .icon {
   width: 1.125rem;

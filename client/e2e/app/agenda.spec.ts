@@ -109,9 +109,21 @@ test("an item: made in the Agenda, when, where, who, both sections, as a convers
   // What the owner wrote is read: the item's wave, and the "Scheduled"
   // note's, are no unread waves, here or in Conversations.
   await expect(page.locator(".topbar-saved.is-saved")).toBeVisible();
+  // The planner's items are left out of the inbox until their kind is
+  // listed there: the events first, then the notes.
   await switchTo(page, "conversations");
+  await page.locator(".ens-all").click();
+  const picker = page.locator("dialog.ens-picker");
+  const inInbox = (name: string) =>
+    picker.locator(".ens-picker-row", { hasText: name }).getByRole("button", { name: "In inbox" });
+  await expect(inInbox("Events")).toHaveAttribute("aria-pressed", "false");
+  await inInbox("Events").click();
   await expect(page.locator(".digest", { hasText: "Dinner with Bob" })).toBeVisible();
+  await expect(page.locator(".digest", { hasText: "Scheduled" })).toHaveCount(0);
+  await inInbox("Notes").click();
   await expect(page.locator(".digest", { hasText: "Scheduled" })).toBeVisible();
+  await picker.getByRole("button", { name: "Done" }).click();
+  await expect(picker).toHaveCount(0);
   await expect(async () => {
     await page.locator(".search-form input").first().press("Enter");
     await expect(page.locator(".digest.is-unread")).toHaveCount(0, { timeout: 1000 });

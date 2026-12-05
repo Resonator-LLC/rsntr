@@ -10,16 +10,25 @@
 // syncs between devices like any wavelet, and nobody else can read or
 // change it. That wave has no conversation, so search never lists it.
 // See docs/search.md.
+//
+// An ensemble is pinned (shown in the row of pills) unless its element has
+// `p="0"`. Three ensembles are built in: Notes, Events and Todos, the
+// planner's items by kind. They have no label and no element; what the user
+// chose for one is in a `<b i="10" p="1" s="1"/>` element: pinned, and shown
+// in the inbox. Without it a built-in is not pinned, and its waves are left
+// out of the inbox.
 
 import { type ReadonlySignal, signal } from "@preact/signals";
 
 import { type OpenWave, type WaveClient, WaveFailedError } from "../../client";
+import { sharedWaves } from "../wave/sharedWaves";
 import type { DocView, MutableDocument, NodeId } from "../../model/doc";
 import type { Unsubscribe } from "../../util/events";
 
 /** The document of the settings wavelet that holds the ensembles. */
 export const ENSEMBLES_DOCUMENT = "ensembles";
 const ENSEMBLE_TAG = "e";
+const BUILTIN_TAG = "b";
 
 /**
  * The first label id. Folder ids 1, 3 and 8 mean inbox, all and trash to
@@ -39,6 +48,26 @@ export interface Ensemble {
   readonly colour: number;
   /** A token query, or SQL starting with `SELECT `; may be empty. */
   readonly query: string;
+  /** Shown in the row of pills; only `false` is stored. */
+  readonly pinned?: boolean;
+  /** A built-in ensemble: the kind of planner item it lists. */
+  readonly kind?: ItemKind;
+  /** Of a built-in: whether its waves are listed in the inbox. */
+  readonly inbox?: boolean;
+}
+
+export type ItemKind = "note" | "event" | "todo";
+
+/** The built-in ensembles as they are before the user changed anything. */
+export const BUILTINS: readonly Ensemble[] = [
+  { id: 10, name: "Notes", colour: 4, query: "kind:note", pinned: false, kind: "note", inbox: false },
+  { id: 11, name: "Events", colour: 2, query: "kind:event", pinned: false, kind: "event", inbox: false },
+  { id: 12, name: "Todos", colour: 5, query: "kind:todo", pinned: false, kind: "todo", inbox: false },
+];
+
+/** Whether the ensemble is in the row of pills. */
+export function isPinned(ensemble: Ensemble): boolean {
+  return ensemble.pinned !== false;
 }
 
 /** The wave holding a user's settings: `<domain>/settings+<address>`. */
@@ -74,9 +103,48 @@ export function readEnsembles(view: DocView): Ensemble[] {
       name: view.attribute(element, "n") ?? "",
       colour: clampColour(Number(view.attribute(element, "c"))),
       query: view.attribute(element, "q") ?? "",
+      ...(view.attribute(element, "p") === "0" ? { pinned: false } : {}),
     });
   }
   return out;
+}
+
+/** The built-in ensembles with what a settings document says of them. */
+export function readBuiltins(view: DocView | null): Ensemble[] {
+  return BUILTINS.map((builtin) => {
+    const element =
+      view === null
+        ? undefined
+        : view
+            .childElements(view.root())
+            .find((e) => view.hasTag(e, BUILTIN_TAG) && view.attribute(e, "i") === String(builtin.id));
+    if (view === null || element === undefined) {
+      return builtin;
+    }
+    return { ...builtin, pinned: view.attribute(element, "p") === "1", inbox: view.attribute(element, "s") === "1" };
+  });
+}
+
+/** Keeps what the user chose for a built-in ensemble. */
+export function writeBuiltin(doc: MutableDocument, builtin: Ensemble): void {
+  const wanted: [string, string][] = [
+    ["i", String(builtin.id)],
+    ["p", builtin.pinned === true ? "1" : "0"],
+    ["s", builtin.inbox === true ? "1" : "0"],
+  ];
+  const view = doc.view();
+  const element = view
+    .childElements(view.root())
+    .find((e) => view.hasTag(e, BUILTIN_TAG) && view.attribute(e, "i") === String(builtin.id));
+  if (element === undefined) {
+    doc.createElement(doc.size(), BUILTIN_TAG, wanted);
+    return;
+  }
+  for (const [name, value] of wanted) {
+    if (doc.view().attribute(element, name) !== value) {
+      doc.setElementAttribute(element, name, value);
+    }
+  }
 }
 
 /** A label id no ensemble has. */
@@ -89,6 +157,7 @@ function attributes(ensemble: Ensemble): [string, string][] {
     ["c", String(ensemble.colour)],
     ["i", String(ensemble.id)],
     ["n", ensemble.name],
+    ["p", isPinned(ensemble) ? "1" : "0"],
     ["q", ensemble.query],
   ];
 }
@@ -107,11 +176,13 @@ function findElement(doc: MutableDocument, id: number): NodeId | null {
 export function writeEnsemble(doc: MutableDocument, ensemble: Ensemble): void {
   const element = findElement(doc, ensemble.id);
   if (element === null) {
-    doc.createElement(doc.size(), ENSEMBLE_TAG, attributes(ensemble));
+    // A pinned one is written without `p`, as before there was pinning.
+    const all = attributes(ensemble).filter(([name, value]) => name !== "p" || value === "0");
+    doc.createElement(doc.size(), ENSEMBLE_TAG, all);
     return;
   }
   for (const [name, value] of attributes(ensemble)) {
-    if (doc.view().attribute(element, name) !== value) {
+    if ((doc.view().attribute(element, name) ?? (name === "p" ? "1" : undefined)) !== value) {
       doc.setElementAttribute(element, name, value);
     }
   }
@@ -146,6 +217,12 @@ function sqlString(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
+/** The `OR` groups of a token ensemble in a box; a built-in has no label. */
+function ensembleGroups(ensemble: Ensemble, box: Box): string[] {
+  const own = ensemble.kind === undefined ? [[`label:${ensemble.id}`]] : [];
+  return [...own, ...orGroups(ensemble.query)].map((group) => [`in:${box}`, ...group].join(" "));
+}
+
 /**
  * The query that lists an ensemble's waves in a box: the waves with its
  * label, and those matching its query, newest first.
@@ -160,8 +237,56 @@ export function ensembleQuery(ensemble: Ensemble, box: Box): string {
       `wave_id IN (SELECT wave_id FROM (${inner}))) ORDER BY last_modified DESC`
     );
   }
-  const groups = [[`label:${ensemble.id}`], ...orGroups(query)];
-  return groups.map((group) => [`in:${box}`, ...group].join(" ")).join(" OR ");
+  return ensembleGroups(ensemble, box).join(" OR ");
+}
+
+/**
+ * The query that lists the waves of any of these ensembles in a box. An
+ * SQL ensemble does not join others: the first one is the whole query.
+ */
+export function unionQuery(ensembles: readonly Ensemble[], box: Box): string {
+  const sql = ensembles.find((ensemble) => isSqlQuery(ensemble.query));
+  if (sql !== undefined) {
+    return ensembleQuery(sql, box);
+  }
+  return [...new Set(ensembles.flatMap((ensemble) => ensembleGroups(ensemble, box)))].join(" OR ");
+}
+
+/**
+ * The active ensembles after one is switched: on if it was off, off if it
+ * was on. An SQL ensemble is active alone.
+ */
+export function toggleActive(active: readonly Ensemble[], ensemble: Ensemble): Ensemble[] {
+  if (active.some((e) => e.id === ensemble.id)) {
+    return active.filter((e) => e.id !== ensemble.id);
+  }
+  if (isSqlQuery(ensemble.query)) {
+    return [ensemble];
+  }
+  return [...active.filter((e) => !isSqlQuery(e.query)), ensemble];
+}
+
+const INBOX = "in:inbox";
+
+/**
+ * The inbox as the server is asked for it: without the planner's items,
+ * except those of the kinds shown there.
+ */
+export function inboxQuery(shown: readonly ItemKind[]): string {
+  if (BUILTINS.every((builtin) => builtin.kind !== undefined && shown.includes(builtin.kind))) {
+    return INBOX;
+  }
+  return [`${INBOX} -doc:planator`, ...shown.map((kind) => `${INBOX} kind:${kind}`)].join(" OR ");
+}
+
+/** `query` as it is sent: the plain inbox becomes {@link inboxQuery}, anything else stays. */
+export function applyInbox(query: string, shown: readonly ItemKind[]): string {
+  return query.trim() === INBOX ? inboxQuery(shown) : query;
+}
+
+/** The kinds of planner item the built-ins show in the inbox. */
+export function shownKinds(builtins: readonly Ensemble[]): ItemKind[] {
+  return builtins.flatMap((builtin) => (builtin.inbox === true && builtin.kind !== undefined ? [builtin.kind] : []));
 }
 
 /**
@@ -171,6 +296,9 @@ export function ensembleQuery(ensemble: Ensemble, box: Box): string {
 export class EnsembleStore {
   private readonly listSignal = signal<readonly Ensemble[]>([]);
   readonly list: ReadonlySignal<readonly Ensemble[]> = this.listSignal;
+  private readonly builtinsSignal = signal<readonly Ensemble[]>(BUILTINS);
+  /** Notes, Events and Todos, with what the user chose for them. */
+  readonly builtins: ReadonlySignal<readonly Ensemble[]> = this.builtinsSignal;
   private readonly readySignal = signal(false);
   /** The settings wave has been read. */
   readonly ready: ReadonlySignal<boolean> = this.readySignal;
@@ -179,7 +307,11 @@ export class EnsembleStore {
   private watching: Unsubscribe | null = null;
   private disposed = false;
 
-  constructor(private readonly client: Pick<WaveClient, "openWave" | "address">) {}
+  constructor(
+    private readonly client: Pick<WaveClient, "openWave" | "address">,
+    /** Gives the settings wave back; where it is shared, it is released. */
+    private readonly close: (wave: OpenWave) => void = (wave) => wave.close(),
+  ) {}
 
   async start(): Promise<void> {
     const address = this.client.address;
@@ -198,7 +330,7 @@ export class EnsembleStore {
       throw error;
     }
     if (this.disposed) {
-      wave.close();
+      this.close(wave);
       return;
     }
     this.wave = wave;
@@ -219,6 +351,7 @@ export class EnsembleStore {
   private read(): void {
     const view = this.wave?.userDataDocument(ENSEMBLES_DOCUMENT) ?? null;
     this.listSignal.value = view === null ? [] : readEnsembles(view);
+    this.builtinsSignal.value = readBuiltins(view);
     this.readySignal.value = true;
   }
 
@@ -230,9 +363,9 @@ export class EnsembleStore {
     this.read();
   }
 
-  /** Adds or changes an ensemble. */
+  /** Adds or changes an ensemble; of a built-in, what the user chose for it. */
   save(ensemble: Ensemble): void {
-    this.edit((doc) => writeEnsemble(doc, ensemble));
+    this.edit((doc) => (ensemble.kind === undefined ? writeEnsemble(doc, ensemble) : writeBuiltin(doc, ensemble)));
   }
 
   remove(id: number): void {
@@ -243,7 +376,25 @@ export class EnsembleStore {
     this.disposed = true;
     this.off.forEach((off) => off());
     this.watching?.();
-    this.wave?.close();
+    if (this.wave !== null) {
+      this.close(this.wave);
+    }
     this.wave = null;
   }
+}
+
+/**
+ * The ensembles of the client's user over the shared settings wave, so
+ * that several stores (the list of waves, the agenda) can live at once.
+ */
+export function sharedEnsembleStore(client: WaveClient): EnsembleStore {
+  const waves = sharedWaves(client);
+  const opener = {
+    get address() {
+      return client.address;
+    },
+    openWave: (waveId: Parameters<WaveClient["openWave"]>[0]) =>
+      waves.open(typeof waveId === "string" ? waveId : waveId.serialise()),
+  };
+  return new EnsembleStore(opener, (wave) => waves.release(wave));
 }

@@ -81,6 +81,14 @@ export function CheckIcon() {
   );
 }
 
+export function PinIcon() {
+  return (
+    <Icon>
+      <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />
+    </Icon>
+  );
+}
+
 export function MuteIcon() {
   return (
     <Icon>

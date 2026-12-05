@@ -12,8 +12,14 @@
 //
 // Ensembles (not in the original, see `ensembles.ts`): a row of coloured
 // pills under Inbox / Archive / Muted. A pill shows its ensemble's waves in
-// the chosen box; a pill dragged onto a wave (or the wave added from its
+// the chosen box, and several can be on at once: the list is then the waves
+// of any of them. A pill dragged onto a wave (or the wave added from its
 // menu, on a touch screen) gives that wave the ensemble's label.
+//
+// The row holds the pinned ensembles and the ones that are on; "Ensembles"
+// at its start opens the picker with all of them (`EnsemblePicker.tsx`).
+// The built-in Notes, Events and Todos list the planner's items; such
+// waves are left out of the inbox unless the picker says to list them.
 
 import { createPortal } from "preact/compat";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -23,6 +29,8 @@ import type { Digest } from "../../wire/search";
 import { TRASH_FOLDER } from "../../model/supplement";
 import { ArchiveIcon, InboxIcon, MuteIcon, PlusIcon, RestoreIcon, SearchIcon, TrashIcon } from "../../shared/icons";
 import { ConfirmDialog } from "../../shared/wave/Dialog";
+import { EnsemblePicker } from "./EnsemblePicker";
+import { browserStorage } from "./splitter";
 import { CheckAllIcon, CloseIcon, EditIcon } from "../../shared/wave/icons";
 import { Avatar } from "../../shared/profiles/Avatar";
 import type { ProfileStore } from "../../shared/profiles/profileStore";
@@ -35,10 +43,15 @@ import {
   type Box,
   COLOURS,
   type Ensemble,
-  EnsembleStore,
+  applyInbox,
   ensembleQuery,
+  isPinned,
   isSqlQuery,
   nextLabel,
+  sharedEnsembleStore,
+  shownKinds,
+  toggleActive,
+  unionQuery,
 } from "../../shared/search/ensembles";
 import { DEFAULT_SEARCH, SearchStore, hasMore, resultRange } from "../../shared/search/searchStore";
 
@@ -51,6 +64,26 @@ const FOLDERS: readonly (readonly [string, string, Box])[] = [
 
 /** The type of an ensemble pill being dragged onto a wave in the list. */
 const ENSEMBLE_DRAG_TYPE = "application/x-resonator-ensemble";
+
+/** Where the ensembles that are on are kept, for each account of this device. */
+const activeKey = (address: string): string => `resonator.ensembles.active.${address}`;
+
+function loadActive(address: string | undefined): number[] {
+  try {
+    const stored: unknown = JSON.parse(browserStorage()?.getItem(activeKey(address ?? "")) ?? "[]");
+    return Array.isArray(stored) ? stored.filter((id): id is number => Number.isInteger(id)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveActive(address: string | undefined, ids: readonly number[]): void {
+  try {
+    browserStorage()?.setItem(activeKey(address ?? ""), JSON.stringify(ids));
+  } catch {
+    // Not kept, then: storage is full or off.
+  }
+}
 
 /** Changes the user's folder state of a wave, opening it for a moment if needed. */
 async function withWave(client: WaveClient, waveId: string, change: (wave: OpenWave) => void): Promise<void> {
@@ -303,16 +336,28 @@ export function SearchPanel({
   onWaveDeleted,
 }: SearchPanelProps) {
   const live = useMemo(() => new OpenWaveDigests(client), [client]);
+  const ensembleStore = useMemo(() => sharedEnsembleStore(client), [client]);
+  const builtins = ensembleStore.builtins.value;
+  // The kinds of planner item listed in the inbox, for the search below.
+  const shown = shownKinds(builtins).join(" ");
   const store = useMemo(
-    () => new SearchStore({ search: (q, i, n) => client.search(q, i, n), live }),
-    [client, live],
+    () =>
+      new SearchStore({
+        search: (q, i, n) => client.search(applyInbox(q, shownKinds(ensembleStore.builtins.peek())), i, n),
+        live,
+      }),
+    [client, live, ensembleStore],
   );
-  const ensembleStore = useMemo(() => new EnsembleStore(client), [client]);
   const [draft, setDraft] = useState(store.query.peek());
   /** The box shown with an ensemble. */
   const [box, setBox] = useState<Box>("inbox");
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const address = client.address?.address;
+  /** The ensembles that are on, in the order they were switched on. */
+  const [activeIds, setActiveIds] = useState<readonly number[]>(() => loadActive(address));
   const [editing, setEditing] = useState<Ensemble | null>(null);
+  const [picking, setPicking] = useState(false);
+  /** The wave whose ensembles the picker changes (from its menu). */
+  const [labelling, setLabelling] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ waveId: string; anchor: HTMLElement } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -351,6 +396,15 @@ export function SearchPanel({
     return () => ensembleStore.dispose();
   }, [ensembleStore]);
 
+  // What the inbox lists changed (here or on another device): ask again.
+  const firstShown = useRef(shown);
+  useEffect(() => {
+    if (shown !== firstShown.current) {
+      firstShown.current = shown;
+      store.refresh();
+    }
+  }, [shown, store]);
+
   const firstToken = useRef(refreshToken);
   useEffect(() => {
     if (refreshToken !== firstToken.current) {
@@ -361,10 +415,75 @@ export function SearchPanel({
   const query = store.query.value;
   const ensembles = ensembleStore.list.value;
   const byId = useMemo(() => new Map(ensembles.map((e) => [e.id, e])), [ensembles]);
-  const active = activeId === null ? null : (byId.get(activeId) ?? null);
-  const folder = active !== null ? `in:${box}` : folderOf(query);
-  // The active ensemble's query follows its edits, also from another device.
-  const activeQuery = active === null ? null : ensembleQuery(active, box);
+  const all = useMemo(() => [...ensembles, ...builtins], [ensembles, builtins]);
+  // An id that names no ensemble (deleted elsewhere, not loaded yet) is not on.
+  const activeList = activeIds.flatMap((id) => all.find((e) => e.id === id) ?? []);
+  const anyActive = activeList.length > 0;
+  /** The one ensemble that is on, if it is the user's own: it can be edited. */
+  const active = activeList.length === 1 && activeList[0]!.kind === undefined ? activeList[0]! : null;
+  const folder = anyActive ? `in:${box}` : folderOf(query);
+  // The query of what is on follows edits, also those from another device.
+  const activeQuery = anyActive ? unionQuery(activeList, box) : null;
+  const setActive = (list: readonly Ensemble[]): void => {
+    const ids = list.map((e) => e.id);
+    setActiveIds(ids);
+    saveActive(address, ids);
+  };
+  // The row: the ones that are on first (so that they are always in sight),
+  // then the other pinned ones in their order. With room the row wraps, to
+  // two lines at most until "More" opens it; on a phone it is one line.
+  const [rowOpen, setRowOpen] = useState(false);
+  const [rowFolds, setRowFolds] = useState(false);
+  const rowRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = rowRef.current;
+    if (el === null) {
+      return;
+    }
+    const measure = (): void => {
+      if (!el.classList.contains("is-open")) {
+        setRowFolds(el.scrollHeight > el.clientHeight + 1);
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [all, activeIds, rowOpen]);
+  /** Switches from the row; the pill moves, and the focus goes with it. */
+  const goFromRow = (ensemble: Ensemble): void => {
+    goEnsemble(ensemble);
+    requestAnimationFrame(() => {
+      const row = rowRef.current;
+      const moved = row?.querySelector<HTMLElement>(`[data-ensemble="${ensemble.id}"]`);
+      (moved ?? row?.querySelector<HTMLElement>(".ens-all"))?.focus({ preventScroll: true });
+    });
+  };
+  const pill = (ensemble: Ensemble) => (
+    <button
+      type="button"
+      key={ensemble.id}
+      class={`ens-pill ens-c${ensemble.colour}`}
+      data-ensemble={ensemble.id}
+      aria-pressed={activeIds.includes(ensemble.id)}
+      title={ensemble.kind !== undefined || ensemble.query === "" ? ensemble.name : `${ensemble.name}: ${ensemble.query}`}
+      onClick={() => goFromRow(ensemble)}
+      draggable={ensemble.kind === undefined}
+      onDragStart={(event) => {
+        event.dataTransfer?.setData(ENSEMBLE_DRAG_TYPE, String(ensemble.id));
+        event.dataTransfer?.setData("text/plain", ensemble.name);
+        if (event.dataTransfer !== null) {
+          event.dataTransfer.effectAllowed = "link";
+        }
+      }}
+    >
+      <span class="ens-dot" aria-hidden="true" />
+      {ensemble.name}
+    </button>
+  );
   useEffect(() => {
     if (activeQuery !== null && store.query.peek() !== activeQuery) {
       setDraft(activeQuery);
@@ -411,7 +530,7 @@ export function SearchPanel({
   const submit = (event: Event): void => {
     event.preventDefault();
     const q = draft.trim() === "" ? DEFAULT_SEARCH : draft.trim();
-    setActiveId(null);
+    setActive([]);
     setDraft(q);
     store.setQuery(q);
   };
@@ -421,17 +540,36 @@ export function SearchPanel({
   };
   const goFolder = (q: string, to: Box): void => {
     setBox(to);
-    if (active === null) {
+    if (!anyActive) {
       showQuery(q);
     }
   };
   const goEnsemble = (ensemble: Ensemble): void => {
-    if (activeId === ensemble.id) {
-      setActiveId(null);
+    const next = toggleActive(activeList, ensemble);
+    setActive(next);
+    if (next.length === 0) {
       showQuery(`in:${box}`);
-      return;
     }
-    setActiveId(ensemble.id);
+  };
+  const clearActive = (): void => {
+    setActive([]);
+    showQuery(`in:${box}`);
+  };
+  const newEnsemble = (): void =>
+    setEditing({
+      id: nextLabel(ensembles),
+      name: "",
+      colour: (ensembles.length % COLOURS) + 1,
+      query: !anyActive && folderOf(query) === null ? query : "",
+    });
+  /** Keeps a choice of the picker (the pin, the inbox switch). */
+  const keep = (ensemble: Ensemble): void => {
+    try {
+      ensembleStore.save(ensemble);
+    } catch (error) {
+      console.error("search: cannot save the ensemble", error);
+      showToast("That was not saved. Try again.", null);
+    }
   };
   const showToast = (text: string, undo: (() => void) | null): void => {
     if (toastTimer.current !== null) {
@@ -534,7 +672,9 @@ export function SearchPanel({
     try {
       ensembleStore.save(ensemble);
       setEditing(null);
-      setActiveId(ensemble.id);
+      if (!activeList.some((e) => e.id === ensemble.id)) {
+        setActive(toggleActive(activeList, ensemble));
+      }
     } catch (error) {
       console.error("search: cannot save the ensemble", error);
       showToast("The ensemble was not saved. Try again.", null);
@@ -548,9 +688,12 @@ export function SearchPanel({
         setToast(null);
         saveEnsemble(ensemble);
       });
-      if (activeId === ensemble.id) {
-        setActiveId(null);
-        showQuery(`in:${box}`);
+      if (activeList.some((e) => e.id === ensemble.id)) {
+        const rest = activeList.filter((e) => e.id !== ensemble.id);
+        setActive(rest);
+        if (rest.length === 0) {
+          showQuery(`in:${box}`);
+        }
       }
     } catch (error) {
       console.error("search: cannot delete the ensemble", error);
@@ -612,7 +755,7 @@ export function SearchPanel({
             type="button"
             key={value}
             class="search-folder"
-            aria-pressed={active !== null ? box === to : query.trim() === value}
+            aria-pressed={anyActive ? box === to : query.trim() === value}
             onClick={() => goFolder(value, to)}
           >
             {name}
@@ -622,56 +765,115 @@ export function SearchPanel({
           {resultRange(result, status)}
         </span>
       </nav>
-      <nav class="ens-row" aria-label="Ensembles">
-        {ensembles.map((ensemble) => (
-          <button
-            type="button"
-            key={ensemble.id}
-            class={`ens-pill ens-c${ensemble.colour}`}
-            aria-pressed={activeId === ensemble.id}
-            title={ensemble.query === "" ? ensemble.name : `${ensemble.name}: ${ensemble.query}`}
-            onClick={() => goEnsemble(ensemble)}
-            draggable
-            onDragStart={(event) => {
-              event.dataTransfer?.setData(ENSEMBLE_DRAG_TYPE, String(ensemble.id));
-              event.dataTransfer?.setData("text/plain", ensemble.name);
-              if (event.dataTransfer !== null) {
-                event.dataTransfer.effectAllowed = "link";
-              }
-            }}
-          >
-            <span class="ens-dot" aria-hidden="true" />
-            {ensemble.name}
-          </button>
-        ))}
-        {active !== null ? (
-          <button
-            type="button"
-            class="icon-btn ens-edit"
-            aria-label={`Edit ${active.name}`}
-            title={`Edit ${active.name}`}
-            onClick={() => setEditing(active)}
-          >
-            <EditIcon />
-          </button>
-        ) : null}
+      <nav
+        class={`ens-row ${rowOpen ? "is-open" : ""} ${rowOpen || rowFolds ? "has-more" : ""}`}
+        aria-label="Ensembles"
+        ref={rowRef}
+        onFocusIn={(event) => {
+          // The keyboard reached a pill under the fold: show it.
+          const row = event.currentTarget;
+          const target = event.target as HTMLElement;
+          if (!rowOpen && rowFolds && target.offsetTop - row.offsetTop >= row.clientHeight) {
+            setRowOpen(true);
+          }
+        }}
+      >
+        <button
+          type="button"
+          class="ens-pill ens-all"
+          aria-haspopup="dialog"
+          title="All ensembles: find, switch on, pin"
+          onClick={() => setPicking(true)}
+        >
+          Ensembles
+          <span class="ens-count" aria-label={`${all.length} in all`}>
+            {all.length}
+          </span>
+        </button>
         <button
           type="button"
           class="ens-pill ens-new"
+          aria-label="New ensemble"
+          title="New ensemble"
           disabled={!ensembleStore.ready.value}
-          onClick={() =>
-            setEditing({
-              id: nextLabel(ensembles),
-              name: "",
-              colour: (ensembles.length % COLOURS) + 1,
-              query: active === null && folderOf(query) === null ? query : "",
-            })
-          }
+          onClick={newEnsemble}
         >
           <PlusIcon />
-          Ensemble
         </button>
+        <div class="ens-pills">
+          {activeList.length > 1 ? (
+            <button type="button" class="ens-pill ens-clear" title="Switch them all off" onClick={clearActive}>
+              <CloseIcon />
+              Clear
+            </button>
+          ) : null}
+          {activeList.map(pill)}
+          {active !== null ? (
+            <button
+              type="button"
+              class="icon-btn ens-edit"
+              aria-label={`Edit ${active.name}`}
+              title={`Edit ${active.name}`}
+              onClick={() => setEditing(active)}
+            >
+              <EditIcon />
+            </button>
+          ) : null}
+          {all.filter((e) => isPinned(e) && !activeIds.includes(e.id)).map(pill)}
+        </div>
+        {rowOpen || rowFolds ? (
+          <button
+            type="button"
+            class="ens-pill ens-more"
+            aria-expanded={rowOpen}
+            title={rowOpen ? "Fold the row to two lines" : "Show the whole row"}
+            onClick={() => setRowOpen(!rowOpen)}
+          >
+            {rowOpen ? "Less" : "More"}
+          </button>
+        ) : null}
       </nav>
+      {picking ? (
+        <EnsemblePicker
+          title="Ensembles"
+          ensembles={ensembles}
+          builtins={builtins}
+          isOn={(ensemble) => activeIds.includes(ensemble.id)}
+          onToggle={goEnsemble}
+          onPin={(ensemble, pinned) => keep({ ...ensemble, pinned })}
+          onInbox={(ensemble, inbox) => keep({ ...ensemble, inbox })}
+          onEdit={(ensemble) => {
+            setPicking(false);
+            setEditing(ensemble);
+          }}
+          {...(ensembleStore.ready.value
+            ? {
+                onNew: () => {
+                  setPicking(false);
+                  newEnsemble();
+                },
+              }
+            : {})}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
+      {labelling !== null ? (
+        <EnsemblePicker
+          title="Add to an ensemble"
+          ensembles={ensembles}
+          builtins={[]}
+          isOn={(ensemble) => (digests.find((d) => d.waveId === labelling)?.labels ?? []).includes(ensemble.id)}
+          onToggle={(ensemble) => {
+            const waveId = labelling;
+            const on = (digests.find((d) => d.waveId === waveId)?.labels ?? []).includes(ensemble.id);
+            setLabelling(null);
+            if (busy === null) {
+              void label(waveId, ensemble, !on);
+            }
+          }}
+          onClose={() => setLabelling(null)}
+        />
+      ) : null}
       {editing !== null ? (
         <EnsembleEditor
           key={editing.id}
@@ -740,6 +942,10 @@ export function SearchPanel({
         anchor={menu.anchor}
         folder={folder}
         ensembles={ensembles}
+        onMore={() => {
+          setLabelling(menu.waveId);
+          setMenu(null);
+        }}
         onLabel={(ensemble, on) => {
           const waveId = menu.waveId;
           setMenu(null);
@@ -793,12 +999,16 @@ export function SearchPanel({
   );
 }
 
+/** How many ensembles a wave's menu offers itself; more are in the picker. */
+const MENU_ENSEMBLES = 5;
+
 /** The actions of one wave in the list: a menu at its "..." button. */
 function DigestMenu({
   digest,
   anchor,
   folder,
   ensembles,
+  onMore,
   onLabel,
   onClose,
   onAction,
@@ -807,6 +1017,8 @@ function DigestMenu({
   anchor: HTMLElement;
   folder: string | null;
   ensembles: readonly Ensemble[];
+  /** Opens the picker with every ensemble. */
+  onMore: () => void;
   onLabel: (ensemble: Ensemble, on: boolean) => void;
   onClose: () => void;
   onAction: (action: WaveAction) => void;
@@ -828,6 +1040,7 @@ function DigestMenu({
       </Popup>
     );
   }
+  const many = ensembles.filter((ensemble) => !(digest.labels ?? []).includes(ensemble.id)).length > MENU_ENSEMBLES;
   return (
     <Popup anchor={anchor} onClose={onClose} role="menu" label="Wave actions">
       {folder === "in:inbox" ? (
@@ -857,8 +1070,13 @@ function DigestMenu({
         <TrashIcon />
         Move to trash
       </button>
+      {/* The ones the wave is in; the others too while they are few. With
+          many, the picker has them, so that the menu stays short. */}
       {ensembles.map((ensemble) => {
         const on = (digest.labels ?? []).includes(ensemble.id);
+        if (!on && many) {
+          return null;
+        }
         return (
           <button
             type="button"
@@ -874,6 +1092,12 @@ function DigestMenu({
           </button>
         );
       })}
+      {many ? (
+        <button type="button" class="menu-item" role="menuitem" data-action="ensembles" onClick={onMore}>
+          <PlusIcon />
+          Add to an ensemble...
+        </button>
+      ) : null}
     </Popup>
   );
 }
@@ -936,7 +1160,7 @@ function EnsembleEditor({
       onSubmit={(event) => {
         event.preventDefault();
         if (trimmed !== "") {
-          onSave({ id: ensemble.id, name: trimmed, colour, query: query.trim() });
+          onSave({ ...ensemble, name: trimmed, colour, query: query.trim() });
         }
       }}
       onKeyDown={(event) => {
@@ -985,8 +1209,7 @@ function EnsembleEditor({
       </label>
       <p class="ens-hint">
         Waves you drag the ensemble onto are always in it. Words, <code>title:</code>, <code>with:</code>,{" "}
-        <code>creator:</code>, <code>after:YYYY-MM-DD</code>, <code>-word</code> and <code>OR</code> work; so does SQL
-        starting with <code>SELECT wave_id</code>.
+        <code>creator:</code>, <code>after:YYYY-MM-DD</code>, <code>-word</code> and <code>OR</code> work.
       </p>
       <p class={`ens-check ${check?.error === true ? "is-error" : ""}`} role="status" aria-live="polite">
         {check?.text ?? ""}

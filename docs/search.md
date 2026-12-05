@@ -20,6 +20,7 @@ A query is a list of tokens and words. Everything in one group must hold.
 | `word`, `"two words"`, `pre*` | Text in the wave (title or blips) |
 | `title:word` | Text in the title |
 | `doc:planator` | The wave holds a data document with that id (not a blip, not empty) |
+| `kind:event`, `kind:todo`, `kind:note` | The wave is a planner item of that kind: with a start it is an event, marked to do it is a todo (with a date it is both), otherwise a note |
 | `in:inbox`, `in:archive`, `in:mute`, `in:trash` | The wave's place for you |
 | `with:alice@example.com` | `alice` is on the wave (`with:alice` for your domain) |
 | `creator:alice@example.com` | `alice` started the wave |
@@ -77,3 +78,19 @@ The web client keeps your ensembles (name, colour, query) in a private
 wavelet `user+<you>` of the wave `settings+<you>`, so they follow you
 between devices. A wave is in an ensemble if you gave it the ensemble's
 label (by dragging the ensemble onto the wave) or if it matches the ensemble's query.
+
+Several ensembles can be on at once; the list is then the waves of any of
+them. Which ones are on is kept on the device.
+
+The row over the list shows the pinned ensembles and the ones that are on
+(those first). With many it folds to two lines, or scrolls on a phone.
+"Ensembles" opens the picker, which lists all of them, finds one by name,
+and pins or unpins it. A new ensemble is pinned.
+
+Three ensembles are built in: Notes, Events and Todos, the planner's items
+by kind (`kind:note`, `kind:event`, `kind:todo`). They are not pinned at
+first. The planner's items are left out of the inbox; "In inbox" on a
+built-in ensemble in the picker lists the waves of that kind there again.
+The client does this by asking for `in:inbox -doc:planator`, with
+`OR in:inbox kind:<kind>` for each kind listed. Searches, the other boxes
+and your own ensembles are not changed by it.

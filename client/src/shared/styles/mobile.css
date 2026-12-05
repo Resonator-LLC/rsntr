@@ -107,6 +107,8 @@ button,
   .topbar-signout,
   button.topbar-net,
   .search-folder,
+  .ens-pill,
+  .ens-picker-inbox,
   .wave-tool,
   .reply-box,
   .blip-menu-btn,
@@ -117,6 +119,10 @@ button,
   .auth-link {
     min-width: var(--tap);
     min-height: var(--tap);
+  }
+  /* The folded row of ensembles is two lines of pills this tall. */
+  .ens-row {
+    --ens-line: var(--tap);
   }
   .wave-participant {
     display: grid;
@@ -224,11 +230,15 @@ button,
 
 /* Large targets (Settings, Accessibility): the touch sizes on every
    pointer, at 48px. */
-:root[data-targets="large"] :is(.topbar-signout, button.topbar-net, .search-folder, .wave-tool, .reply-box,
+:root[data-targets="large"] :is(.topbar-signout, button.topbar-net, .search-folder, .ens-pill, .ens-picker-inbox,
+    .wave-tool, .reply-box,
     .blip-menu-btn, .blip-action, .wave-tag-add, .wave-participant, .wave-add-participant, .auth-link, .btn,
     .icon-btn, .digest-more) {
   min-width: var(--tap);
   min-height: var(--tap);
+}
+:root[data-targets="large"] .ens-row {
+  --ens-line: var(--tap);
 }
 :root[data-targets="large"] :is(.wave-add-participant, .blip-menu-btn, .wave-tag-add) {
   width: var(--tap);

@@ -5,7 +5,7 @@
 // planator's Agenda.
 import { type ComponentChildren, Fragment } from "preact";
 import { createPortal } from "preact/compat";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import "./agenda.css";
 
@@ -14,6 +14,7 @@ import { dates, type Item } from "../../planner";
 import { Icon, ItemMarks, PlannerLayout, away, firstLine, itemDetails, itemTitle, itemWhen, useClock } from "../../planner/ui";
 import { PlusIcon, SearchIcon } from "../../shared/icons";
 import { formatPastDate } from "../../shared/search/dates";
+import { applyInbox, sharedEnsembleStore, shownKinds } from "../../shared/search/ensembles";
 import { OpenWaveDigests } from "../../shared/search/liveDigest";
 import { SearchStore } from "../../shared/search/searchStore";
 import { type Day, type Entry, agendaDays, agendaTodos, nextToday, todaySummary } from "./agendaModel";
@@ -105,7 +106,29 @@ export function Agenda({ services, route, topBarSlot }: ProjectionProps) {
   // ---- unread waves: the inbox's search, kept fresh by the changes feed ----
 
   const live = useMemo(() => new OpenWaveDigests(client), [client]);
-  const inbox = useMemo(() => new SearchStore({ search: (q, i, n) => client.search(q, i, n), live }), [client, live]);
+  // The inbox as Conversations lists it: without the planner's items,
+  // except the kinds the user lists there (see `ensembles.ts`).
+  const ensembles = useMemo(() => sharedEnsembleStore(client), [client]);
+  useEffect(() => {
+    ensembles.start().catch((error: unknown) => console.error("agenda: cannot load the ensembles", error));
+    return () => ensembles.dispose();
+  }, [ensembles]);
+  const inbox = useMemo(
+    () =>
+      new SearchStore({
+        search: (q, i, n) => client.search(applyInbox(q, shownKinds(ensembles.builtins.peek())), i, n),
+        live,
+      }),
+    [client, live, ensembles],
+  );
+  const shown = shownKinds(ensembles.builtins.value).join(" ");
+  const firstShown = useRef(shown);
+  useEffect(() => {
+    if (shown !== firstShown.current) {
+      firstShown.current = shown;
+      inbox.refresh();
+    }
+  }, [shown, inbox]);
   useEffect(() => {
     inbox.start();
     const onVisibility = (): void => inbox.setVisible(document.visibilityState !== "hidden");

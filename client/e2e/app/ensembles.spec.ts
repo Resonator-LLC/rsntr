@@ -1,6 +1,9 @@
 // Ensembles: a saved query plus a label of its own, shown as pills over the
 // wave list. Waves get the label by dragging the pill onto them, or from their menu.
+// Several can be on at once; the row holds the pinned ones and those that
+// are on, and the picker ("Ensembles") has them all.
 
+import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect, test } from "@playwright/test";
 
 import { createUser, shoot, signedInPage } from "./support/app";
@@ -13,6 +16,24 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await servers?.stop();
 });
+
+/** What axe finds against WCAG 2.2 AA in a part of the page, in light and in dark. */
+async function violations(page: Page, part: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const result = await new AxeBuilder({ page })
+      .include(part)
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
+      .analyze();
+    found.push(
+      ...result.violations.map(
+        (v) => `${colorScheme} ${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(", ")}`,
+      ),
+    );
+  }
+  return found;
+}
 
 async function newWave(page: Page, title: string, body: string): Promise<string> {
   await page.locator("[data-action=new-wave]").click();
@@ -40,6 +61,9 @@ test("an ensemble lists its query's waves and the waves it was dragged onto, and
   await page.locator(".ens-editor").getByLabel("Name").fill("Relay");
   await page.locator(".ens-editor").getByLabel("Query").fill("relay");
   await expect(page.locator(".ens-check")).toHaveText("1 wave in inbox", { timeout: 15_000 });
+  // SQL queries work, but the editor does not say so.
+  await expect(page.locator(".ens-hint")).toContainText("OR work.");
+  await expect(page.locator(".ens-hint")).not.toContainText(/SQL|SELECT/);
   await shoot(page, "ensembles-editor");
   await page.locator(".ens-editor").getByRole("button", { name: "Create" }).click();
   const pill = page.locator(".ens-pill", { hasText: "Relay" });
@@ -58,9 +82,13 @@ test("an ensemble lists its query's waves and the waves it was dragged onto, and
   await shoot(page, "ensembles-list");
 
   // The ensemble is kept in the settings wave: it is there after a reload,
-  // and that wave is not in the list.
+  // still on, and that wave is not in the list.
   await page.reload();
-  await expect(page.locator(".ens-pill", { hasText: "Relay" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".ens-pill", { hasText: "Relay" })).toHaveAttribute("aria-pressed", "true", {
+    timeout: 15_000,
+  });
+  await expect(page.locator(".digest")).toHaveCount(2, { timeout: 15_000 });
+  await page.locator(".ens-pill", { hasText: "Relay" }).click();
   await expect(page.locator(".digest")).toHaveCount(3, { timeout: 15_000 });
 
   // From the menu (as on a touch screen): take the lease wave out again.
@@ -89,6 +117,163 @@ test("an ensemble lists its query's waves and the waves it was dragged onto, and
   await expect(page.locator(".ens-pill", { hasText: "SQL" })).toHaveCount(0);
   await page.locator('.toast [data-action="undo"]').click();
   await expect(page.locator(".ens-pill", { hasText: "SQL" })).toBeVisible();
+
+  expect(problems).toEqual([]);
+  await context.close();
+});
+
+test("tens of ensembles: several on at once, a row that does not run off, and a picker to find one", async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const user = await createUser(servers, "many");
+  const { context, page, problems } = await signedInPage(browser, servers, user);
+  const alpha = await newWave(page, "Alpha one", "First.");
+  const beta = await newWave(page, "Beta two", "Second.");
+  const gamma = await newWave(page, "Gamma three", "Third.");
+  const digest = (waveId: string) => page.locator(`.digest[data-wave-id="${waveId}"]`);
+  await expect(digest(gamma)).toBeVisible({ timeout: 15_000 });
+  const pill = (name: string) => page.locator(".ens-row .ens-pill", { hasText: name });
+  const create = async (name: string, query: string): Promise<void> => {
+    await page.locator(".ens-new").click();
+    await page.locator(".ens-editor").getByLabel("Name").fill(name);
+    await page.locator(".ens-editor").getByLabel("Query").fill(query);
+    await page.locator(".ens-editor").getByRole("button", { name: "Create" }).click();
+    await expect(pill(name)).toHaveAttribute("aria-pressed", "true");
+  };
+
+  // Two on at once list the waves of either.
+  await create("Alpha", "alpha");
+  await expect(page.locator(".digest")).toHaveCount(1, { timeout: 15_000 });
+  await create("Beta", "beta");
+  await expect(page.locator(".digest")).toHaveCount(2, { timeout: 15_000 });
+  await expect(digest(alpha)).toBeVisible();
+  await expect(digest(beta)).toBeVisible();
+  for (let i = 1; i <= 22; i++) {
+    await create(`Topic ${String(i).padStart(2, "0")}`, "");
+  }
+  await expect(page.locator(".digest")).toHaveCount(2, { timeout: 15_000 });
+
+  // 24 pills, all on: the row wraps and nothing is off to the right. It
+  // folds to two lines, so that the list keeps its place; "More" opens it.
+  const row = page.locator(".ens-row");
+  const inSight = async (name: string): Promise<boolean> => {
+    const frame = (await row.boundingBox())!;
+    const box = (await pill(name).boundingBox())!;
+    return box.x + box.width <= frame.x + frame.width + 1 && box.y + box.height <= frame.y + frame.height + 1;
+  };
+  expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const folded = (await row.boundingBox())!.height;
+  expect(folded).toBeLessThan(90);
+  expect(await inSight("Alpha")).toBe(true);
+  expect(await inSight("Topic 22")).toBe(false);
+  // No part of a third line shows under the fold.
+  const edge = (await row.boundingBox())!;
+  for (const box of await page.locator(".ens-row .ens-pill").evaluateAll((els) =>
+    els.map((el) => el.getBoundingClientRect()).map((r) => ({ top: r.top, bottom: r.bottom })),
+  )) {
+    expect(box.top >= edge.y + edge.height - 1 || box.bottom <= edge.y + edge.height).toBe(true);
+  }
+  await shoot(page, "ensembles-many");
+  const more = page.locator(".ens-more");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await expect(more).toHaveText("Less");
+  expect(await inSight("Topic 22")).toBe(true);
+  expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await shoot(page, "ensembles-many-open");
+  expect(await violations(page, ".ens-row")).toEqual([]);
+  await more.click();
+  expect((await row.boundingBox())!.height).toBe(folded);
+
+  // With all off but one, that one is first in the row, in sight.
+  await page.locator(".ens-clear").click();
+  await expect(page.locator('.ens-row .ens-pill[aria-pressed="true"]')).toHaveCount(0);
+  expect(await inSight("Topic 22")).toBe(false);
+  await more.click();
+  await pill("Topic 22").click();
+  await expect(pill("Topic 22")).toHaveAttribute("aria-pressed", "true");
+  // It moved to the front, and the focus went with it.
+  await expect(pill("Topic 22")).toBeFocused();
+  await more.click();
+  expect(await inSight("Topic 22")).toBe(true);
+  await expect(page.locator(".ens-pills > :first-child")).toHaveText("Topic 22");
+  await shoot(page, "ensembles-many-one");
+  await pill("Topic 22").click();
+  await pill("Alpha").click();
+  await pill("Beta").click();
+  await expect(page.locator(".digest")).toHaveCount(2, { timeout: 15_000 });
+
+  // What is on is still on after a reload.
+  await page.reload();
+  await expect(pill("Beta")).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+  await expect(page.locator(".digest")).toHaveCount(2, { timeout: 15_000 });
+  await page.locator(".ens-clear").click();
+  await expect(page.locator('.ens-row .ens-pill[aria-pressed="true"]')).toHaveCount(0);
+  await expect(page.locator(".digest")).toHaveCount(3, { timeout: 15_000 });
+
+  // The picker: all of them and the built-in ones, found by typing.
+  const all = page.locator(".ens-all");
+  await expect(all).toContainText("27");
+  await all.click();
+  const picker = page.locator("dialog.ens-picker");
+  const find = picker.getByRole("searchbox", { name: "Find an ensemble" });
+  await expect(find).toBeFocused();
+  await expect(picker.locator(".ens-picker-toggle")).toHaveCount(27);
+  await expect(picker.getByRole("region", { name: "Built in" }).locator(".ens-picker-name")).toHaveText([
+    "Notes",
+    "Events",
+    "Todos",
+  ]);
+  await shoot(page, "ensembles-picker");
+  expect(await violations(page, "dialog.ens-picker")).toEqual([]);
+  await find.fill("topic 07");
+  await expect(picker.locator(".ens-picker-toggle")).toHaveCount(1);
+  // Enter switches the one found on; typing changed nothing by itself.
+  await expect(picker.locator(".ens-picker-toggle")).toHaveAttribute("aria-pressed", "false");
+  await find.press("Enter");
+  await expect(picker.locator(".ens-picker-toggle")).toHaveAttribute("aria-pressed", "true");
+  await expect(pill("Topic 07")).toHaveAttribute("aria-pressed", "true");
+  // Down from the box goes to the row, Up back.
+  await find.press("ArrowDown");
+  await expect(picker.locator(".ens-picker-toggle")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(find).toBeFocused();
+
+  // Unpinned, it stays in the row while it is on, and leaves it when off.
+  await picker.getByRole("button", { name: "Keep Topic 07 in the row" }).click();
+  await expect(picker.getByRole("button", { name: "Keep Topic 07 in the row" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(pill("Topic 07")).toHaveCount(1);
+  await picker.locator(".ens-picker-toggle").click();
+  await expect(pill("Topic 07")).toHaveCount(0);
+  // A built-in one, pinned, comes into the row.
+  await find.fill("todo");
+  await picker.getByRole("button", { name: "Keep Todos in the row" }).click();
+  await expect(pill("Todos")).toHaveCount(1);
+
+  // Escape closes it; the focus is back on its button.
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(all).toBeFocused();
+
+  // The pins are kept in the settings wave.
+  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible();
+  await page.reload();
+  await expect(pill("Todos")).toBeVisible({ timeout: 15_000 });
+  await expect(pill("Topic 06")).toBeVisible();
+  await expect(pill("Topic 07")).toHaveCount(0);
+
+  // With so many, a wave's menu stays short: they are in the picker.
+  await digest(gamma).locator(".digest-more").click();
+  await expect(page.locator('[role=menu] [data-action="ensemble"]')).toHaveCount(0);
+  await page.locator('[role=menu] [data-action="ensembles"]').click();
+  await page.locator("dialog.ens-picker").getByRole("searchbox").fill("topic 07");
+  await page.locator("dialog.ens-picker .ens-picker-toggle").click();
+  await expect(page.locator(".toast")).toContainText("Added to Topic 07");
+  await expect(digest(gamma).locator(".ens-chip")).toHaveText(/Topic 07/, { timeout: 15_000 });
 
   expect(problems).toEqual([]);
   await context.close();

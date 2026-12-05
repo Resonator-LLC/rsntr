@@ -3,16 +3,25 @@ import { describe, expect, it } from "vitest";
 import { type OpenWave, type WaveClient, WaveFailedError } from "../../client";
 import { StandaloneDocument } from "../../model/doc";
 import {
+  BUILTINS,
   type Ensemble,
   EnsembleStore,
   FIRST_LABEL,
+  applyInbox,
   deleteEnsemble,
   ensembleQuery,
+  inboxQuery,
+  isPinned,
   isSqlQuery,
   nextLabel,
   orGroups,
+  readBuiltins,
   readEnsembles,
   settingsWaveId,
+  shownKinds,
+  toggleActive,
+  unionQuery,
+  writeBuiltin,
   writeEnsemble,
 } from "./ensembles";
 
@@ -80,6 +89,89 @@ describe("ensembles", () => {
         "ORDER BY last_modified DESC",
     );
     expect(isSqlQuery(sql)).toBe(true);
+  });
+});
+
+describe("pinned and built-in ensembles", () => {
+  const [notes, events, todos] = BUILTINS as [Ensemble, Ensemble, Ensemble];
+
+  it("are pinned unless the document says not, and keep that through a change", () => {
+    const doc = new StandaloneDocument().mutable();
+    writeEnsemble(doc, relay);
+    // As documents were before there was pinning.
+    expect(doc.toXmlString()).not.toContain(" p=");
+    expect(isPinned(readEnsembles(doc.view())[0]!)).toBe(true);
+    writeEnsemble(doc, { ...relay, pinned: false });
+    expect(readEnsembles(doc.view())).toEqual([{ ...relay, pinned: false }]);
+    writeEnsemble(doc, { ...readEnsembles(doc.view())[0]!, name: "Relays" });
+    expect(readEnsembles(doc.view())).toEqual([{ ...relay, name: "Relays", pinned: false }]);
+    writeEnsemble(doc, { ...relay, pinned: true });
+    expect(isPinned(readEnsembles(doc.view())[0]!)).toBe(true);
+    writeEnsemble(doc, { id: 101, name: "Quiet", colour: 2, query: "", pinned: false });
+    expect(readEnsembles(doc.view())[1]).toEqual({ id: 101, name: "Quiet", colour: 2, query: "", pinned: false });
+  });
+
+  it("has Notes, Events and Todos built in, not pinned and not in the inbox", () => {
+    expect(readBuiltins(null)).toEqual(BUILTINS);
+    expect(BUILTINS.map((b) => [b.name, b.kind, isPinned(b), b.inbox])).toEqual([
+      ["Notes", "note", false, false],
+      ["Events", "event", false, false],
+      ["Todos", "todo", false, false],
+    ]);
+    expect(BUILTINS.every((b) => b.id < FIRST_LABEL && ![1, 3, 8].includes(b.id))).toBe(true);
+    const doc = new StandaloneDocument().mutable();
+    writeEnsemble(doc, relay);
+    expect(readBuiltins(doc.view())).toEqual(BUILTINS);
+    writeBuiltin(doc, { ...events, pinned: true });
+    writeBuiltin(doc, { ...todos, inbox: true });
+    writeBuiltin(doc, { ...todos, inbox: true, pinned: true });
+    expect(readBuiltins(doc.view())).toEqual([
+      notes,
+      { ...events, pinned: true },
+      { ...todos, pinned: true, inbox: true },
+    ]);
+    expect(shownKinds(readBuiltins(doc.view()))).toEqual(["todo"]);
+    // The user's own ensembles are not touched, and a built-in is none of them.
+    expect(readEnsembles(doc.view())).toEqual([relay]);
+  });
+
+  it("list a built-in's waves by kind, without a label", () => {
+    expect(ensembleQuery(events, "inbox")).toBe("in:inbox kind:event");
+    expect(ensembleQuery(notes, "archive")).toBe("in:archive kind:note");
+  });
+
+  it("list the waves of any of several ensembles", () => {
+    const lease: Ensemble = { id: 101, name: "Lease", colour: 2, query: "relay" };
+    expect(unionQuery([relay, lease, todos], "inbox")).toBe(
+      "in:inbox label:100 OR in:inbox relay OR in:inbox with:bob@example.com OR " +
+        "in:inbox label:101 OR in:inbox kind:todo",
+    );
+    expect(unionQuery([relay], "mute")).toBe(ensembleQuery(relay, "mute"));
+  });
+
+  it("keep an SQL ensemble on alone", () => {
+    const sql: Ensemble = { id: 102, name: "Sql", colour: 3, query: "SELECT wave_id FROM waves" };
+    expect(toggleActive([], relay)).toEqual([relay]);
+    expect(toggleActive([relay], todos)).toEqual([relay, todos]);
+    expect(toggleActive([relay, todos], relay)).toEqual([todos]);
+    expect(toggleActive([relay, todos], sql)).toEqual([sql]);
+    expect(toggleActive([sql], relay)).toEqual([relay]);
+    expect(toggleActive([sql], sql)).toEqual([]);
+    expect(unionQuery([sql, relay], "inbox")).toBe(ensembleQuery(sql, "inbox"));
+  });
+
+  it("leave the planner's items out of the inbox, but for the kinds shown there", () => {
+    expect(inboxQuery([])).toBe("in:inbox -doc:planator");
+    expect(inboxQuery(["event"])).toBe("in:inbox -doc:planator OR in:inbox kind:event");
+    expect(inboxQuery(["note", "todo"])).toBe(
+      "in:inbox -doc:planator OR in:inbox kind:note OR in:inbox kind:todo",
+    );
+    expect(inboxQuery(["note", "event", "todo"])).toBe("in:inbox");
+    expect(applyInbox(" in:inbox ", [])).toBe("in:inbox -doc:planator");
+    // Only the plain inbox: a search, another box and an ensemble stay as they are.
+    for (const query of ["in:inbox relay", "in:archive", "relay", "in:inbox label:100 OR in:inbox relay"]) {
+      expect(applyInbox(query, [])).toBe(query);
+    }
   });
 });
 

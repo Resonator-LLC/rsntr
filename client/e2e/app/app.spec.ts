@@ -450,8 +450,11 @@ test("trash, restore and delete forever", async ({ browser }) => {
     await expect(digest).toHaveCount(0);
   }
   // Nothing of it can be opened again.
+  // (The panel is waited for: before it shows, anything would pass.)
   await page.goto(`${servers.baseUrl}/#${wave}`);
-  await expect(page.locator(".wave-title")).toHaveCount(0);
+  await expect(page.locator(".wave-state-title")).toHaveText("Wave not found");
+  await expect(page.locator(".wave-title")).toHaveText("Untitled wave");
+  await expect(page.locator(".wave-panel")).not.toContainText("Throwaway notes");
   expect(b.problems).toEqual([]);
   await b.context.close();
 });

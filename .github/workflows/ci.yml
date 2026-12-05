@@ -64,6 +64,8 @@ jobs:
         with:
           name: e2e-results
           path: client/e2e/.results
+          # the directory's name starts with a dot: left out otherwise
+          include-hidden-files: true
           retention-days: 7
       # Screenshots, in the browsers of the official Playwright image (see
       # client/playwright.visual.config.ts).
@@ -75,6 +77,8 @@ jobs:
         with:
           name: visual-results
           path: client/e2e/.results-visual
+          # the directory's name starts with a dot: left out otherwise
+          include-hidden-files: true
           retention-days: 7
 
   android:

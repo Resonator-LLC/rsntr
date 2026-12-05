@@ -7,7 +7,7 @@
 import { type Page, expect, test } from "@playwright/test";
 
 import { type User, createUser, signIn, watchProblems } from "./support/app";
-import { editor, hash, itemText, newItem, realProblems, section, setDate, switchTo, wallIn } from "./support/planner";
+import { editor, hash, itemText, newItem, noteNode, realProblems, section, setDate, switchTo, wallIn } from "./support/planner";
 import { TestServers } from "./support/servers";
 
 test.describe.configure({ mode: "serial" });
@@ -183,7 +183,7 @@ test("the calendar address made in Settings serves a calendar file with the item
   expect(realProblems(problems)).toEqual([]);
 });
 
-test("a post to the inbox address made in Settings appears in the Agenda", async ({ page }) => {
+test("a post to the inbox address made in Settings appears in Notes", async ({ page }) => {
   const user = await createUser(servers, "inbox");
   const problems = watchProblems(page);
   await openAgenda(page, user);
@@ -205,12 +205,12 @@ test("a post to the inbox address made in Settings appears in the Agenda", async
   await inbox.locator("[data-action=inbox-address-done]").click();
   await expect(inbox.locator("[data-testid=inbox-address-url]")).toHaveCount(0);
   await page.locator(".settings-back").click();
-  await switchTo(page, "agenda");
-  // The new item is a wave nobody has read yet.
-  const wave = section(page, "unread").locator(".agenda-wave", { hasText: "Buy milk" });
-  await expect(wave).toBeVisible({ timeout: 20_000 });
-  await wave.click();
-  expect(hash(page)).toMatch(/^#~agenda:example\.com\/w\+/);
+  // The new item is a note: the inbox leaves the planner's items out, so
+  // it is not among the Agenda's unread waves.
+  await switchTo(page, "notes");
+  await expect(noteNode(page, "Buy milk")).toBeVisible({ timeout: 20_000 });
+  await noteNode(page, "Buy milk").click();
+  expect(hash(page)).toMatch(/^#~notes:example\.com\/w\+/);
   // It is an item: the item editor opens, with the posted text.
   await expect(itemText(page)).toContainText("Buy milk");
   await expect(itemText(page)).toContainText("and bread");

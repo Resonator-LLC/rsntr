@@ -30,9 +30,11 @@ test("a conversation becomes an item and shows in Notes", async ({ page }) => {
   await expect(page.locator(".digest")).toHaveCount(1);
   const wave = hash(page);
 
-  // The button over the wave makes it an item and opens it as one.
+  // The button in the toolbar makes the wave an item and opens it as one.
   await expect(page.locator("[data-action=open-as-item]")).toHaveCount(0);
   await shoot(page, "convert-01-button");
+  // It sits in the toolbar of the wave, after Link.
+  await expect(page.locator("[data-action=wave-link] + [data-action=make-item]")).toBeVisible();
   await page.locator("[data-action=make-item]").click();
   await expect(itemText(page)).toBeVisible({ timeout: 15_000 });
   await expect(itemText(page)).toContainText("Trip to Gyumri");

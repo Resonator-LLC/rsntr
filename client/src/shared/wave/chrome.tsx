@@ -7,6 +7,7 @@
 // bundles, Apache License 2.0).
 
 import { sha256 } from "../../model/version";
+import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 
 import type { DirectoryEntry, ProbeResult } from "../../net/http";
@@ -502,7 +503,7 @@ export function TagsBar() {
 // ---- toolbars ----
 
 /** The read-mode toolbar (`ViewToolbar`: Recent, Next unread, Previous, Next), plus archive and read state. */
-function ViewToolbar() {
+function ViewToolbar({ tools }: { tools?: ComponentChildren }) {
   const ui = useUi();
   const store = ui.store;
   const archived = store.archived.value;
@@ -545,6 +546,7 @@ function ViewToolbar() {
         <LinkIcon />
         <span class="wave-tool-label wave-tool-label-wide">Link</span>
       </button>
+      {tools ?? null}
       {unread > 0 ? (
         <button type="button" class="btn btn-ghost wave-tool" title="Mark the whole wave as read" onClick={() => store.markAllRead()}>
           <CheckAllIcon />
@@ -666,9 +668,9 @@ function EditingToolbar() {
 }
 
 /** The toolbar row: the edit toolbar during an edit session, else the view toolbar (`ToolbarSwitcher`). */
-export function Toolbar() {
+export function Toolbar({ tools }: { tools?: ComponentChildren }) {
   const ui = useUi();
-  return ui.store.editingId.value !== null ? <EditingToolbar /> : <ViewToolbar />;
+  return ui.store.editingId.value !== null ? <EditingToolbar /> : <ViewToolbar tools={tools} />;
 }
 
 // ---- blip menu ----

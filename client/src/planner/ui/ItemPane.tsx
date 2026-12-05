@@ -113,43 +113,50 @@ export function ItemPane({ services, route, empty, onWaveChanged }: ItemPaneProp
  * wave: "Make it an item", which makes a note of it; with a date it is an
  * event.
  */
+/**
+ * The button in the toolbar of a wave that is no item yet, beside Link:
+ * it makes the wave an item and opens it as one.
+ */
+export function ItemTool({ services, waveId }: { services: AppServices; waveId: string | null }) {
+  const { store } = services.planner;
+  void store.items.value;
+  void store.folders.value;
+  const [making, setMaking] = useState<string | null>(null);
+  if (waveId === null || !store.ready.value || store.itemOfWave(waveId) !== undefined) {
+    return null;
+  }
+  const make = (): void => {
+    setMaking(waveId);
+    store
+      .convert(waveId)
+      .then(
+        () => services.planner.openAsItem(waveId),
+        () => services.shell.report("The wave could not be made an item."),
+      )
+      .finally(() => setMaking(null));
+  };
+  return (
+    <button
+      type="button"
+      class="btn btn-ghost wave-tool"
+      data-action="make-item"
+      title="Make it an item: it then shows in Notes; with a date, in the Calendar and the Agenda"
+      disabled={making === waveId}
+      onClick={make}
+    >
+      <Icon name="agenda" />
+      <span class="wave-tool-label wave-tool-label-wide">Make an item</span>
+    </button>
+  );
+}
+
 export function ItemJump({ services, waveId }: { services: AppServices; waveId: string | null }) {
   const { store } = services.planner;
   void store.items.value;
   void store.folders.value;
   const item = waveId === null ? undefined : store.itemOfWave(waveId);
-  const [making, setMaking] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  if (waveId === null || !store.ready.value) {
+  if (waveId === null || !store.ready.value || item === undefined) {
     return null;
-  }
-  if (item === undefined) {
-    const make = (): void => {
-      setMaking(waveId);
-      setFailed(null);
-      store
-        .convert(waveId)
-        .then(
-          () => services.planner.openAsItem(waveId),
-          () => setFailed(waveId),
-        )
-        .finally(() => setMaking(null));
-    };
-    return (
-      <div class="pl-jump">
-        <button
-          type="button"
-          class="btn"
-          data-action="make-item"
-          title="It then shows in Notes; with a date, in the Calendar and the Agenda"
-          disabled={making === waveId}
-          onClick={make}
-        >
-          <Icon name="agenda" /> Make it an item
-        </button>
-        {failed === waveId ? <span role="alert">It could not be made an item.</span> : null}
-      </div>
-    );
   }
   if (item.folder === true) {
     return (

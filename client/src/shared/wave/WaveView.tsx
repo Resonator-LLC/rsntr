@@ -90,6 +90,8 @@ export interface WaveViewProps {
   readonly eagerViews?: boolean;
   /** Shown under the toolbar (such as "continue as new wave"). */
   readonly notice?: ComponentChildren;
+  /** Buttons of the host for the read toolbar, shown after Link. */
+  readonly tools?: ComponentChildren;
 }
 
 /** The key of `m/gadgets` that allows a gadget's app: the app id allowed. */
@@ -567,7 +569,7 @@ export function WaveView(props: WaveViewProps) {
       <section class="wave-panel" aria-label="Wave">
         {header(store.title.value)}
         <ParticipantsBar />
-        <Toolbar />
+        <Toolbar tools={props.tools} />
         {props.notice ?? null}
         {error !== null ? (
           <div class="notice notice-error wave-error" role="alert">

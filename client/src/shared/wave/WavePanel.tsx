@@ -38,6 +38,8 @@ export interface WavePanelProps {
   readonly linkFor: (target: WaveTarget) => string;
   /** Shown above the conversation of an open wave (a way to another view of it). */
   readonly banner?: ComponentChildren;
+  /** Buttons for the wave's toolbar, shown after Link. */
+  readonly tools?: ComponentChildren;
 }
 
 // The previews of linked waves, kept while the session lasts.
@@ -180,6 +182,7 @@ export function WavePanel(props: WavePanelProps) {
         }
         // A device's own address means nothing to others.
         shortLinks={session?.device === undefined}
+        tools={props.tools}
         notice={
           props.banner !== undefined && props.banner !== null ? (
             <>

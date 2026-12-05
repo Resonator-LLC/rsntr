@@ -5,7 +5,7 @@ import "./planner.css";
 export { DateField, type DateFieldProps } from "./DateField";
 export { Icon, iconPath, type IconName } from "./icons";
 export { ItemEditor, reminderLabel, type ItemEditorProps } from "./ItemEditor";
-export { ItemJump, ItemPane, type ItemPaneProps } from "./ItemPane";
+export { ItemJump, ItemPane, ItemTool, type ItemPaneProps } from "./ItemPane";
 export { ItemMarks, ItemRow, type ItemRowProps } from "./ItemRow";
 export { PlannerLayout, type PlannerLayoutProps } from "./PlannerLayout";
 export { away, clockNow, firstLine, itemDetails, itemStart, itemTitle, itemWhen, useClock } from "./when";

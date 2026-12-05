@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { ProjectionProps } from "../../app/projection";
 import { withWave } from "../../app/route";
-import { ItemJump } from "../../planner/ui";
+import { ItemJump, ItemTool } from "../../planner/ui";
 import { WavePanel } from "../../shared/wave/WavePanel";
 import { ConversationsStore } from "./conversationsStore";
 import { SearchPanel } from "./SearchPanel";
@@ -73,6 +73,7 @@ export function Conversations({ services, route, topBarSlot }: ProjectionProps) 
           onNavigate={nav.showWave}
           linkFor={(target) => nav.linkFor(withWave(route, target))}
           banner={<ItemJump services={services} waveId={wave?.waveId ?? null} />}
+          tools={<ItemTool services={services} waveId={wave?.waveId ?? null} />}
         />
       </div>
     </main>

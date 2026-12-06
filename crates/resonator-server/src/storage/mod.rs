@@ -19,6 +19,7 @@ mod migrations;
 mod pending_store;
 mod planner_store;
 mod profile_store;
+mod public_wave_store;
 mod robot_store;
 mod web_push_store;
 
@@ -50,6 +51,7 @@ pub use migrations::SCHEMA_VERSION;
 pub use pending_store::{PendingStore, PendingSubmit};
 pub use planner_store::{PlannerStore, ReminderRow, SecretAddress, SecretKind};
 pub use profile_store::{ProfileRecord, ProfileStore, StoredProfile};
+pub use public_wave_store::{PublicWave, PublicWaveStore};
 pub use robot_store::{AgentTrigger, AgentUsage, RobotRegistration, RobotStore, TriggerState};
 pub use web_push_store::{PutOutcome, WebPushStore, WebPushSubscription};
 

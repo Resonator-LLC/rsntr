@@ -658,6 +658,20 @@ CREATE TABLE inbox_addresses (
 ) WITHOUT ROWID;
 "#,
     },
+    Migration {
+        name: "public waves",
+        sql: r#"
+-- Public waves (docs/public-waves.md): the waves this server shows to
+-- anyone at /p/<wave>, and whether it offers them for indexing. A row is
+-- the only thing that makes a wave public here.
+CREATE TABLE public_waves (
+    wave    TEXT PRIMARY KEY,
+    indexed INTEGER NOT NULL DEFAULT 0,
+    set_by  TEXT NOT NULL,
+    set_at  INTEGER NOT NULL
+) WITHOUT ROWID;
+"#,
+    },
 ];
 
 const INITIAL: Migration = Migration {

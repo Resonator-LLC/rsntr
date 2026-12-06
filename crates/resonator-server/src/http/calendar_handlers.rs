@@ -94,7 +94,7 @@ async fn remove(State(state): State<AppState>, context: Context) -> Response {
 /// The server as the caller reached it, `scheme://host`, for the links
 /// in the file. The host is what the request names (what a trusted proxy
 /// forwards); if that is missing or odd, the wave domain.
-fn origin(state: &AppState, context: &RequestContext, headers: &HeaderMap) -> String {
+pub(super) fn origin(state: &AppState, context: &RequestContext, headers: &HeaderMap) -> String {
     let forwarded = context
         .trusted_peer
         .then(|| header_str(headers, "x-forwarded-host"))

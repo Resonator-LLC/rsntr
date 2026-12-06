@@ -30,6 +30,7 @@ mod integrations;
 mod ledger;
 mod person;
 mod planner;
+mod public_waves;
 mod push;
 mod web_push;
 mod webrtc;
@@ -46,6 +47,7 @@ pub use ledger::{
 };
 pub use person::PersonConfig;
 pub use planner::PlannerConfig;
+pub use public_waves::PublicWavesConfig;
 pub use push::PushConfig;
 pub use web_push::WebPushConfig;
 pub use webrtc::WebRtcConfig;
@@ -284,6 +286,10 @@ pub struct Config {
     /// the WebDAV mount; off by default.
     #[serde(skip_serializing_if = "FilesConfig::is_default")]
     pub files: FilesConfig,
+    /// Waves anyone can read at a public address (`[public_waves]`); off
+    /// by default.
+    #[serde(skip_serializing_if = "PublicWavesConfig::is_default")]
+    pub public_waves: PublicWavesConfig,
     /// Wave apps (`[apps]`); off by default, on in device mode's defaults.
     #[serde(skip_serializing_if = "AppsConfig::is_default")]
     pub apps: AppsConfig,
@@ -460,6 +466,7 @@ impl Default for Config {
             web_push: WebPushConfig::default(),
             planner: PlannerConfig::default(),
             files: FilesConfig::default(),
+            public_waves: PublicWavesConfig::default(),
             apps: AppsConfig::default(),
             webrtc: WebRtcConfig::default(),
             ledger: LedgerConfig::default(),
@@ -1053,6 +1060,9 @@ impl Config {
             return invalid(message);
         }
         if let Err(message) = self.files.validate() {
+            return invalid(message);
+        }
+        if let Err(message) = self.public_waves.validate() {
             return invalid(message);
         }
         if let Err(message) = self.apps.validate() {

@@ -1764,3 +1764,86 @@ async fn reactions_travel_between_servers_and_stay_their_persons() {
     a.stop().await;
     b.stop().await;
 }
+
+/// A participant's server shows its copy of a wave to anyone, though it
+/// does not host the wave; the host shows nothing, and its participants
+/// are told through the conversation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_participants_server_makes_its_copy_public() {
+    let site_a = Site::new(Some(A));
+    let site_b = Site::new(None);
+    let mut config_a = site_a.config(&[&site_b]);
+    config_a.public_waves.enabled = true;
+    let mut config_b = site_b.config(&[&site_a]);
+    config_b.public_waves.enabled = true;
+    let a = Node::start(config_a).await;
+    let b = Node::start(config_b).await;
+    let alice_token = a.token("alice").await;
+    let bob_token = b.token("bob").await;
+    let (wave, wavelet, _blip) = a.create_wave(&alice_token, &[&a.address("alice")]).await;
+    let root = name(&wave, &wavelet);
+    a.run(
+        &alice_token,
+        json!([add_participant(&wave, &wavelet, &b.address("bob"))]),
+    )
+    .await;
+    converged((&a, &alice_token), (&b, &bob_token), &wave, &wavelet).await;
+
+    // Bob, on B, makes it public there.
+    let path = format!("/p/{wave}");
+    let answer = b
+        .http
+        .post(b.url("/waves/public"))
+        .bearer_auth(&bob_token)
+        .json(&json!({"wave": wave, "mode": "link"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 200);
+    let answer: Value = answer.json().await.unwrap();
+    assert_eq!(answer["path"], path.as_str());
+
+    // B shows it, with names and no addresses; A, the host, does not.
+    let page = b.http.get(b.url(&path)).send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    let html = page.text().await.unwrap();
+    assert!(!html.contains(&a.address("alice")), "{html}");
+    assert!(!html.contains(&b.address("bob")), "{html}");
+    assert_eq!(a.http.get(a.url(&path)).send().await.unwrap().status(), 404);
+
+    // Alice's server has it in the conversation: public at B.
+    let said = |node: &Node| {
+        let (root, domain) = (root.clone(), b.domain.clone());
+        let server = node.server().clone();
+        async move {
+            server
+                .with_wavelet(&root, |data| {
+                    data.document("public").is_some_and(|doc| {
+                        doc.content()
+                            .to_xml_string()
+                            .contains(&format!("at=\"{domain}\""))
+                    })
+                })
+                .await
+                .unwrap()
+                == Some(true)
+        }
+    };
+    wait_until("A knows the wave is public at B", || said(&a)).await;
+
+    // Private again: gone at B, and from the conversation at A.
+    let answer = b
+        .http
+        .post(b.url("/waves/public"))
+        .bearer_auth(&bob_token)
+        .json(&json!({"wave": wave, "mode": "off"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 200);
+    assert_eq!(b.http.get(b.url(&path)).send().await.unwrap().status(), 404);
+    wait_until("A knows it is private again", || async { !said(&a).await }).await;
+
+    a.stop().await;
+    b.stop().await;
+}

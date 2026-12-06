@@ -27,6 +27,7 @@ mod ledger_handlers;
 mod person_handlers;
 mod probe_handlers;
 mod profile_handlers;
+mod public_handlers;
 mod search_handlers;
 mod secret_address;
 mod wave_handlers;
@@ -84,6 +85,8 @@ pub struct AppInner {
     pub planner: Option<crate::planner::Planner>,
     /// Emoji reactions to messages (`reactions`).
     pub reactions: crate::reactions::Reactions,
+    /// Waves anyone can read; `None` unless `[public_waves] enabled`.
+    pub public_waves: Option<crate::public_waves::PublicWaves>,
     /// Wave apps; `None` unless `[apps] enabled`.
     #[cfg(feature = "apps")]
     pub apps: Option<crate::apps::AppManager>,
@@ -92,6 +95,8 @@ pub struct AppInner {
     /// Set by federation: answers `/federation/probe`.
     remote_probe: std::sync::OnceLock<Arc<dyn RemoteProbe>>,
     probe_limiter: std::sync::Mutex<crate::auth::rate_limit::WindowLimiter>,
+    /// Requests for public pages and their files, per client address.
+    public_limiter: std::sync::Mutex<crate::auth::rate_limit::WindowLimiter>,
     /// Requests for calendar files, per client address.
     calendar_limiter: std::sync::Mutex<crate::auth::rate_limit::WindowLimiter>,
     /// Posts to inbox addresses, per client address.
@@ -267,11 +272,19 @@ impl AppState {
             #[cfg(feature = "apps")]
             rtc,
         });
+        let public_waves = config.public_waves.enabled.then(|| {
+            crate::public_waves::PublicWaves::new(server.clone(), config.public_waves.indexing)
+        });
         AppState(Arc::new(AppInner {
             // Validated with the config; an invalid entry trusts nobody.
             trusted_proxies: config.trusted_proxy_nets().unwrap_or_default(),
             config,
             reactions: crate::reactions::Reactions::new(server.clone()),
+            public_waves,
+            public_limiter: std::sync::Mutex::new(crate::auth::rate_limit::WindowLimiter::new(
+                public_handlers::REQUESTS_PER_TEN_MINUTES,
+                10 * 60 * 1000,
+            )),
             server,
             auth,
             frontend,
@@ -737,6 +750,12 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
     } else {
         Router::new()
     };
+    // Absent unless public waves are on.
+    let public = if state.config.public_waves.enabled {
+        public_handlers::routes()
+    } else {
+        Router::new()
+    };
     // Absent unless Files is on.
     let files = if state.config.files.enabled {
         files_handlers::routes()
@@ -859,6 +878,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(calendar)
         .merge(inbox)
         .merge(files)
+        .merge(public)
         .merge(dav)
         .merge(extra)
         .layer(DefaultBodyLimit::max(state.config.http_max_body_size))

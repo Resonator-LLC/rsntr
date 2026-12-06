@@ -338,6 +338,17 @@ pub(super) async fn download(
         Ok(metadata) => metadata,
         Err(response) => return response,
     };
+    serve_attachment(&state, &method, &request, &metadata).await
+}
+
+/// The bytes of an attachment the caller was found to be allowed to
+/// read.
+pub(super) async fn serve_attachment(
+    state: &AppState,
+    method: &Method,
+    request: &HeaderMap,
+    metadata: &AttachmentMetadata,
+) -> Response {
     let (file, length) = match state.attachments.open_file(&metadata.id).await {
         Ok(Some(opened)) => opened,
         Ok(None) => return not_found(),
@@ -349,7 +360,7 @@ pub(super) async fn download(
         etag: metadata.etag(),
     };
     tracing::debug!(attachment = %metadata.id, "serving attachment");
-    serve_file(&request, &method, served, file, length).await
+    serve_file(request, method, served, file, length).await
 }
 
 /// `GET /thumbnail/<id>`: the stored thumbnail of an image attachment, or
@@ -373,6 +384,18 @@ pub(super) async fn thumbnail(
         Ok(metadata) => metadata,
         Err(response) => return response,
     };
+    serve_thumbnail(&state, &method, &request, &metadata).await
+}
+
+/// The thumbnail of an attachment the caller was found to be allowed to
+/// read, or the stand-in picture.
+pub(super) async fn serve_thumbnail(
+    state: &AppState,
+    method: &Method,
+    request: &HeaderMap,
+    metadata: &AttachmentMetadata,
+) -> Response {
+    let (method, request) = (method.clone(), request.clone());
     let etag = metadata.etag();
     if metadata.image.is_some() {
         let (file, length) = match state.attachments.open_thumbnail(&metadata.id).await {

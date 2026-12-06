@@ -166,6 +166,14 @@ pub(super) async fn session(State(state): State<AppState>, context: Context) -> 
     if state.config.files.webdav {
         body["webdav"] = json!(true);
     }
+    // Waves anyone can read (`/waves/public`), and whether they may be
+    // offered to search engines.
+    if let Some(public) = &state.public_waves {
+        body["public_waves"] = json!(true);
+        if public.indexing() {
+            body["public_indexing"] = json!(true);
+        }
+    }
     // Device mode only: one person's device, signed in by its app.
     if let Some(device) = super::device_handlers::session_info(&state) {
         body["mode"] = json!("device");

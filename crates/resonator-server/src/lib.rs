@@ -43,6 +43,7 @@ pub mod metrics;
 pub mod planner;
 pub mod profile;
 pub mod public_address;
+pub mod public_waves;
 pub mod reactions;
 pub mod rpc;
 pub mod search;

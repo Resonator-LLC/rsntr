@@ -62,6 +62,13 @@ relay = "https://psh.rsntr.net"
 # inbox_max_bytes = 26214400
 # inbox_posts_per_hour = 60
 
+# Public waves (docs/public-waves.md): a participant can make a wave
+# readable by anyone at /p/<domain>/<wave id>; with indexing, also offered
+# to search engines (/robots.txt, /sitemap.xml, /llms.txt). Off.
+# [public_waves]
+# enabled = true
+# indexing = false
+
 # Wave apps run here for every account of the domain: a cap that fits the
 # droplet (each instance up to its manifest's memory_mb, 64 by default).
 [apps]

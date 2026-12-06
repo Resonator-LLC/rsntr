@@ -71,6 +71,13 @@ zone = "UTC"
 enabled = true
 webdav = true
 
+# Public waves (docs/public-waves.md): a participant can make a wave
+# readable by anyone at /p/<domain>/<wave id>. Not offered to search
+# engines here: /robots.txt sends every robot away.
+[public_waves]
+enabled = true
+indexing = false
+
 # AI agents: off. Registration is open here, so an agent must be paid from
 # the asker's balance, never by the operator. With the ledger on that is
 # the rule: every answer debits the asker, and an agent without a price

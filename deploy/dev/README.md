@@ -18,6 +18,9 @@ It is kept like a second production server:
   made by the server in the data directory and is part of the backup.
 - Files is on, with its read-only WebDAV mount at `/dav/` (`[files]`,
   `docs/files.md`).
+- Public waves are on, without indexing (`[public_waves]`,
+  `docs/public-waves.md`): anyone with the address reads a wave a
+  participant made public, and search engines are sent away.
 - No AI agent is configured. With the ledger on, an agent is paid from
   the asker's balance, so open registration cannot spend the operator's
   money. The template has the shape of an agent as a comment; the

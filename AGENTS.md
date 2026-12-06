@@ -95,7 +95,8 @@ cd client && npx playwright install chromium webkit && \
   hash), so a wave never moves host. Never write code that renames domains
   in stored data.
 - **Off by default.** Federation, person mode, push, Web Push, the ledger,
-  the planner job and the inbox address are off unless configured; with
+  the planner job, the inbox address and public waves
+  (`docs/public-waves.md`) are off unless configured; with
   them off nothing of them runs and behavior is unchanged.
 - **Ledger words.** The code says `ledger`, `balance` and `ledger entry`.
   The unit has no name in code: a balance is a whole number of the

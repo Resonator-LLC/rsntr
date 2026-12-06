@@ -130,6 +130,8 @@ on. Each line names the switch and where it is described.
 | Calendar address (`/calendar/<token>.ics`) | `[planner] calendar = true` | [`docs/reminders.md`](docs/reminders.md) |
 | Inbox address (`/inbox/<token>`) | `[planner] inbox = true` | [`docs/inbox-address.md`](docs/inbox-address.md) |
 | Wave apps | `[apps] enabled = true` | [Wave apps](#wave-apps), [`docs/wave-apps.md`](docs/wave-apps.md) |
+| Public waves: a participant makes a wave readable by anyone at `/p/...` | `[public_waves] enabled = true` | [`docs/public-waves.md`](docs/public-waves.md) |
+| Public waves offered to search engines and language models | `[public_waves] indexing = true` | [`docs/public-waves.md`](docs/public-waves.md) |
 
 Notes:
 

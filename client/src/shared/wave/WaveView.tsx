@@ -37,6 +37,7 @@ import { BackIcon } from "./icons";
 import { LazyActivator } from "./lazyViews";
 import { MentionPopup } from "./MentionPopup";
 import { pendingThread } from "./pendingThread";
+import { PUBLIC_WAVELET, type PublicWavesUi, watchPublicPlaces } from "./publicWave";
 import { ReactionStore, waveReactionSource } from "./reactions";
 import { ConversationStore } from "./store";
 import { type BlipViewFactory, defaultBlipViewFactory } from "./viewFactory";
@@ -90,6 +91,11 @@ export interface WaveViewProps {
    * of this wave (`WaveApi.setReaction`); without it reactions are only shown.
    */
   readonly setReaction?: (waveletId: string, blipId: string, emoji: string, on: boolean) => Promise<number>;
+  /**
+   * Asks and sets whether anyone can read this wave on the user's server
+   * (`WaveApi.publicState`); without it the Share dialog has no such part.
+   */
+  readonly publicWaves?: PublicWavesUi;
   /** Finds waves to link to; without it the editor has no wave chooser. */
   readonly searchWaves?: (query: string) => Promise<readonly Digest[]>;
   /** The server answers at `/w+<id>` for its waves: links to them are given in that form. */
@@ -208,6 +214,8 @@ export function WaveView(props: WaveViewProps) {
     return () => offs.forEach((off) => off());
   }, [wave]);
 
+  /** Stops following where the wave is public. */
+  const unwatchPublic = useRef<() => void>(() => {});
   const ui = useMemo((): WaveUi | null => {
     const waveletId = parseWaveletId(props.waveletId);
     const target = waveletId !== null && wave.view.wavelet(waveletId) !== null ? { waveletId } : {};
@@ -292,6 +300,11 @@ export function WaveView(props: WaveViewProps) {
     });
     const mentionKeys: WaveUi["mentionKeys"] = { current: null };
     const dialog: WaveUi["dialog"] = signal(null);
+    const publicPlaces: WaveUi["publicPlaces"] = signal([]);
+    unwatchPublic.current();
+    unwatchPublic.current = watchPublicPlaces(wave, store.waveletId, (places) => {
+      publicPlaces.value = places;
+    });
     return {
       store,
       announcer,
@@ -309,6 +322,9 @@ export function WaveView(props: WaveViewProps) {
       directory: props.directory ?? null,
       probe: props.probe ?? null,
       reactions,
+      // The root conversation is what a public page shows.
+      publicWaves: store.waveletId.id === PUBLIC_WAVELET ? (props.publicWaves ?? null) : null,
+      publicPlaces,
       reactionPicker: signal(null),
       menu: signal(null),
       participantCard: signal(null),
@@ -390,6 +406,7 @@ export function WaveView(props: WaveViewProps) {
     return () => {
       ui.store.dispose();
       ui.reactions.dispose();
+      unwatchPublic.current();
       ui.announcer.dispose();
       ui.lazy.dispose();
     };

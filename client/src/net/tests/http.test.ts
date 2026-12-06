@@ -206,6 +206,31 @@ describe("session", () => {
     }
   });
 
+  test("getSession tells whether waves can be public, and indexed", async () => {
+    const base = { domain: "a.example", id: "seed", websocket_address: "x:1" };
+    const { api: both } = api(json({ ...base, public_waves: true, public_indexing: true }));
+    const session = await both.getSession();
+    expect([session.publicWaves, session.publicIndexing]).toEqual([true, true]);
+    const { api: links } = api(json({ ...base, public_waves: true }));
+    expect((await links.getSession()).publicIndexing).toBe(undefined);
+    // Indexing means nothing without public waves.
+    const { api: none } = api(json({ ...base, public_indexing: true }));
+    const off = await none.getSession();
+    expect([off.publicWaves, off.publicIndexing]).toEqual([undefined, undefined]);
+  });
+
+  test("the public state of a wave is asked with its id encoded, and set", async () => {
+    const answer = { mode: "link", path: "/p/a.example/w+1", indexing: false };
+    const { api: http, calls } = api(json(answer), json({ ...answer, mode: "off" }), json({ mode: "all", path: "/" }));
+    expect(await http.publicState("a.example/w+1")).toEqual(answer);
+    expect(calls[0]?.url).toBe("http://wave.test:9898/waves/public?wave=a.example%2Fw%2B1");
+    expect((await http.setPublicState("a.example/w+1", "off")).mode).toBe("off");
+    expect(calls[1]?.method).toBe("POST");
+    expect(JSON.parse(String(calls[1]?.body))).toEqual({ wave: "a.example/w+1", mode: "off" });
+    // A mode this client does not know is not taken for one it does.
+    expect(await rejection(http.publicState("a.example/w+1"))).toBeInstanceOf(InvalidResponseError);
+  });
+
   test("getSession tells whether the server federates", async () => {
     const { api: http } = api(
       json({ domain: "a.example", id: "seed", websocket_address: "x:1", federation: true }),

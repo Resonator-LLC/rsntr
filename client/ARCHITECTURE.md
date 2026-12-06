@@ -698,6 +698,23 @@ wave view, in `WaveUi.reactions`). The user's changes go to the server by
 in the background, kept while there is no connection. The whole design is
 in `docs/reactions.md`.
 
+## Share and public waves
+
+The "+" beside the participants opens Share (`ShareDialog` in
+`shared/wave/chrome.tsx`, dialog kind `share`): the box that adds people
+with its suggestions, the people of the wave with Remove, the link for
+participants, and, where the server has public waves
+(`SessionInfo.publicWaves`, passed by `WavePanel` as the optional
+`publicWaves` of `WaveView`), "Public": off, anyone with the link, and
+search engines too where the server offers that. The state is asked of
+and set on the server (`WaveHttpApi.publicState`, `setPublicState`);
+leaving "off" is confirmed first. The "Public" mark beside the
+participants is read from the data document `public` of the root
+conversation (`shared/wave/publicWave.ts`, `WaveUi.publicPlaces`), so
+every participant sees it on any server. The public page itself is the
+server's, not the client's. The whole design is in
+`docs/public-waves.md`.
+
 ## Copy and Move of a message
 
 The menu of a message has Copy and Move. Either one holds the message

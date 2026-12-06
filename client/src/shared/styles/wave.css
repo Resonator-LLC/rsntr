@@ -867,6 +867,95 @@
   color: var(--c-ok);
   min-height: 1.2em;
 }
+/* ---- sharing: the link and whether anyone can read the wave ---- */
+
+.wave-share-people {
+  margin-top: var(--sp-3);
+}
+.wave-share-people-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 11em;
+  overflow-y: auto;
+}
+.wave-share-people-list > li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0;
+}
+.wave-share-people-list .suggestion-text {
+  flex: 1;
+  min-width: 0;
+}
+.wave-share-link {
+  margin-top: var(--sp-3);
+}
+.wave-public {
+  min-width: 0;
+  margin: var(--sp-3) 0 0;
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-2);
+}
+.wave-public > legend {
+  padding: 0 var(--sp-1);
+  font-weight: 600;
+}
+.wave-public-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0;
+  cursor: pointer;
+}
+.wave-public-choice > input {
+  flex: none;
+  margin-top: 0.25em;
+}
+.wave-public-label {
+  display: block;
+}
+.wave-public-hint {
+  display: block;
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+}
+.wave-public-confirm {
+  margin-top: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--c-warning);
+  border-radius: var(--radius-1);
+  background: var(--c-warning-soft);
+}
+.wave-public-confirm > p {
+  margin: 0 0 var(--sp-2);
+}
+.wave-public-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.wave-public-link {
+  margin-top: var(--sp-2);
+}
+/* The mark of a wave anyone can read, beside its participants. */
+.wave-public-mark {
+  flex: none;
+  margin-inline-start: var(--sp-1);
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--c-warning);
+  border-radius: 999px;
+  background: var(--c-warning-soft);
+  color: var(--c-warning);
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  cursor: pointer;
+}
+
 .wave-upload-status {
   display: flex;
   align-items: center;

@@ -106,6 +106,10 @@ export interface SessionInfo {
    * server that does not say; it still refuses a larger one itself (413).
    */
   readonly attachmentMaxSize?: number;
+  /** A participant can make a wave readable by anyone (docs/public-waves.md). */
+  readonly publicWaves?: boolean;
+  /** A public wave can be offered to search engines here. */
+  readonly publicIndexing?: boolean;
 }
 
 /** What `/session` tells about a device node. */
@@ -746,6 +750,8 @@ export class WaveHttpApi {
       ...(body["files"] === true ? { files: true } : {}),
       ...(body["webdav"] === true ? { webdav: true } : {}),
       ...attachmentMaxSize(body["attachment_max_size"]),
+      ...(body["public_waves"] === true ? { publicWaves: true } : {}),
+      ...(body["public_waves"] === true && body["public_indexing"] === true ? { publicIndexing: true } : {}),
     };
   }
 
@@ -1035,6 +1041,25 @@ export class WaveHttpApi {
     return response.status;
   }
 
+  /** `GET /waves/public`: whether the wave is public on this server, and where. */
+  async publicState(waveId: string): Promise<PublicWaveState> {
+    const response = await this.transport.expectOk(`/waves/public?wave=${encodeURIComponent(waveId)}`);
+    return publicWaveState(response);
+  }
+
+  /**
+   * `POST /waves/public`: makes the wave readable by anyone on this
+   * server (`link`), also offered to search engines (`indexed`), or
+   * private again (`off`). For a participant of the wave only.
+   */
+  async setPublicState(waveId: string, mode: PublicWaveState["mode"]): Promise<PublicWaveState> {
+    const response = await this.transport.expectOk("/waves/public", {
+      method: "POST",
+      json: { wave: waveId, mode },
+    });
+    return publicWaveState(response);
+  }
+
   /**
    * `POST /waves/delete`: deletes a wave for the signed-in user for good.
    * They leave it and their state of it goes; the wave itself is deleted
@@ -1117,6 +1142,24 @@ function origins<K extends string>(key: K, value: unknown): Partial<Record<K, re
 }
 
 /** The `attachment_max_size` of `/session`: a whole number of bytes, at least 1. */
+/** What `/waves/public` answers (`shared/wave/publicWave.ts` has the meaning). */
+export interface PublicWaveState {
+  readonly mode: "off" | "link" | "indexed";
+  /** The path of the public page on the server. */
+  readonly path: string;
+  /** Whether "indexed" can be chosen on the server. */
+  readonly indexing: boolean;
+}
+
+function publicWaveState(response: RawResponse): PublicWaveState {
+  const body = jsonObject(response);
+  const mode = body["mode"];
+  if (mode !== "off" && mode !== "link" && mode !== "indexed") {
+    throw new InvalidResponseError(response.url, response.text, new TypeError("unknown public mode"));
+  }
+  return { mode, path: stringField(body, "path", response), indexing: body["indexing"] === true };
+}
+
 function attachmentMaxSize(value: unknown): { attachmentMaxSize?: number } {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 ? { attachmentMaxSize: value } : {};
 }

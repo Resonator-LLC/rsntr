@@ -10,6 +10,7 @@ import type { ProfileStore } from "../profiles/profileStore";
 import { WaveId } from "../../model/id";
 import { ContinueWaveNotice, isRemoteWave } from "./ContinueWave";
 import { BackIcon } from "./icons";
+import type { PublicMode } from "./publicWave";
 import { sharedWaves } from "./sharedWaves";
 import { WavePreviews } from "./wavePreviews";
 import type { WaveTarget } from "./target";
@@ -180,6 +181,14 @@ export function WavePanel(props: WavePanelProps) {
           ? {
               setReaction: (waveletId: string, blipId: string, emoji: string, on: boolean) =>
                 client.api.setReaction(waveId, waveletId, blipId, emoji, on),
+            }
+          : {})}
+        {...(session?.publicWaves === true
+          ? {
+              publicWaves: {
+                get: () => client.api.publicState(waveId),
+                set: (mode: PublicMode) => client.api.setPublicState(waveId, mode),
+              },
             }
           : {})}
         borrowWave={async (id) => {

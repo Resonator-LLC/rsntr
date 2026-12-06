@@ -41,6 +41,12 @@ import {
 } from "./icons";
 import { MuteIcon, RestoreIcon, TrashIcon } from "../icons";
 import { parseParticipantInput } from "./participants";
+import {
+  describePublicPlaces,
+  type PublicMode,
+  type PublicState,
+  type PublicWavesUi,
+} from "./publicWave";
 import { describePending, pendingThread } from "./pendingThread";
 import { EmojiPicker } from "../emoji/EmojiPicker";
 import { Popup } from "./Popup";
@@ -77,6 +83,7 @@ export function shortDomain(domain: string): string {
 export function ParticipantsBar() {
   const ui = useUi();
   const participants = ui.store.participants.value;
+  const publicPlaces = ui.publicPlaces.value;
   return (
     <div class="wave-participants" role="group" aria-label="Participants">
       <ul class="wave-participant-list">
@@ -112,14 +119,29 @@ export function ParticipantsBar() {
       <button
         type="button"
         class="icon-btn wave-add-participant"
-        aria-label="Add participant"
-        title="Add participant"
+        aria-label="Share: add people, copy the link, make it public"
+        title="Share"
+        aria-haspopup="dialog"
         onClick={() => {
-          ui.dialog.value = { kind: "addParticipant" };
+          ui.dialog.value = { kind: "share" };
         }}
       >
         <PlusIcon />
       </button>
+      {publicPlaces.length > 0 ? (
+        <button
+          type="button"
+          class="wave-public-mark"
+          title={describePublicPlaces(publicPlaces)}
+          aria-label={`Public. ${describePublicPlaces(publicPlaces)}`}
+          aria-haspopup="dialog"
+          onClick={() => {
+            ui.dialog.value = { kind: "share" };
+          }}
+        >
+          Public
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -212,7 +234,173 @@ export function describeProbe(state: ProbeState, domain: string): string {
   }
 }
 
-function AddParticipantDialog({ onClose }: { onClose: () => void }) {
+/** A link to copy: the address, a Copy button and what came of it. */
+function CopyRow({ id, url }: { id: string; url: string }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
+  const copy = (): void => {
+    const done = (ok: boolean): void => setCopied(ok ? "yes" : "failed");
+    const fallback = (): void => {
+      inputRef.current?.select();
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      }
+      done(ok);
+    };
+    if (navigator.clipboard?.writeText !== undefined) {
+      navigator.clipboard.writeText(url).then(() => done(true), fallback);
+    } else {
+      fallback();
+    }
+  };
+  return (
+    <>
+      <div class="wave-link-row">
+        <input
+          id={id}
+          ref={inputRef}
+          class="input"
+          type="text"
+          readOnly
+          value={url}
+          onFocus={(event) => (event.currentTarget as HTMLInputElement).select()}
+        />
+        <button type="button" class="btn" data-action="copy" onClick={copy}>
+          <CopyIcon />
+          Copy
+        </button>
+      </div>
+      <div class="wave-link-status" role="status">
+        {copied === "yes" ? "Copied" : copied === "failed" ? "Could not copy; select the text and copy it" : ""}
+      </div>
+    </>
+  );
+}
+
+const PUBLIC_CHOICES: readonly { readonly mode: PublicMode; readonly label: string; readonly hint: string }[] = [
+  { mode: "off", label: "Off", hint: "Only the participants read this wave." },
+  { mode: "link", label: "Anyone with the link", hint: "Whoever has the address reads it. Nothing lists it." },
+  {
+    mode: "indexed",
+    label: "Search engines and AI too",
+    hint: "As with the link, and search engines and language models may find and keep it.",
+  },
+];
+
+/** Whether anyone can read the wave, and the choice of it (`publicWave.ts`). */
+function PublicSection({ publicWaves }: { publicWaves: PublicWavesUi }) {
+  const [state, setState] = useState<PublicState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** The choice waiting for a yes: making a private wave public. */
+  const [asked, setAsked] = useState<PublicMode | null>(null);
+  /** The choice being sent: shown as chosen until the server answers. */
+  const [sent, setSent] = useState<PublicMode | null>(null);
+  useEffect(() => {
+    let current = true;
+    publicWaves.get().then(
+      (found) => {
+        if (current) {
+          setState(found);
+        }
+      },
+      () => {
+        if (current) {
+          setError("Could not ask the server whether this wave is public.");
+        }
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [publicWaves]);
+  const save = (mode: PublicMode): void => {
+    setAsked(null);
+    setSent(mode);
+    setSaving(true);
+    setError(null);
+    publicWaves.set(mode).then(
+      (next) => {
+        setState(next);
+        setSent(null);
+        setSaving(false);
+      },
+      (cause: unknown) => {
+        setSent(null);
+        setSaving(false);
+        setError(cause instanceof Error && cause.message !== "" ? cause.message : "The server did not take the change.");
+      },
+    );
+  };
+  const choose = (mode: PublicMode): void => {
+    if (state === null || saving || mode === state.mode) {
+      return;
+    }
+    // Out of private is asked once more; back, and between the public ones, is not.
+    if (state.mode === "off") {
+      setAsked(mode);
+    } else {
+      save(mode);
+    }
+  };
+  const url = state !== null && typeof location !== "undefined" ? `${location.origin}${state.path}` : "";
+  return (
+    <fieldset class="wave-public" data-mode={state?.mode ?? "unknown"} disabled={state === null || saving}>
+      <legend>Public</legend>
+      {PUBLIC_CHOICES.filter((choice) => choice.mode !== "indexed" || state?.indexing === true).map((choice) => (
+        <label key={choice.mode} class="wave-public-choice">
+          <input
+            type="radio"
+            name="wave-public-mode"
+            value={choice.mode}
+            checked={(asked ?? sent ?? state?.mode) === choice.mode}
+            onChange={() => choose(choice.mode)}
+          />
+          <span>
+            <span class="wave-public-label">{choice.label}</span>
+            <span class="wave-public-hint">{choice.hint}</span>
+          </span>
+        </label>
+      ))}
+      {asked !== null ? (
+        <div class="wave-public-confirm" role="alertdialog" aria-label="Make this wave public?">
+          <p>
+            Anyone will read every message of this wave, with the names of its participants (not their addresses) and
+            its files. Private replies stay private. Everyone in the wave sees that it is public.
+          </p>
+          <div class="wave-public-confirm-actions">
+            <button type="button" class="btn" data-action="public-cancel" onClick={() => setAsked(null)}>
+              Keep it private
+            </button>
+            <button type="button" class="btn btn-primary" data-action="public-confirm" onClick={() => save(asked)}>
+              Make it public
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {state !== null && state.mode !== "off" ? (
+        <div class="field wave-public-link">
+          <label for="wave-public-input">The public address, read only for whoever opens it:</label>
+          <CopyRow id="wave-public-input" url={url} />
+        </div>
+      ) : null}
+      {error !== null ? (
+        <div class="field-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+    </fieldset>
+  );
+}
+
+/**
+ * Sharing a wave: adding people, the link for them, and whether anyone
+ * can read it. Opened by the "+" of the participants.
+ */
+function ShareDialog({ onClose }: { onClose: () => void }) {
   const ui = useUi();
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -302,11 +490,11 @@ function AddParticipantDialog({ onClose }: { onClose: () => void }) {
     setError(null);
   };
   return (
-    <Dialog title="Add participant" onClose={onClose}>
+    <Dialog title="Share" onClose={onClose}>
       <form onSubmit={submit}>
-        <div class="dialog-body">
+        <div class="dialog-body wave-share">
           <div class="field">
-            <label for="wave-add-participant-input">Name or address (separate several with commas):</label>
+            <label for="wave-add-participant-input">Add people: name or address (separate several with commas):</label>
             <input
               id="wave-add-participant-input"
               class="input"
@@ -317,7 +505,7 @@ function AddParticipantDialog({ onClose }: { onClose: () => void }) {
               value={value}
               aria-invalid={error !== null}
               aria-describedby={error !== null ? "wave-add-participant-error" : undefined}
-              aria-controls={ui.directory !== null ? "wave-add-participant-suggestions" : undefined}
+              aria-controls={ui.directory !== null && suggestions.length > 0 ? "wave-add-participant-suggestions" : undefined}
               onInput={(event) => {
                 setValue((event.currentTarget as HTMLInputElement).value);
                 setError(null);
@@ -409,6 +597,42 @@ function AddParticipantDialog({ onClose }: { onClose: () => void }) {
               )}
             </div>
           ) : null}
+          <div class="wave-share-people">
+            <div class="suggestions-title" id="wave-share-people-title">
+              In this wave
+            </div>
+            <ul class="wave-share-people-list" aria-labelledby="wave-share-people-title">
+              {participants.map((address) => (
+                <li key={address} data-address={address}>
+                  <Avatar profiles={ui.profiles} address={address} size="sm" decorative />
+                  <span class="suggestion-text">
+                    <span class="suggestion-name">{ui.profiles.get(address).name}</span>
+                    <span class="suggestion-address">{address}</span>
+                  </span>
+                  <button
+                    type="button"
+                    class="btn"
+                    data-action="remove-participant"
+                    aria-label={`Remove ${ui.profiles.get(address).name}`}
+                    onClick={() => {
+                      if (address === ui.viewer) {
+                        ui.dialog.value = { kind: "removeSelf", address };
+                      } else {
+                        ui.store.removeParticipant(address);
+                      }
+                    }}
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div class="field wave-share-link">
+            <label for="wave-share-link-input">The link for the participants (they sign in to open it):</label>
+            <CopyRow id="wave-share-link-input" url={ui.linkForWave()} />
+          </div>
+          {ui.publicWaves !== null ? <PublicSection publicWaves={ui.publicWaves} /> : null}
         </div>
         <div class="dialog-actions">
           <button type="button" class="btn" onClick={onClose}>
@@ -1104,8 +1328,8 @@ export function Dialogs() {
       return <LinkDialog blipId={dialog.blipId} onClose={close} />;
     case "waveLink":
       return <WaveLinkDialog onClose={close} />;
-    case "addParticipant":
-      return <AddParticipantDialog onClose={close} />;
+    case "share":
+      return <ShareDialog onClose={close} />;
     case "attachment":
       return <AttachmentDialog file={dialog.file} onClose={close} />;
     case "app":

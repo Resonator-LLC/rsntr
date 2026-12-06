@@ -11,6 +11,7 @@ import type { WaveAppsUi } from "../waveapps/AppView";
 import type { WaveAttachments } from "./attachments";
 import type { LazyActivator } from "./lazyViews";
 import type { ReactionStore } from "./reactions";
+import type { PublicPlace, PublicWavesUi } from "./publicWave";
 import type { ConversationStore } from "./store";
 import type { BlipViewFactory } from "./viewFactory";
 import type { WavePreviews } from "./wavePreviews";
@@ -21,7 +22,8 @@ export type DialogState =
   | { readonly kind: "link"; readonly blipId: string | null }
   /** Choosing a wave to link to from the blip being edited. */
   | { readonly kind: "waveLink" }
-  | { readonly kind: "addParticipant" }
+  /** The people of the wave, its link and whether anyone can read it. */
+  | { readonly kind: "share" }
   | { readonly kind: "removeSelf"; readonly address: string }
   | { readonly kind: "attachment"; readonly file: File }
   | { readonly kind: "app"; readonly file: File }
@@ -52,6 +54,10 @@ export interface WaveUi {
   readonly probe: ((address: string) => Promise<ProbeResult>) | null;
   /** The emoji reactions of the conversation. */
   readonly reactions: ReactionStore;
+  /** Asks and sets whether anyone can read the wave; null where the server has no public waves, or for a private reply. */
+  readonly publicWaves: PublicWavesUi | null;
+  /** The servers that show the wave to anyone, as the conversation says. */
+  readonly publicPlaces: Signal<readonly PublicPlace[]>;
   /** The blip an emoji is being chosen for. */
   readonly reactionPicker: Signal<(AnchoredState & { readonly blipId: string }) | null>;
   /** The blip whose menu is open. */

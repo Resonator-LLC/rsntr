@@ -31,6 +31,23 @@ export const ReplyIcon = () => (
   </Icon>
 );
 
+export const MoveIcon = () => (
+  <Icon>
+    <path d="M4 7v10a2 2 0 0 0 2 2h5" />
+    <path d="M4 7h6l2 2h8v3" />
+    <path d="M14 17h7" />
+    <path d="M18 14l3 3-3 3" />
+  </Icon>
+);
+
+export const PasteIcon = () => (
+  <Icon>
+    <path d="M9 5H6.5A1.5 1.5 0 0 0 5 6.5v12A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-12A1.5 1.5 0 0 0 17.5 5H15" />
+    <rect x="9" y="3.5" width="6" height="3" rx="1" />
+    <path d="M9 12h6M9 15.5h4" />
+  </Icon>
+);
+
 export const EditIcon = () => (
   <Icon>
     <path d="M4 20l1-4L16 5l3 3L8 19z" />

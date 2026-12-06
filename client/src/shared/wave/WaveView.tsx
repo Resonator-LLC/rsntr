@@ -30,12 +30,13 @@ import { noteAllowed, type WaveAppsUi } from "../waveapps/AppView";
 import type { WaveTarget } from "./target";
 import type { ProfileStore } from "../profiles/profileStore";
 import { AttachmentIdGenerator, WaveAttachments } from "./attachments";
-import { BlipMenu, Dialogs, ParticipantCard, ParticipantsBar, TagsBar, Toolbar } from "./chrome";
+import { BlipMenu, Dialogs, HeldBar, ParticipantCard, ParticipantsBar, TagsBar, Toolbar } from "./chrome";
 import { ConversationView } from "./Conversation";
 import { type WaveUi, WaveUiContext } from "./context";
 import { BackIcon } from "./icons";
 import { LazyActivator } from "./lazyViews";
 import { MentionPopup } from "./MentionPopup";
+import { pendingThread } from "./pendingThread";
 import { ConversationStore } from "./store";
 import { type BlipViewFactory, defaultBlipViewFactory } from "./viewFactory";
 import { waveRefOfUrl } from "./waveLinks";
@@ -78,6 +79,11 @@ export interface WaveViewProps {
   readonly onWaveChanged: () => void;
   readonly onNavigate: (target: WaveTarget) => void;
   readonly linkFor: (target: WaveTarget) => string;
+  /**
+   * Another wave of the user, open until released: where a message held
+   * for Copy or Move is pasted from. Without it only this wave's are.
+   */
+  readonly borrowWave?: (waveId: string) => Promise<{ readonly wave: OpenWave; release(): void }>;
   /** Finds waves to link to; without it the editor has no wave chooser. */
   readonly searchWaves?: (query: string) => Promise<readonly Digest[]>;
   /** The server answers at `/w+<id>` for its waves: links to them are given in that form. */
@@ -226,10 +232,40 @@ export function WaveView(props: WaveViewProps) {
         return { author: meta.author, parentAuthor: parent === null ? null : (storeRef.blipMeta(parent)?.author ?? null) };
       },
     });
+    const federation =
+      props.probe !== undefined && props.localDomain !== null ? { localDomain: props.localDomain } : null;
+    const attachments =
+      props.attachmentService !== null
+        ? new WaveAttachments(props.attachmentService, wave.waveId, federation)
+        : null;
+    const idGenerator =
+      props.idSeed !== null && props.localDomain !== null
+        ? new AttachmentIdGenerator(props.localDomain, props.idSeed, true)
+        : new AttachmentIdGenerator("local", Math.random().toString(36).slice(2, 12));
+    const service = props.attachmentService;
     const store = new ConversationStore(wave, observable, {
       onChanged: notify,
       onRemoteBlipAdded: (blipId) => announcer.add(blipId),
       onWaveDeleted: () => propsRef.current.onClose(),
+      ...(props.borrowWave !== undefined ? { borrowWave: props.borrowWave } : {}),
+      // A pasted message's files: read from their wave, uploaded again as files of this one.
+      ...(service !== null && attachments !== null
+        ? {
+            copyAttachment: async (fromWaveId: string, attachmentId: string): Promise<string> => {
+              const from = new WaveAttachments(service, ModernIdSerialiser.INSTANCE.deserialiseWaveId(fromWaveId), federation);
+              const [info, response] = await Promise.all([
+                from.info(attachmentId),
+                fetch(from.attachmentUrl(attachmentId), { credentials: "include" }),
+              ]);
+              if (!response.ok) {
+                throw new Error(`status ${response.status}`);
+              }
+              const id = idGenerator.next();
+              await attachments.upload(id, await response.blob(), info?.fileName ?? "file");
+              return id;
+            },
+          }
+        : {}),
     });
     storeRef = store;
     const serialiser = ModernIdSerialiser.INSTANCE;
@@ -237,18 +273,6 @@ export function WaveView(props: WaveViewProps) {
     const waveletIdString = serialiser.serialiseWaveletId(store.waveletId);
     const mentionKeys: WaveUi["mentionKeys"] = { current: null };
     const dialog: WaveUi["dialog"] = signal(null);
-    const attachments =
-      props.attachmentService !== null
-        ? new WaveAttachments(
-            props.attachmentService,
-            wave.waveId,
-            props.probe !== undefined && props.localDomain !== null ? { localDomain: props.localDomain } : null,
-          )
-        : null;
-    const idGenerator =
-      props.idSeed !== null && props.localDomain !== null
-        ? new AttachmentIdGenerator(props.localDomain, props.idSeed, true)
-        : new AttachmentIdGenerator("local", Math.random().toString(36).slice(2, 12));
     return {
       store,
       announcer,
@@ -519,6 +543,13 @@ export function WaveView(props: WaveViewProps) {
         }
         store.startEditing(focused);
         break;
+      case "Escape":
+        // Lets go of a message held for Copy or Move.
+        if (pendingThread.peek() === null || store.pasting.peek()) {
+          return;
+        }
+        pendingThread.value = null;
+        break;
       case "Delete":
         if (!event.shiftKey || command || focused === null) {
           return;
@@ -602,6 +633,7 @@ export function WaveView(props: WaveViewProps) {
             </button>
           </div>
         ) : null}
+        <HeldBar />
         <div
           class="wave-scroll"
           ref={(el) => {

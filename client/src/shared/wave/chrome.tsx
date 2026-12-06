@@ -31,6 +31,8 @@ import {
   InboxIcon,
   InlineReplyIcon,
   LinkIcon,
+  MoveIcon,
+  PasteIcon,
   PlusIcon,
   ReplyIcon,
   UnreadIcon,
@@ -38,6 +40,7 @@ import {
 } from "./icons";
 import { MuteIcon, RestoreIcon, TrashIcon } from "../icons";
 import { parseParticipantInput } from "./participants";
+import { describePending, pendingThread } from "./pendingThread";
 import { Popup } from "./Popup";
 import { ROOT_THREAD } from "./traversal";
 import { editorToolbar } from "./viewFactory";
@@ -675,7 +678,10 @@ export function Toolbar({ tools }: { tools?: ComponentChildren }) {
 
 // ---- blip menu ----
 
-/** The menu of a blip: Reply, Edit or Done, Delete, Link (`MenuController`). */
+/**
+ * The menu of a blip: Reply, Edit or Done, Delete, Link (`MenuController`),
+ * and Copy, Move and, while a message is held, Paste as reply.
+ */
 export function BlipMenu() {
   const ui = useUi();
   const store = ui.store;
@@ -685,6 +691,7 @@ export function BlipMenu() {
   }
   const { blipId, anchor } = menu;
   const editing = store.editingId.value === blipId;
+  const pending = pendingThread.value;
   const close = (): void => {
     ui.menu.value = null;
   };
@@ -739,9 +746,70 @@ export function BlipMenu() {
             <LinkIcon />
             Link
           </button>
+          <button type="button" class="menu-item" role="menuitem" data-action="copy" onClick={act(() => store.holdThread(blipId, "copy"))}>
+            <CopyIcon />
+            Copy
+          </button>
+          <button type="button" class="menu-item" role="menuitem" data-action="move" onClick={act(() => store.holdThread(blipId, "move"))}>
+            <MoveIcon />
+            Move
+          </button>
+          {pending !== null ? (
+            <button
+              type="button"
+              class="menu-item"
+              role="menuitem"
+              data-action="paste"
+              disabled={store.pasting.value}
+              onClick={act(() => void store.pasteThread({ replyTo: blipId }))}
+            >
+              <PasteIcon />
+              Paste as reply
+            </button>
+          ) : null}
         </>
       )}
     </Popup>
+  );
+}
+
+/** While a message is held for Copy or Move: what is held, Paste at end, Cancel. */
+export function HeldBar() {
+  const ui = useUi();
+  const pending = pendingThread.value;
+  if (pending === null) {
+    return null;
+  }
+  const pasting = ui.store.pasting.value;
+  return (
+    <div class="notice wave-held" role="status" data-testid="wave-held">
+      <span>
+        {describePending(pending)}
+        {pasting ? "..." : ". Open the menu of a message to paste it as a reply."}
+      </span>
+      <span class="wave-held-actions">
+        <button
+          type="button"
+          class="btn btn-ghost"
+          data-action="paste-end"
+          disabled={pasting}
+          onClick={() => void ui.store.pasteThread({ atEnd: true })}
+        >
+          Paste at end
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost"
+          data-action="cancel-held"
+          disabled={pasting}
+          onClick={() => {
+            pendingThread.value = null;
+          }}
+        >
+          Cancel
+        </button>
+      </span>
+    </div>
   );
 }
 

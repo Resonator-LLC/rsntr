@@ -686,6 +686,36 @@ Pitfalls:
   (`e2e/app/a11y.spec.ts`) checks the Agenda and the item editor with
   axe; add a new view there.
 
+## Copy and Move of a message
+
+The menu of a message has Copy and Move. Either one holds the message
+with the replies under it (`shared/wave/pendingThread.ts`, one signal for
+the whole application, so it lasts while the user opens another wave).
+While it is held, the menu of every message has "Paste as reply" and the
+wave shows a bar with "Paste at end" and "Cancel" (Escape cancels too).
+
+It is all done in the client, with ordinary operations
+(`shared/wave/copyThread.ts`; `ConversationStore.holdThread`,
+`pasteThread`). There is no server call for it.
+
+- The copy is new messages with new ids. Their author is the user who
+  pasted, their time is now, and they are unread for everyone.
+- The replies keep their shape, inline replies their places in the text.
+- Move is a copy, then the original is deleted once the server has the
+  copy. So a failure in between leaves the message twice, never nowhere.
+- The first message of a wave cannot be moved (it is the title), and a
+  message cannot be moved into its own replies. Both can be copied.
+- A file belongs to one wave for good. Pasting into another wave reads
+  each file and uploads it again as a file of that wave
+  (`StoreOptions.copyAttachment`, set up in `WaveView`). If a file cannot
+  be copied the message still shows the old one, the user is told, and a
+  Move keeps the original.
+- Not carried: private replies (conversations anchored at a message).
+  A wave app in a message is copied as it is and keeps showing the app
+  data of the wave it came from.
+- The wave the message is in is opened for the paste through
+  `sharedWaves` (`StoreOptions.borrowWave`, set up in `WavePanel`).
+
 ## Platform
 
 `platform/` holds what depends on where the page runs. Nothing in it

@@ -86,6 +86,23 @@
   margin: var(--sp-2) var(--sp-4) 0;
 }
 
+/* A message held for Copy or Move. */
+.wave-held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin: var(--sp-2) var(--sp-4) 0;
+  background: var(--c-accent-soft);
+  color: var(--c-accent);
+}
+
+.wave-held-actions {
+  display: flex;
+  gap: var(--sp-1);
+}
+
 /* ---- participants ---- */
 
 .wave-participants {

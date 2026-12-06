@@ -176,6 +176,12 @@ export function WavePanel(props: WavePanelProps) {
         onWaveChanged={props.onWaveChanged}
         onNavigate={props.onNavigate}
         linkFor={props.linkFor}
+        borrowWave={async (id) => {
+          // Counted: the wave may be shown elsewhere while it is read.
+          const waves = sharedWaves(client);
+          const wave = await waves.open(id);
+          return { wave, release: () => waves.release(wave) };
+        }}
         previews={previewsOf(client)}
         searchWaves={async (query) =>
           (await client.search(query.trim() === "" ? "in:inbox" : query, 0, MAX_WAVES_OFFERED)).digests

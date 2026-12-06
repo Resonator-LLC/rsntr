@@ -21,9 +21,11 @@ import type {
   ObservableConversation,
 } from "../../model/conversation";
 import type { DocOp } from "../../model/docop";
-import type { WaveletId } from "../../model/id";
+import { ModernIdSerialiser, type WaveletId } from "../../model/id";
 import { TRASH_FOLDER, ThreadState } from "../../model/supplement";
 import type { AppGadget, BlipView, DocumentOpEvent, EditorDocument } from "../editor/api";
+import { CopyError, type Place, type Side, copyThread, countThread, moveThread } from "./copyThread";
+import { pendingThread } from "./pendingThread";
 import { Reader, type ReadingSupplement, SimpleReadingSupplement } from "./reader";
 import { ROOT_THREAD, Traverser } from "./traversal";
 import type { FlatTree } from "./zoom";
@@ -122,6 +124,17 @@ export interface StoreOptions {
   readonly onRemoteBlipAdded?: (blipId: string) => void;
   /** This user deleted the last message: the wave is deleted (`deleteBlip`). */
   readonly onWaveDeleted?: () => void;
+  /**
+   * Another wave of the user, open for as long as it is not released: the
+   * wave a held message is pasted from (`pasteThread`). Without it only
+   * messages of this wave can be pasted.
+   */
+  readonly borrowWave?: (waveId: string) => Promise<{ readonly wave: OpenWave; release(): void }>;
+  /**
+   * Makes an attachment of another wave an attachment of this one;
+   * resolves to its new id (`pasteThread`).
+   */
+  readonly copyAttachment?: (fromWaveId: string, attachmentId: string) => Promise<string>;
 }
 
 type OpListener = (event: DocumentOpEvent) => void;
@@ -168,6 +181,8 @@ export class ConversationStore implements FlatTree {
   readonly hasConversation = signal(false);
   /** The last failure of an action, for display; null clears. */
   readonly error: Signal<string | null> = signal(null);
+  /** A held message is being pasted here (`pasteThread`). */
+  readonly pasting = signal(false);
 
   readonly waveletId: WaveletId;
   readonly target: ConversationTarget;
@@ -975,6 +990,108 @@ export class ConversationStore implements FlatTree {
     this.changed();
     if (deletesWave && this.blips.size === 0) {
       this.removeEveryone();
+    }
+  }
+
+  // ---- copy and move ----
+
+  private waveIdString(): string {
+    return ModernIdSerialiser.INSTANCE.serialiseWaveId(this.wave.waveId);
+  }
+
+  /**
+   * Holds a message with its replies for Copy or Move, until it is pasted
+   * (`pasteThread`, here or in another wave) or let go.
+   */
+  holdThread(blipId: string, mode: "copy" | "move"): void {
+    this.flush();
+    const count = countThread({ wave: this.wave, target: this.target }, blipId);
+    if (count === 0) {
+      return;
+    }
+    pendingThread.value = {
+      waveId: this.waveIdString(),
+      waveletId: this.waveletId,
+      blipId,
+      mode,
+      replies: count - 1,
+    };
+  }
+
+  /**
+   * Puts the held message with its replies under a blip of this
+   * conversation or at its end, and for Move deletes the original once
+   * the server has the copy. Then nothing is held and the focus is on the
+   * new message. A failure is reported (`error`) and the message stays
+   * held, unless it is gone.
+   */
+  async pasteThread(place: Place): Promise<void> {
+    const pending = pendingThread.peek();
+    if (pending === null || this.pasting.peek()) {
+      return;
+    }
+    this.flush();
+    this.pasting.value = true;
+    const dest: Side = { wave: this.wave, target: this.target };
+    let borrowed: { readonly wave: OpenWave; release(): void } | null = null;
+    try {
+      let sourceWave = this.wave;
+      if (pending.waveId !== this.waveIdString()) {
+        if (this.options.borrowWave === undefined) {
+          throw new CopyError("The wave of the message cannot be opened here.");
+        }
+        try {
+          borrowed = await this.options.borrowWave(pending.waveId);
+        } catch {
+          throw new CopyError("The wave of the message could not be opened.");
+        }
+        sourceWave = borrowed.wave;
+      }
+      const source: Side = { wave: sourceWave, target: { waveletId: pending.waveletId } };
+      if (countThread(source, pending.blipId) === 0) {
+        pendingThread.value = null;
+        throw new CopyError("The message is no longer there.");
+      }
+      const copyAttachment = this.options.copyAttachment;
+      const options =
+        copyAttachment === undefined
+          ? {}
+          : { copyAttachment: (id: string) => copyAttachment(pending.waveId, id) };
+      let result;
+      let kept = false;
+      if (pending.mode === "move") {
+        const moved = await moveThread(source, pending.blipId, dest, place, options);
+        result = moved;
+        kept = !moved.moved;
+      } else {
+        result = await copyThread(source, pending.blipId, dest, place, options);
+      }
+      if (pendingThread.peek() === pending) {
+        pendingThread.value = null;
+      }
+      if (this.disposed) {
+        return;
+      }
+      this.flush();
+      this.focus(result.blipId);
+      this.changed();
+      if (result.attachmentsLeft > 0) {
+        const files = result.attachmentsLeft === 1 ? "A file" : `${result.attachmentsLeft} files`;
+        this.error.value = `${files} could not be copied into this wave${
+          kept ? ", so the original message was kept" : ""
+        }.`;
+      }
+    } catch (error) {
+      if (!this.disposed) {
+        this.error.value =
+          error instanceof CopyError
+            ? error.message
+            : `The message could not be pasted: ${error instanceof Error ? error.message : String(error)}`;
+        this.options.onError?.(error);
+      }
+    } finally {
+      borrowed?.release();
+      this.pasting.value = false;
     }
   }
 

@@ -24,7 +24,7 @@ import type { AnchorHost, AppHost, BlipView } from "../editor/api";
 import { AppView } from "../waveapps/AppView";
 import { type WaveUi, WaveUiContext } from "./context";
 import { formatFullDate, formatPastDate } from "./dates";
-import { BackIcon, ChevronIcon, EditIcon, MoreIcon, PlusIcon, ReplyIcon } from "./icons";
+import { BackIcon, ChevronIcon, EditIcon, MoreIcon, PlusIcon, ReactIcon, ReplyIcon } from "./icons";
 import type { BlipVM, ConversationStore } from "./store";
 import { ROOT_THREAD } from "./traversal";
 import { WaveLinkCard } from "./WaveLinkCard";
@@ -33,6 +33,52 @@ import { isFlatThread, viewRootFor } from "./zoom";
 
 /** `UndercurrentShallowBlipRenderer.MAX_CONTRIBUTORS`. */
 const MAX_CONTRIBUTORS = 3;
+
+/** "Ann", "Ann and Bob", "Ann, Bob and 3 others". */
+function namesOf(ui: WaveUi, addresses: readonly string[]): string {
+  const names = addresses.map((address) => (address === ui.viewer ? "You" : ui.profiles.get(address).name));
+  // The user first.
+  names.sort((a, b) => Number(b === "You") - Number(a === "You"));
+  const shown = names.slice(0, 8);
+  const more = names.length - shown.length;
+  if (more > 0) {
+    return `${shown.join(", ")} and ${more} ${more === 1 ? "other" : "others"}`;
+  }
+  return shown.length <= 1 ? (shown[0] ?? "") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+}
+
+/** The emoji reactions to a message: one chip an emoji, with how many reacted; pressing one sets or removes the user's. */
+function Reactions({ ui, blipId, focused }: { ui: WaveUi; blipId: string; focused: boolean }) {
+  const list = ui.reactions.byBlip.value.get(blipId);
+  if (list === undefined || list.length === 0) {
+    return null;
+  }
+  const canReact = ui.reactions.canReact.value;
+  return (
+    <div class="blip-reactions" role="group" aria-label="Reactions">
+      {list.map((reaction) => {
+        const names = namesOf(ui, reaction.by);
+        return (
+          <button
+            key={reaction.emoji}
+            type="button"
+            class={`reaction${reaction.mine ? " reaction-mine" : ""}${reaction.pending ? " reaction-pending" : ""}`}
+            data-emoji={reaction.emoji}
+            aria-pressed={reaction.mine}
+            aria-label={`${reaction.emoji} ${reaction.by.length}: ${names}`}
+            title={names}
+            disabled={!canReact}
+            tabIndex={focused ? 0 : -1}
+            onClick={() => ui.reactions.toggle(blipId, reaction.emoji)}
+          >
+            <span class="reaction-emoji">{reaction.emoji}</span>
+            <span class="reaction-count">{reaction.by.length}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 function useUi(): WaveUi {
   const ui = useContext(WaveUiContext);
@@ -406,6 +452,7 @@ export const BlipItem = memo(function BlipItem({ id, depth, last }: BlipItemProp
         <div ref={hostRef} class="blip-content" />
         {portals}
         {editing || ui.previews === null ? null : <WavePreviewList ui={ui} refs={waveLinks} />}
+        <Reactions ui={ui} blipId={id} focused={focused} />
         {editing ? null : (
           // Always visible, so they are found; in the tab order of the
           // focused message only, so Tab does not stop at every message.
@@ -418,6 +465,22 @@ export const BlipItem = memo(function BlipItem({ id, depth, last }: BlipItemProp
               <EditIcon />
               Edit
             </button>
+            {ui.reactions.canReact.value ? (
+              <button
+                type="button"
+                class="blip-action"
+                data-action="react"
+                aria-haspopup="dialog"
+                tabIndex={focused ? 0 : -1}
+                onClick={(event) => {
+                  const anchor = event.currentTarget as HTMLElement;
+                  ui.reactionPicker.value = ui.reactionPicker.peek()?.blipId === id ? null : { blipId: id, anchor };
+                }}
+              >
+                <ReactIcon />
+                React
+              </button>
+            ) : null}
           </div>
         )}
       </article>

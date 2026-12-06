@@ -82,6 +82,8 @@ pub struct AppInner {
     /// The planner job (reminders, the calendar address); `None` unless
     /// `[planner]` sets one of them.
     pub planner: Option<crate::planner::Planner>,
+    /// Emoji reactions to messages (`reactions`).
+    pub reactions: crate::reactions::Reactions,
     /// Wave apps; `None` unless `[apps] enabled`.
     #[cfg(feature = "apps")]
     pub apps: Option<crate::apps::AppManager>,
@@ -269,6 +271,7 @@ impl AppState {
             // Validated with the config; an invalid entry trusts nobody.
             trusted_proxies: config.trusted_proxy_nets().unwrap_or_default(),
             config,
+            reactions: crate::reactions::Reactions::new(server.clone()),
             server,
             auth,
             frontend,
@@ -850,6 +853,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             axum::routing::post(person_handlers::continue_wave),
         )
         .route("/waves/delete", axum::routing::post(wave::delete_wave))
+        .route("/reactions", axum::routing::post(wave::set_reaction))
         .merge(ledger_handlers::routes(&state))
         .merge(web_push)
         .merge(calendar)

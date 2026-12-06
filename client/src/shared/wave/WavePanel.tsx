@@ -176,6 +176,12 @@ export function WavePanel(props: WavePanelProps) {
         onWaveChanged={props.onWaveChanged}
         onNavigate={props.onNavigate}
         linkFor={props.linkFor}
+        {...(session?.reactions === true
+          ? {
+              setReaction: (waveletId: string, blipId: string, emoji: string, on: boolean) =>
+                client.api.setReaction(waveId, waveletId, blipId, emoji, on),
+            }
+          : {})}
         borrowWave={async (id) => {
           // Counted: the wave may be shown elsewhere while it is read.
           const waves = sharedWaves(client);

@@ -34,6 +34,7 @@ import {
   MoveIcon,
   PasteIcon,
   PlusIcon,
+  ReactIcon,
   ReplyIcon,
   UnreadIcon,
   UpIcon,
@@ -41,6 +42,7 @@ import {
 import { MuteIcon, RestoreIcon, TrashIcon } from "../icons";
 import { parseParticipantInput } from "./participants";
 import { describePending, pendingThread } from "./pendingThread";
+import { EmojiPicker } from "../emoji/EmojiPicker";
 import { Popup } from "./Popup";
 import { ROOT_THREAD } from "./traversal";
 import { editorToolbar } from "./viewFactory";
@@ -746,6 +748,20 @@ export function BlipMenu() {
             <LinkIcon />
             Link
           </button>
+          {ui.reactions.canReact.value ? (
+            <button
+              type="button"
+              class="menu-item"
+              role="menuitem"
+              data-action="react"
+              onClick={act(() => {
+                ui.reactionPicker.value = { blipId, anchor };
+              })}
+            >
+              <ReactIcon />
+              React
+            </button>
+          ) : null}
           <button type="button" class="menu-item" role="menuitem" data-action="copy" onClick={act(() => store.holdThread(blipId, "copy"))}>
             <CopyIcon />
             Copy
@@ -770,6 +786,30 @@ export function BlipMenu() {
         </>
       )}
     </Popup>
+  );
+}
+
+/** The emoji picker of the message being reacted to. */
+export function ReactionPicker() {
+  const ui = useUi();
+  const picker = ui.reactionPicker.value;
+  if (picker === null) {
+    return null;
+  }
+  const { blipId, anchor } = picker;
+  return (
+    <EmojiPicker
+      anchor={anchor}
+      onClose={() => {
+        ui.reactionPicker.value = null;
+      }}
+      onPick={(emoji) => {
+        // Choosing one the user already reacted with leaves it set.
+        if (!ui.reactions.of(blipId).some((r) => r.emoji === emoji && r.mine)) {
+          ui.reactions.toggle(blipId, emoji);
+        }
+      }}
+    />
   );
 }
 

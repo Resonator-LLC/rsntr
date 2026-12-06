@@ -130,6 +130,12 @@ impl WaveServer {
                 outcome.purged.push(name.clone());
                 outcome.attachments.extend(attachments);
             }
+            // Its reactions go with it.
+            if let Some(react) = crate::reactions::react_wavelet(name)
+                && self.purge_wavelet(&react).await?.is_some()
+            {
+                outcome.purged.push(react);
+            }
         }
 
         // Wave apps' stores: the user's own, and everyone's once the wave

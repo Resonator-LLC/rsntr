@@ -166,6 +166,18 @@ enum Command {
         wave: String,
         address: String,
     },
+    /// React to a blip with an emoji, or take your reaction away.
+    React {
+        #[arg(allow_hyphen_values = true)]
+        wave: String,
+        #[arg(allow_hyphen_values = true)]
+        blip: String,
+        /// One emoji.
+        emoji: String,
+        /// Take the reaction away.
+        #[arg(long)]
+        remove: bool,
+    },
     /// Mark a wave, or one blip of it, read.
     MarkRead {
         #[arg(allow_hyphen_values = true)]
@@ -420,6 +432,20 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             (
                 "remove_participant",
                 json!({"wave_id": wave, "address": address}),
+                account,
+            )
+        }
+        Command::React {
+            wave,
+            blip,
+            emoji,
+            remove,
+        } => {
+            let account = account()?;
+            let wave = wave_id(&account, &wave);
+            (
+                "react",
+                json!({"wave_id": wave, "blip_id": blip_id(&blip), "emoji": emoji, "remove": remove}),
                 account,
             )
         }

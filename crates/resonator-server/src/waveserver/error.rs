@@ -95,6 +95,9 @@ pub enum SubmitError {
     /// The delta conflicts with concurrent deltas (`TransformException`).
     #[error("{0}")]
     Transform(#[source] WaveTransformError),
+    /// The delta does what its author may not do in this wavelet.
+    #[error("{0}")]
+    Refused(String),
     /// The delta does not apply to the wavelet (`OperationException`).
     #[error("{0}")]
     Operation(#[source] WaveletOperationError),

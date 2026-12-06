@@ -10,6 +10,7 @@ import type { ProfileStore } from "../profiles/profileStore";
 import type { WaveAppsUi } from "../waveapps/AppView";
 import type { WaveAttachments } from "./attachments";
 import type { LazyActivator } from "./lazyViews";
+import type { ReactionStore } from "./reactions";
 import type { ConversationStore } from "./store";
 import type { BlipViewFactory } from "./viewFactory";
 import type { WavePreviews } from "./wavePreviews";
@@ -49,6 +50,10 @@ export interface WaveUi {
   readonly directory: ((query: string) => Promise<readonly DirectoryEntry[]>) | null;
   /** With federation: asks whether an address of another domain can be added; null without. */
   readonly probe: ((address: string) => Promise<ProbeResult>) | null;
+  /** The emoji reactions of the conversation. */
+  readonly reactions: ReactionStore;
+  /** The blip an emoji is being chosen for. */
+  readonly reactionPicker: Signal<(AnchoredState & { readonly blipId: string }) | null>;
   /** The blip whose menu is open. */
   readonly menu: Signal<(AnchoredState & { readonly blipId: string }) | null>;
   /** The participant whose card is open. */

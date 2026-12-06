@@ -432,6 +432,8 @@ impl LocalWaveletContainer {
             return Err(SubmitError::EmptyDelta(version));
         }
         let delta = deserialize_delta(&protocol_delta).map_err(invalid_delta)?;
+        // A reactions wavelet: a person's reactions are theirs to change.
+        crate::reactions::check_delta(&self.shared.name, &delta).map_err(SubmitError::Refused)?;
         let current = state.current_version().clone();
         let transformed = self.maybe_transform(state, &delta, &current).await?;
         let timestamp = self.clock.now_millis();

@@ -347,6 +347,122 @@
   height: 1rem;
 }
 
+/* ---- emoji reactions ---- */
+
+.blip-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  padding-block: var(--sp-1);
+}
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 1.75rem;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.reaction:hover:not(:disabled) {
+  background: var(--c-surface-3);
+}
+.reaction:disabled {
+  cursor: default;
+}
+.reaction-mine {
+  border-color: var(--c-accent);
+  color: var(--c-text);
+}
+/* Not on the server yet. */
+.reaction-pending {
+  border-style: dashed;
+}
+.reaction-emoji {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.emoji-picker {
+  width: min(21rem, calc(100vw - 1rem));
+  padding: var(--sp-2);
+}
+.emoji-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  height: min(22rem, calc(100vh - 6rem));
+}
+/* On a phone: at the top, where the keyboard does not cover it. */
+@media (pointer: coarse) and (max-width: 40rem) {
+  .emoji-picker {
+    top: 3.5rem !important;
+    left: 0.5rem !important;
+    width: calc(100vw - 1rem);
+  }
+  .emoji-picker-body {
+    height: min(22rem, 45vh);
+  }
+}
+.emoji-search {
+  width: 100%;
+  min-height: 2rem;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-1);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font: inherit;
+}
+/* Smaller, and iOS zooms the page in on the field. */
+@media (pointer: coarse) {
+  .emoji-search {
+    font-size: 16px;
+  }
+}
+.emoji-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.emoji-group {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 12rem;
+}
+.emoji-group-name {
+  margin: var(--sp-2) 0 var(--sp-1);
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.25rem, 1fr));
+}
+.emoji-btn {
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.emoji-btn:hover,
+.emoji-btn:focus-visible {
+  background: var(--c-surface-3);
+}
+.emoji-empty {
+  margin: var(--sp-3) 0;
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+}
+
 .blip-content {
   padding: var(--sp-0) 0 var(--sp-1);
   min-height: 1.45em;

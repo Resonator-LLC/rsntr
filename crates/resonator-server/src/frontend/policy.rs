@@ -35,6 +35,9 @@ pub struct DefaultPolicy;
 /// The prefix of app wavelet ids (`apps::wavelet`).
 const APP_WAVELET_PREFIX: &str = "app+";
 
+/// The prefix of reactions wavelet ids (`reactions`).
+const REACT_WAVELET_PREFIX: &str = crate::reactions::REACT_WAVELET_PREFIX;
+
 impl DefaultPolicy {
     fn owns(participant: &ParticipantId, wavelet_name: &WaveletName) -> bool {
         let wavelet_id = &wavelet_name.wavelet_id;
@@ -58,6 +61,15 @@ impl WaveletPolicy for DefaultPolicy {
         if wavelet_name.wavelet_id.id().starts_with(APP_WAVELET_PREFIX) {
             return Err(format!(
                 "{wavelet_name} is written by its app, not by clients"
+            ));
+        }
+        if wavelet_name
+            .wavelet_id
+            .id()
+            .starts_with(REACT_WAVELET_PREFIX)
+        {
+            return Err(format!(
+                "{wavelet_name} is written by the server, not by clients"
             ));
         }
         if Self::owns(participant, wavelet_name) {
@@ -109,5 +121,21 @@ mod tests {
         let app = name("app+g1");
         assert!(policy.may_access(&alice, &app));
         assert!(policy.may_submit(&alice, &app).is_err());
+    }
+
+    #[test]
+    fn reactions_wavelets_are_read_but_not_written_by_clients() {
+        let alice = ParticipantId::of("alice@example.com").unwrap();
+        let policy = DefaultPolicy;
+        for react in ["react+root", "react+Ab_9"] {
+            assert!(policy.may_access(&alice, &name(react)), "{react}");
+            assert!(
+                policy
+                    .may_submit(&alice, &name(react))
+                    .unwrap_err()
+                    .contains("written by the server"),
+                "{react}"
+            );
+        }
     }
 }

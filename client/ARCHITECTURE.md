@@ -686,6 +686,18 @@ Pitfalls:
   (`e2e/app/a11y.spec.ts`) checks the Agenda and the item editor with
   axe; add a new view there.
 
+## Emoji reactions
+
+Under a message, one chip per emoji with how many reacted; pressing one
+sets or removes the user's own, and "React" (beside Reply and Edit, and in
+the message menu) opens the picker (`shared/emoji/`). The reactions are in
+a wavelet beside the conversation, which the client only reads
+(`shared/wave/reactions.ts`: `readReactions`, and `ReactionStore`, one per
+wave view, in `WaveUi.reactions`). The user's changes go to the server by
+`POST /reactions` through a queue in `ReactionStore`: shown at once, sent
+in the background, kept while there is no connection. The whole design is
+in `docs/reactions.md`.
+
 ## Copy and Move of a message
 
 The menu of a message has Copy and Move. Either one holds the message

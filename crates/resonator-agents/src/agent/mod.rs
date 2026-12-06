@@ -1867,6 +1867,7 @@ mod tests {
                             mentions: Vec::new(),
                             attachments: Vec::new(),
                             unread: false,
+                            reactions: Vec::new(),
                         },
                     )
                 })

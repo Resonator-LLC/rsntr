@@ -62,6 +62,7 @@ const API_PREFIXES = [
   "/waves/host-status",
   "/waves/continue",
   "/waves/delete",
+  "/reactions",
   "/ledger",
   "/push",
   "/calendar",

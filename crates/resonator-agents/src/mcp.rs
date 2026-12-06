@@ -221,6 +221,18 @@ const TOOLS: &[ToolDef] = &[
         },
     },
     ToolDef {
+        name: "react",
+        writes: true,
+        description: "React to a blip with one emoji, as yourself, or with remove take your reaction away. Any emoji, one of each per blip; read_wave shows the reactions of each blip. A reaction is not a message: nobody is notified and nothing becomes unread.",
+        schema: || {
+            json!({"type": "object", "properties": {
+            "wave_id": wave_param(), "blip_id": {"type": "string"},
+            "emoji": {"type": "string", "description": "One emoji, such as \u{1F44D}"},
+            "remove": {"type": "boolean"}
+        }, "required": ["wave_id", "blip_id", "emoji"]})
+        },
+    },
+    ToolDef {
         name: "set_title",
         writes: true,
         description: "Set a wave's title. It holds until someone edits the first line of the wave in the web client, which then renames the wave to that line.",
@@ -597,7 +609,10 @@ async fn call_tool(
                 arg(arguments, "blip_id"),
                 arg(arguments, "thread_id"),
                 budget,
-                Some(&state.attachments),
+                tools::With {
+                    attachments: Some(&state.attachments),
+                    reactions: Some(&state.reactions),
+                },
             )
             .await;
         }
@@ -710,6 +725,22 @@ async fn call_tool(
         "delete_blip" => {
             let (wave, wavelet) = wavelet()?;
             tools::delete_blip(runner, &wave, &wavelet, required(arguments, "blip_id")?).await?
+        }
+        "react" => {
+            let (wave, wavelet) = wavelet()?;
+            tools::react(
+                runner,
+                &state.reactions,
+                &wave,
+                &wavelet,
+                required(arguments, "blip_id")?,
+                required(arguments, "emoji")?,
+                arguments
+                    .get("remove")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            )
+            .await?
         }
         "set_title" => {
             let (wave, wavelet) = wavelet()?;

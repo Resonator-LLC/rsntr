@@ -30,13 +30,14 @@ import { noteAllowed, type WaveAppsUi } from "../waveapps/AppView";
 import type { WaveTarget } from "./target";
 import type { ProfileStore } from "../profiles/profileStore";
 import { AttachmentIdGenerator, WaveAttachments } from "./attachments";
-import { BlipMenu, Dialogs, HeldBar, ParticipantCard, ParticipantsBar, TagsBar, Toolbar } from "./chrome";
+import { BlipMenu, Dialogs, HeldBar, ParticipantCard, ParticipantsBar, ReactionPicker, TagsBar, Toolbar } from "./chrome";
 import { ConversationView } from "./Conversation";
 import { type WaveUi, WaveUiContext } from "./context";
 import { BackIcon } from "./icons";
 import { LazyActivator } from "./lazyViews";
 import { MentionPopup } from "./MentionPopup";
 import { pendingThread } from "./pendingThread";
+import { ReactionStore, waveReactionSource } from "./reactions";
 import { ConversationStore } from "./store";
 import { type BlipViewFactory, defaultBlipViewFactory } from "./viewFactory";
 import { waveRefOfUrl } from "./waveLinks";
@@ -84,6 +85,11 @@ export interface WaveViewProps {
    * for Copy or Move is pasted from. Without it only this wave's are.
    */
   readonly borrowWave?: (waveId: string) => Promise<{ readonly wave: OpenWave; release(): void }>;
+  /**
+   * Sets or removes the user's emoji reaction to a blip of a conversation
+   * of this wave (`WaveApi.setReaction`); without it reactions are only shown.
+   */
+  readonly setReaction?: (waveletId: string, blipId: string, emoji: string, on: boolean) => Promise<number>;
   /** Finds waves to link to; without it the editor has no wave chooser. */
   readonly searchWaves?: (query: string) => Promise<readonly Digest[]>;
   /** The server answers at `/w+<id>` for its waves: links to them are given in that form. */
@@ -271,6 +277,19 @@ export function WaveView(props: WaveViewProps) {
     const serialiser = ModernIdSerialiser.INSTANCE;
     const waveIdString = serialiser.serialiseWaveId(wave.waveId);
     const waveletIdString = serialiser.serialiseWaveletId(store.waveletId);
+    const setReaction = props.setReaction;
+    const reactions = new ReactionStore({
+      source: waveReactionSource(wave, store.waveletId),
+      viewer: props.viewer,
+      send:
+        setReaction !== undefined
+          ? (blipId, emoji, on) => setReaction(waveletIdString, blipId, emoji, on)
+          : null,
+      hosted: props.localDomain !== null && wave.waveId.domain === props.localDomain,
+      onRefused: (message) => {
+        store.error.value = message;
+      },
+    });
     const mentionKeys: WaveUi["mentionKeys"] = { current: null };
     const dialog: WaveUi["dialog"] = signal(null);
     return {
@@ -289,6 +308,8 @@ export function WaveView(props: WaveViewProps) {
       localDomain: props.localDomain,
       directory: props.directory ?? null,
       probe: props.probe ?? null,
+      reactions,
+      reactionPicker: signal(null),
       menu: signal(null),
       participantCard: signal(null),
       dialog,
@@ -368,6 +389,7 @@ export function WaveView(props: WaveViewProps) {
     }
     return () => {
       ui.store.dispose();
+      ui.reactions.dispose();
       ui.announcer.dispose();
       ui.lazy.dispose();
     };
@@ -651,6 +673,7 @@ export function WaveView(props: WaveViewProps) {
         </div>
         <TagsBar />
         <BlipMenu />
+        <ReactionPicker />
         <ParticipantCard />
         <Dialogs />
         <MentionPopup />

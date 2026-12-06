@@ -133,6 +133,8 @@ pub(super) async fn session(State(state): State<AppState>, context: Context) -> 
         // The largest attachment taken, in bytes, so that a client can
         // refuse a larger file before it sends it.
         "attachment_max_size": state.config.attachment_max_size,
+        // The server takes emoji reactions (`POST /reactions`).
+        "reactions": true,
     });
     // Where else one may register; only when configured.
     if state.config.registration_open() && !state.config.other_servers.is_empty() {
@@ -273,6 +275,85 @@ pub(super) async fn fetch(
                 })
             }),
         )
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub(super) struct ReactionBody {
+    wave: String,
+    /// The conversation, as a serialised wavelet id; default: the root one.
+    #[serde(default)]
+    wavelet: Option<String>,
+    blip: String,
+    emoji: String,
+    /// False takes the reaction away.
+    #[serde(default = "yes")]
+    on: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// `POST /reactions` `{"wave", "wavelet"?, "blip", "emoji", "on"?}`: sets
+/// or removes the caller's emoji reaction to a message
+/// ([`crate::reactions`]). 204, also when nothing changed; 400 for what is
+/// not an emoji; 403 if the caller is not on the conversation; 404 for a
+/// message that is not there; 409 where the wave has no reactions (yet).
+pub(super) async fn set_reaction(
+    State(state): State<AppState>,
+    context: Context,
+    axum::Json(body): axum::Json<ReactionBody>,
+) -> Response {
+    use crate::reactions::ReactionError;
+    let Some(identity) = context.identity.as_ref().filter(|i| i.can_read()) else {
+        return failure(StatusCode::FORBIDDEN, "Sign in first.");
+    };
+    if !identity.can_write() {
+        return failure(StatusCode::FORBIDDEN, "This sign-in cannot write.");
+    }
+    let Ok(wave_id) = WaveId::deserialise(&body.wave) else {
+        return failure(StatusCode::BAD_REQUEST, "Not a valid wave id.");
+    };
+    let wavelet_id = match body.wavelet.as_deref() {
+        // As the web client names it (`domain/id`), or in the legacy form.
+        Some(id) => {
+            match resonator_model::id::DualIdSerialiser::MODERN.deserialise_wavelet_id(id) {
+                Ok(id) => id,
+                Err(_) => return failure(StatusCode::BAD_REQUEST, "Not a valid wavelet id."),
+            }
+        }
+        None => match WaveletId::of(wave_id.domain(), "conv+root") {
+            Ok(id) => id,
+            Err(_) => return failure(StatusCode::BAD_REQUEST, "Not a valid wave id."),
+        },
+    };
+    let conversation = WaveletName::of(wave_id, wavelet_id);
+    match state
+        .reactions
+        .set(
+            &identity.participant,
+            &conversation,
+            &body.blip,
+            &body.emoji,
+            body.on,
+        )
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => {
+            let status = match &error {
+                ReactionError::NotEmoji => StatusCode::BAD_REQUEST,
+                ReactionError::NotParticipant => StatusCode::FORBIDDEN,
+                ReactionError::NoConversation | ReactionError::NoBlip => StatusCode::NOT_FOUND,
+                ReactionError::NotAvailable => StatusCode::CONFLICT,
+                ReactionError::Failed(cause) => {
+                    tracing::warn!(wavelet = %conversation, %cause, "cannot save a reaction");
+                    StatusCode::INTERNAL_SERVER_ERROR
+                }
+            };
+            failure(status, error.to_string())
+        }
     }
 }
 

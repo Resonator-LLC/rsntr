@@ -10,13 +10,14 @@
 //! unit at offset 0, so the visible text starts at 1).
 
 use async_trait::async_trait;
-use resonator_model::id::ParticipantId;
+use resonator_model::id::{ParticipantId, WaveletName};
 use resonator_robots::api::{JsonRpcResponse, OperationRequest};
 use resonator_robots::events::Reactor;
 use resonator_robots::ops::{OperationExecutor, Registry};
 use resonator_server::attachment::{
     AttachmentId, AttachmentMetadata, AttachmentService, wave_ref_to_wavelet_name,
 };
+use resonator_server::reactions::Reactions;
 use serde_json::{Value, json};
 
 use crate::outline::{RenderOptions, WaveView, render};
@@ -201,9 +202,17 @@ async fn stored_attachment(
     (metadata.wavelet_name().as_ref() == Some(&here)).then_some(metadata)
 }
 
+/// What a reader has besides the wave: without them `read_wave` shows
+/// files by their caption only, and no reactions.
+#[derive(Clone, Copy, Default)]
+pub struct With<'a> {
+    pub attachments: Option<&'a AttachmentService>,
+    pub reactions: Option<&'a Reactions>,
+}
+
 /// `read_wave`: the outline of a wave, of one blip or of one thread. With
 /// `attachments` the files attached in it are shown with their name, type
-/// and size; without, with their caption only.
+/// and size; with `reactions`, each blip's emoji reactions.
 pub async fn read_wave(
     runner: &dyn Runner,
     wave: &str,
@@ -211,9 +220,20 @@ pub async fn read_wave(
     blip_id: Option<&str>,
     thread_id: Option<&str>,
     budget: usize,
-    attachments: Option<&AttachmentService>,
+    with: With<'_>,
 ) -> ToolResult<String> {
+    let With {
+        attachments,
+        reactions,
+    } = with;
     let mut view = fetch_with(runner, wave, wavelet, true).await?;
+    if let (Some(reactions), Some(name)) = (reactions, wavelet_name(wave, wavelet)) {
+        for (blip, list) in reactions.of(runner.actor(), &name).await {
+            if let Some(info) = view.blips.get_mut(&blip) {
+                info.reactions = list.into_iter().map(|r| (r.emoji, r.by)).collect();
+            }
+        }
+    }
     if let Some(attachments) = attachments {
         for blip in view.blips.values_mut() {
             for attachment in &mut blip.attachments {
@@ -611,6 +631,34 @@ pub async fn delete_blip(runner: &dyn Runner, wave: &str, wavelet: &str, blip: &
     )
     .await?;
     Ok(json!({"deleted": blip}))
+}
+
+/// `react`: sets or removes the caller's emoji reaction to a blip.
+pub async fn react(
+    runner: &dyn Runner,
+    reactions: &Reactions,
+    wave: &str,
+    wavelet: &str,
+    blip: &str,
+    emoji: &str,
+    remove: bool,
+) -> ToolResult {
+    let name = wavelet_name(wave, wavelet).ok_or_else(|| format!("'{wave}' is not a wave id"))?;
+    reactions
+        .set(runner.actor(), &name, blip, emoji.trim(), !remove)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(if remove {
+        json!({"removed": emoji.trim(), "blip": blip})
+    } else {
+        json!({"reacted": emoji.trim(), "blip": blip})
+    })
+}
+
+/// The wavelet a tool's wave and wavelet ids name.
+fn wavelet_name(wave: &str, wavelet: &str) -> Option<WaveletName> {
+    let local = wavelet.rsplit('/').next().unwrap_or(wavelet);
+    wave_ref_to_wavelet_name(&format!("{wave}/~/{local}"))
 }
 
 /// `set_title`.

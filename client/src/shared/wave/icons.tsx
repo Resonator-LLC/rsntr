@@ -31,6 +31,14 @@ export const ReplyIcon = () => (
   </Icon>
 );
 
+export const ReactIcon = () => (
+  <Icon>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M8.5 14a4 4 0 0 0 7 0" />
+    <path d="M9 9.5v.5M15 9.5v.5" />
+  </Icon>
+);
+
 export const MoveIcon = () => (
   <Icon>
     <path d="M4 7v10a2 2 0 0 0 2 2h5" />

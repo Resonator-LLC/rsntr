@@ -275,6 +275,7 @@ impl App {
         if let Some(planner) = &state.planner {
             maintenance.extend(planner.spawn());
         }
+        maintenance.push(state.reactions.spawn());
         if let Some(welcome) = state.welcome.clone() {
             // Reserve the welcome robot's address before anyone registers.
             maintenance.push(tokio::spawn(async move {

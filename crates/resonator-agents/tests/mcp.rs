@@ -126,7 +126,7 @@ async fn protocol_conformance() {
     assert_eq!(status, 202);
     let (status, body) = mcp.legacy("tools/list", json!({})).await;
     assert_eq!(status, 200);
-    assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 14);
+    assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 15);
     assert!(body["result"].get("resultType").is_none());
 
     // Modern: discover, list, header checks, versions, unknown methods.
@@ -661,5 +661,98 @@ async fn files_are_attached_read_and_fetched_with_a_bearer_token() {
         )
         .await;
     assert!(is_error && text.contains("read scope"), "{text}");
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reactions_are_set_removed_and_read() {
+    let server = Server::start().await;
+    let alice = Mcp {
+        server: &server,
+        token: server.token("alice", &["read", "write"]).await,
+    };
+    let bob = Mcp {
+        server: &server,
+        token: server.token("bob", &["read", "write"]).await,
+    };
+    let reader = Mcp {
+        server: &server,
+        token: server.token("alice", &["read"]).await,
+    };
+    let (is_error, text) = alice
+        .tool(
+            "create_wave",
+            json!({"title": "Lunch", "text": "Friday?", "participants": ["bob@example.com"]}),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+    let created: Value = serde_json::from_str(&text).unwrap();
+    let wave = created["wave_id"].as_str().unwrap().to_owned();
+    let root = created["root_blip_id"].as_str().unwrap().to_owned();
+
+    let thumb = "\u{1F44D}";
+    for (who, emoji) in [(&alice, thumb), (&bob, thumb), (&bob, "\u{1F389}")] {
+        let (is_error, text) = who
+            .tool(
+                "react",
+                json!({"wave_id": wave, "blip_id": root, "emoji": emoji}),
+            )
+            .await;
+        assert!(!is_error, "{text}");
+        assert!(text.contains("reacted"), "{text}");
+    }
+    let (_, text) = bob.tool("read_wave", json!({"wave_id": wave})).await;
+    assert!(
+        text.contains(&format!(
+            "Reactions: {thumb} alice@example.com, bob@example.com; \u{1F389} bob@example.com"
+        )),
+        "{text}"
+    );
+
+    let (is_error, text) = bob
+        .tool(
+            "react",
+            json!({"wave_id": wave, "blip_id": root, "emoji": thumb, "remove": true}),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+    let (_, text) = alice.tool("read_wave", json!({"wave_id": wave})).await;
+    assert!(
+        text.contains(&format!(
+            "Reactions: {thumb} alice@example.com; \u{1F389} bob@example.com"
+        )),
+        "{text}"
+    );
+
+    // What is not an emoji, a blip that is not there, a token that cannot write.
+    let (is_error, text) = alice
+        .tool(
+            "react",
+            json!({"wave_id": wave, "blip_id": root, "emoji": "+1"}),
+        )
+        .await;
+    assert!(is_error && text.contains("not an emoji"), "{text}");
+    let (is_error, text) = alice
+        .tool(
+            "react",
+            json!({"wave_id": wave, "blip_id": "b+none", "emoji": thumb}),
+        )
+        .await;
+    assert!(is_error && text.contains("no longer there"), "{text}");
+    let (status, body) = reader
+        .call(
+            "tools/call",
+            json!({"name": "react", "arguments": {"wave_id": wave, "blip_id": root, "emoji": thumb}}),
+        )
+        .await;
+    assert!(
+        status != 200 || body["result"]["isError"] == true || body.get("error").is_some(),
+        "{body}"
+    );
+    let (_, text) = alice.tool("read_wave", json!({"wave_id": wave})).await;
+    assert!(
+        text.contains(&format!("Reactions: {thumb} alice@example.com;")),
+        "{text}"
+    );
     server.stop().await;
 }

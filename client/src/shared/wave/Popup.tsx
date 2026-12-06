@@ -13,6 +13,13 @@ export interface PopupProps {
   readonly role: "menu" | "dialog";
   readonly label: string;
   readonly class?: string;
+  /**
+   * Stays open when the page scrolls or the window changes size, and the
+   * focus goes to the popup, not into its first field. For a popup with a
+   * text field: on a phone the keyboard that comes for the field scrolls
+   * and resizes the page, which would close the popup at once.
+   */
+  readonly steady?: boolean;
   readonly children: ComponentChildren;
 }
 
@@ -23,7 +30,7 @@ function focusables(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input, [tabindex='0']")];
 }
 
-export function Popup({ anchor, onClose, role, label, class: extra, children }: PopupProps) {
+export function Popup({ anchor, onClose, role, label, class: extra, steady = false, children }: PopupProps) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -57,7 +64,7 @@ export function Popup({ anchor, onClose, role, label, class: extra, children }: 
     }
     el.style.setProperty("left", `${Math.round(left)}px`);
     el.style.setProperty("top", `${Math.round(Math.max(EDGE, top))}px`);
-    (focusables(el)[0] ?? el).focus({ preventScroll: true });
+    ((steady ? null : focusables(el)[0]) ?? el).focus({ preventScroll: true });
     return () => {
       if (typeof popover.hidePopover === "function") {
         try {
@@ -85,8 +92,10 @@ export function Popup({ anchor, onClose, role, label, class: extra, children }: 
       close();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", close);
+    if (!steady) {
+      document.addEventListener("scroll", onScroll, true);
+      window.addEventListener("resize", close);
+    }
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("scroll", onScroll, true);

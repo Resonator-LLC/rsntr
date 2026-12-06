@@ -66,6 +66,8 @@ export interface SessionInfo {
    * other domains can be added, and attachment ids name this domain.
    */
   readonly federation?: boolean;
+  /** Whether the server takes emoji reactions (`setReaction`). */
+  readonly reactions?: boolean;
   /**
    * Origins (`https://host[:port]`) besides the server's own that images
    * may come from, such as map tiles. Absent from servers that name none.
@@ -732,6 +734,7 @@ export class WaveHttpApi {
       registrationEnabled: body["registration_enabled"] === true,
       ...otherServers(body["other_servers"]),
       ...(body["federation"] === true ? { federation: true } : {}),
+      ...(body["reactions"] === true ? { reactions: true } : {}),
       ...origins("imageHosts", body["image_hosts"]),
       ...origins("placeSearchHosts", body["place_search_hosts"]),
       socketToken: typeof socketToken === "string" ? socketToken : null,
@@ -1016,6 +1019,20 @@ export class WaveHttpApi {
     await this.transport.expectOk(`/locale/?locale=${encodeURIComponent(locale)}`, {
       method: "POST",
     });
+  }
+
+  /**
+   * `POST /reactions`: sets (`on`) or removes the signed-in user's emoji
+   * reaction to a blip. Resolves to the status: 204 done; 400, 403, 404
+   * refused for good; 409 the wave cannot have reactions here. Rejects
+   * when the server could not be reached.
+   */
+  async setReaction(waveId: string, waveletId: string, blipId: string, emoji: string, on: boolean): Promise<number> {
+    const response = await this.transport.request("/reactions", {
+      method: "POST",
+      json: { wave: waveId, wavelet: waveletId, blip: blipId, emoji, on },
+    });
+    return response.status;
   }
 
   /**

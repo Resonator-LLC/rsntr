@@ -54,6 +54,9 @@ pub struct BlipInfo {
     /// Not read yet by whoever fetched the wave (`unreadBlipIds`, when
     /// asked for with `returnUnread`).
     pub unread: bool,
+    /// The emoji reactions to the blip: each emoji and who reacted with
+    /// it. Filled in by the reader that has them (`tools::read_wave`).
+    pub reactions: Vec<(String, Vec<String>)>,
 }
 
 /// A wavelet's conversation, from a `robot.fetchWave` response.
@@ -164,6 +167,7 @@ impl WaveView {
                         mentions: mentions_of(&blip["annotations"]),
                         attachments: attachments_of(&blip["elements"]),
                         unread: unread.contains(id),
+                        reactions: Vec::new(),
                     },
                 );
             }
@@ -414,6 +418,14 @@ fn render_blip(view: &WaveView, id: &str, depth: usize, mark: bool, max_text: us
     }
     for attachment in &blip.attachments {
         out.push_str(&format!("{indent}  {}\n", attachment_line(attachment)));
+    }
+    if !blip.reactions.is_empty() {
+        let reactions: Vec<String> = blip
+            .reactions
+            .iter()
+            .map(|(emoji, by)| format!("{emoji} {}", by.join(", ")))
+            .collect();
+        out.push_str(&format!("{indent}  Reactions: {}\n", reactions.join("; ")));
     }
     out
 }
@@ -680,6 +692,7 @@ mod tests {
                     mentions: Vec::new(),
                     attachments: Vec::new(),
                     unread: false,
+                    reactions: Vec::new(),
                 },
             );
         }

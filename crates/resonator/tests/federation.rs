@@ -1628,3 +1628,139 @@ async fn wave_apps_on_two_servers_talk_over_the_app_channel() {
     a.stop().await;
     b.stop().await;
 }
+
+impl Node {
+    /// `POST /reactions` as the token's user; returns the status.
+    async fn react(&self, token: &str, wave: &str, blip: &str, emoji: &str, on: bool) -> u16 {
+        self.http
+            .post(self.url("/reactions"))
+            .bearer_auth(token)
+            .json(&json!({"wave": wave, "blip": blip, "emoji": emoji, "on": on}))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    }
+
+    /// The reactions to a blip as `who` sees them here: `emoji:name,name`.
+    async fn reactions(&self, who: &ParticipantId, root: &WaveletName, blip: &str) -> Vec<String> {
+        let all = self
+            .app
+            .as_ref()
+            .unwrap()
+            .state()
+            .reactions
+            .of(who, root)
+            .await;
+        all.get(blip)
+            .map(|list| {
+                list.iter()
+                    .map(|r| {
+                        let names: Vec<&str> =
+                            r.by.iter().map(|a| a.split('@').next().unwrap()).collect();
+                        format!("{}:{}", r.emoji, names.join(","))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reactions_travel_between_servers_and_stay_their_persons() {
+    use resonator_server::reactions::{person_doc, react_wavelet};
+    use resonator_server::waveserver::WaveletProvider as _;
+    const THUMB: &str = "\u{1F44D}";
+    const FAMILY: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    let (_site_a, _site_b, a, b) = pair().await;
+    let alice_token = a.token("alice").await;
+    let bob_token = b.token("bob").await;
+    let (alice, bob) = (
+        ParticipantId::new_unchecked(&a.address("alice")),
+        ParticipantId::new_unchecked(&b.address("bob")),
+    );
+    let (wave, wavelet, blip) = a.create_wave(&alice_token, &[&a.address("alice")]).await;
+    let root = name(&wave, &wavelet);
+    let react = react_wavelet(&root).unwrap();
+    // Only Alice: nothing is made yet.
+    assert!(a.server().get_snapshot(&react).await.unwrap().is_none());
+
+    // Bob of B joins: A, the host, makes the reactions wavelet (B could
+    // not), and B gets it.
+    a.run(
+        &alice_token,
+        json!([add_participant(&wave, &wavelet, &b.address("bob"))]),
+    )
+    .await;
+    converged((&a, &alice_token), (&b, &bob_token), &wave, &wavelet).await;
+    wait_until("B has the reactions wavelet", || async {
+        b.server()
+            .with_wavelet(&react, |data| data.participants().contains(&bob))
+            .await
+            .unwrap()
+            == Some(true)
+    })
+    .await;
+    let root_version = a.version(&wave, &wavelet).await;
+
+    // Bob reacts on B; Alice on A. Both servers show both.
+    assert_eq!(b.react(&bob_token, &wave, &blip, FAMILY, true).await, 204);
+    assert_eq!(a.react(&alice_token, &wave, &blip, THUMB, true).await, 204);
+    assert_eq!(b.react(&bob_token, &wave, &blip, THUMB, true).await, 204);
+    let expected = vec![format!("{FAMILY}:bob"), format!("{THUMB}:alice,bob")];
+    for (node, who) in [(&a, &alice), (&b, &bob)] {
+        wait_until("both reactions on both servers", || async {
+            let mut seen = node.reactions(who, &root, &blip).await;
+            seen.sort();
+            let mut wanted = expected.clone();
+            wanted.sort();
+            seen == wanted
+        })
+        .await;
+    }
+    assert_eq!(b.react(&bob_token, &wave, &blip, THUMB, false).await, 204);
+    wait_until("Bob's is gone at the host", || async {
+        a.reactions(&alice, &root, &blip)
+            .await
+            .contains(&format!("{THUMB}:alice"))
+    })
+    .await;
+
+    // The conversation did not change, on either server.
+    assert_eq!(a.version(&wave, &wavelet).await, root_version);
+    assert_eq!(b.version(&wave, &wavelet).await, root_version);
+
+    // B cannot change Alice's reactions: the host refuses the delta.
+    let data = b
+        .server()
+        .get_snapshot(&react)
+        .await
+        .unwrap()
+        .unwrap()
+        .snapshot;
+    let mut edited = resonator_model::wavelet::OpBasedWavelet::new(data, bob.clone(), now_millis());
+    edited
+        .edit_document(&person_doc(&alice), |doc| {
+            let first = doc.view().child_elements(doc.view().root()).next().unwrap();
+            doc.delete_node(first)
+        })
+        .unwrap();
+    let refused = b
+        .server()
+        .submit_delta(&react, &edited.take_delta().unwrap())
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("their own reactions"),
+        "{refused}"
+    );
+    assert!(
+        a.reactions(&alice, &root, &blip)
+            .await
+            .contains(&format!("{THUMB}:alice"))
+    );
+
+    a.stop().await;
+    b.stop().await;
+}

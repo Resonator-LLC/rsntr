@@ -552,12 +552,17 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
   `nav.showWave(target)`. `PlannerLayout` shows the wave panel for it.
 - The item editor has "Open as conversation". In Conversations a wave
   that is an item has the line "Open as item" (`ItemJump`).
-- "Make an item" in a wave's toolbar (`ItemTool`, `planner.store.convert`)
-  makes the conversation an item as well. The wave stays open as a
-  conversation and stays in the inbox, where other items are left out:
-  converting writes the data document `planator-conversation`
-  (`CONVERSATION_DOC` in `planner/sync/fields.ts`), and the inbox asks
-  for it (`inboxQuery` in `shared/search/ensembles.ts`).
+- "View as" in a wave's toolbar (`ViewAsTool`, in Conversations and over
+  a wave shown in a planner view) opens the wave as a Note (Notes), an
+  Event (Calendar, on the day of its start if it has one) or a Map point
+  (Map), with the item beside the view, and as a File (Files) when the
+  wave has files there (`filesPathOfWave`: under the inbox, or under
+  Notes, Events or Todos). For the first three a wave that is no item is
+  made one (`planner.store.convert`). It stays a conversation and stays
+  in the inbox, where other items are left out: converting writes the
+  data document `planator-conversation` (`CONVERSATION_DOC` in
+  `planner/sync/fields.ts`), and the inbox asks for it (`inboxQuery` in
+  `shared/search/ensembles.ts`).
 
 ### The UI kit
 

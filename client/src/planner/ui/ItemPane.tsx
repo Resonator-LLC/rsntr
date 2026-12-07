@@ -7,6 +7,9 @@ import { useEffect, useState } from "preact/hooks";
 import type { AppServices } from "../../app/services";
 import { type Route, projectionRoute } from "../../app/route";
 import { WavePanel } from "../../shared/wave/WavePanel";
+import { BUILTINS, ensembleQuery, inboxQuery } from "../../shared/search/ensembles";
+import { Popup } from "../../shared/wave/Popup";
+import { dayOf } from "../model/dates";
 import { Icon } from "./icons";
 import { ItemEditor } from "./ItemEditor";
 
@@ -103,52 +106,162 @@ export function ItemPane({ services, route, empty, onWaveChanged }: ItemPaneProp
       }}
       onNavigate={nav.showWave}
       linkFor={(target) => nav.linkFor({ ...route, wave: target })}
+      tools={<ViewAsTool services={services} waveId={wave.waveId} />}
     />
   );
 }
 
+/** What a wave can be viewed as, and the projection that shows it so. */
+const VIEWS = [
+  { as: "note", label: "Note", icon: "tree", place: "notes" },
+  { as: "event", label: "Event", icon: "calendar", place: "calendar" },
+  { as: "map", label: "Map point", icon: "pin", place: "map" },
+] as const;
+
+/** `query` with each of its groups narrowed to one wave. */
+const onlyWave = (query: string, waveId: string): string =>
+  query
+    .split(" OR ")
+    .map((group) => `${group} id:${waveId}`)
+    .join(" OR ");
+
 /**
- * The line over a wave, for the wave panel's `banner`. Over a wave that is
- * an item: "Open as item" (a folder: "Open in Files"). Over any other
- * wave: "Make it an item", which makes a note of it; with a date it is an
- * event.
+ * Where Files shows the files of a wave: under the inbox, or under Notes,
+ * Events or Todos for an item the inbox leaves out. Null: the wave has no
+ * files, or Files shows it nowhere (a wave not in the inbox).
  */
+export async function filesPathOfWave(
+  list: (query: string) => Promise<boolean>,
+  waveId: string,
+): Promise<readonly string[] | null> {
+  if (await list(onlyWave(inboxQuery([]), waveId))) {
+    return ["inbox", waveId];
+  }
+  for (const builtin of BUILTINS) {
+    if (builtin.kind !== "folder" && (await list(onlyWave(ensembleQuery(builtin, "inbox"), waveId)))) {
+      return ["e", String(builtin.id), waveId];
+    }
+  }
+  return null;
+}
+
 /**
- * The button in the toolbar of a wave that is no item yet, beside Link:
- * it makes the wave an item as well. The wave stays open as the
- * conversation it is, and stays listed with the conversations.
+ * "View as" in the toolbar of a wave, beside Link: opens the wave as a
+ * note (Notes), an event (Calendar), a point on the map (Map) or, when it
+ * has files, as a folder (Files). A wave that is no item yet is made one
+ * for the first three; it stays the conversation it is, and stays listed.
  */
-export function ItemTool({ services, waveId }: { services: AppServices; waveId: string | null }) {
+export function ViewAsTool({ services, waveId }: { services: AppServices; waveId: string | null }) {
   const { store } = services.planner;
   void store.items.value;
   void store.folders.value;
-  const [making, setMaking] = useState<string | null>(null);
-  if (waveId === null || !store.ready.value || store.itemOfWave(waveId) !== undefined) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** Where Files has the wave's files; null: nowhere, or not asked yet. */
+  const [files, setFiles] = useState<{ readonly waveId: string; readonly path: readonly string[] } | null>(null);
+  const hasFiles = services.session.info.value?.files === true;
+  const item = waveId === null ? undefined : store.itemOfWave(waveId);
+  const folderId = item?.folder === true ? item.id : null;
+  const open = anchor !== null;
+  useEffect(() => {
+    if (!open || waveId === null || !hasFiles || folderId !== null) {
+      return;
+    }
+    let current = true;
+    const api = services.client.api.files;
+    filesPathOfWave(async (query) => (await api.list(query, 0, 1)).waves.some((w) => w.files.length > 0), waveId).then(
+      (path) => {
+        if (current) setFiles(path === null ? null : { waveId, path });
+      },
+      () => {
+        if (current) setFiles(null);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [open, waveId, hasFiles, folderId, services]);
+  if (waveId === null || !store.ready.value) {
     return null;
   }
-  const make = (): void => {
-    setMaking(waveId);
+  const close = (): void => setAnchor(null);
+  const view = (place: string): void => {
+    close();
+    setBusy(true);
     store
       .convert(waveId)
-      // The conversation stays open: "Open as item" shows above it now.
-      .catch(() => services.shell.report("The wave could not be made an item."))
-      .finally(() => setMaking(null));
+      .then(
+        (made) => {
+          // The calendar opens on the day of an event.
+          const path =
+            place === "calendar" && made.start !== undefined
+              ? [services.planner.ui.calendarSpan.peek() ?? "month", dayOf(made.start)]
+              : [];
+          services.nav.go(projectionRoute(place, path, { waveId, waveletId: null, blipId: null }));
+        },
+        () => services.shell.report("The wave could not be opened so."),
+      )
+      .finally(() => setBusy(false));
   };
+  const filesPath = folderId !== null ? ["f", folderId] : files !== null && files.waveId === waveId ? files.path : null;
   return (
-    <button
-      type="button"
-      class="btn btn-ghost wave-tool"
-      data-action="make-item"
-      title="Make it an item as well: it then also shows in Notes; with a date, in the Calendar and the Agenda"
-      disabled={making === waveId}
-      onClick={make}
-    >
-      <Icon name="agenda" />
-      <span class="wave-tool-label wave-tool-label-wide">Make an item</span>
-    </button>
+    <>
+      <button
+        type="button"
+        class="btn btn-ghost wave-tool"
+        data-action="view-as"
+        title="View this wave as a note, an event, a point on the map or its files"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={busy}
+        onClick={(event) => setAnchor(open ? null : (event.currentTarget as HTMLElement))}
+      >
+        <Icon name="agenda" />
+        <span class="wave-tool-label wave-tool-label-wide">View as</span>
+      </button>
+      {anchor !== null ? (
+        <Popup anchor={anchor} onClose={close} role="menu" label="View as">
+          {/* A folder of Files is nothing else. */}
+          {folderId === null
+            ? VIEWS.map((choice) => (
+                <button
+                  key={choice.as}
+                  type="button"
+                  class="menu-item"
+                  role="menuitem"
+                  data-action={`view-as-${choice.as}`}
+                  onClick={() => view(choice.place)}
+                >
+                  <Icon name={choice.icon} />
+                  {choice.label}
+                </button>
+              ))
+            : null}
+          {hasFiles && filesPath !== null ? (
+            <button
+              type="button"
+              class="menu-item"
+              role="menuitem"
+              data-action="view-as-file"
+              onClick={() => {
+                close();
+                services.nav.go(projectionRoute("files", filesPath));
+              }}
+            >
+              <Icon name="clip" />
+              File
+            </button>
+          ) : null}
+        </Popup>
+      ) : null}
+    </>
   );
 }
 
+/**
+ * The line over a wave that is an item, for the wave panel's `banner`:
+ * "Open as item" (a folder: "Open in Files"). Over any other wave: nothing.
+ */
 export function ItemJump({ services, waveId }: { services: AppServices; waveId: string | null }) {
   const { store } = services.planner;
   void store.items.value;

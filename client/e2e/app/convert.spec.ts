@@ -1,5 +1,6 @@
-// A conversation is made an item: it keeps its text and its replies,
-// shows in Notes, and with a date in the Calendar's list of the day.
+// "View as" opens a conversation as a note, an event or a point on the
+// map. It is made an item for that and keeps its text and its replies; it
+// stays a conversation as well, and stays in the list.
 
 import { expect, test } from "@playwright/test";
 
@@ -30,26 +31,41 @@ test("a conversation becomes an item and shows in Notes", async ({ page }) => {
   await expect(page.locator(".digest")).toHaveCount(1);
   const wave = hash(page);
 
-  // The button in the toolbar makes the wave an item as well.
+  // "View as" sits in the toolbar of the wave, after Link. A wave without
+  // files has no "File" in it.
   await expect(page.locator("[data-action=open-as-item]")).toHaveCount(0);
   await shoot(page, "convert-01-button");
-  // It sits in the toolbar of the wave, after Link.
-  await expect(page.locator("[data-action=wave-link] + [data-action=make-item]")).toBeVisible();
-  await page.locator("[data-action=make-item]").click();
-  // It stays open as the conversation it is, and stays in the list.
-  await expect(page.locator("[data-action=open-as-item]")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator("[data-action=make-item]")).toHaveCount(0);
-  await expect(page.locator(".wave-panel")).toContainText("Train at nine.");
-  expect(hash(page)).toBe(wave);
-  await expect(page.locator(".digest")).toHaveCount(1);
-  // As an item it has the same text.
-  await page.locator("[data-action=open-as-item]").click();
+  await expect(page.locator("[data-action=wave-link] + [data-action=view-as]")).toBeVisible();
+  await page.locator("[data-action=view-as]").click();
+  await expect(page.locator(".menu [role=menuitem]")).toHaveText(["Note", "Event", "Map point"]);
+  await shoot(page, "convert-02-view-as");
+  // As a note: Notes opens with it, the same text; it is an item as well now.
+  await page.locator("[data-action=view-as-note]").click();
   await expect(itemText(page)).toBeVisible({ timeout: 15_000 });
+  expect(hash(page)).toBe(`#~notes:${wave.slice(1)}`);
   await expect(itemText(page)).toContainText("Trip to Gyumri");
   await expect(itemText(page)).toContainText("Train at nine.");
-  expect(hash(page)).toContain(wave.slice(1));
+  await expect(noteNode(page, "Trip to Gyumri")).toBeVisible({ timeout: 15_000 });
   await page.locator("[data-action=done]").click();
   await expect(page.locator(".topbar-saved.is-saved")).toBeVisible({ timeout: 15_000 });
+
+  // It stays a conversation, and stays in the list.
+  await switchTo(page, "conversations");
+  await expect(page.locator(".digest")).toHaveCount(1);
+  await page.locator(".digest-link").first().click();
+  await expect(page.locator("[data-action=open-as-item]")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".wave-panel")).toContainText("Train at nine.");
+  // As an event: the Calendar, with the item beside it; as a point: the Map.
+  await page.locator("[data-action=view-as]").click();
+  await page.locator("[data-action=view-as-event]").click();
+  await expect(itemText(page)).toBeVisible({ timeout: 15_000 });
+  expect(hash(page)).toBe(`#~calendar:${wave.slice(1)}`);
+  await switchTo(page, "conversations");
+  await page.locator(".digest-link").first().click();
+  await page.locator("[data-action=view-as]").click();
+  await page.locator("[data-action=view-as-map]").click();
+  await expect(itemText(page)).toBeVisible({ timeout: 15_000 });
+  expect(hash(page)).toBe(`#~map:${wave.slice(1)}`);
 
   // It is a note now,
   await switchTo(page, "notes");
@@ -57,7 +73,6 @@ test("a conversation becomes an item and shows in Notes", async ({ page }) => {
   // and as a conversation it says so, and is still listed with them.
   await page.goto(`${servers.baseUrl}/${wave}`);
   await expect(page.locator("[data-action=open-as-item]")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator("[data-action=make-item]")).toHaveCount(0);
   await expect(page.locator(".wave-panel")).toContainText("Train at nine.");
   await expect(page.locator(".digest")).toHaveCount(1);
   await expect(page.locator(".digest")).toContainText("Trip to Gyumri");

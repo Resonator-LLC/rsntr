@@ -2061,6 +2061,37 @@ async fn registration_follows_the_original_rules() {
             {"address": "frodo@example.com", "kind": "human", "has_password": false},
         ]})
     );
+    // The administrator deletes the account; nobody else does.
+    let delete = |cookie: Option<&str>, address: &str| {
+        let mut request = server.http.post(server.url("/auth/admin/delete"));
+        if let Some(cookie) = cookie {
+            request = request.header("Cookie", cookie);
+        }
+        let body = json!({"address": address});
+        async move { request.json(&body).send().await.unwrap() }
+    };
+    assert_eq!(delete(None, "frodo").await.status(), 401);
+    assert_eq!(delete(Some(&admin_cookie), "nobody").await.status(), 404);
+    assert_eq!(delete(Some(&admin_cookie), "admin").await.status(), 403);
+    let response = delete(Some(&admin_cookie), "frodo").await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"status": "SUCCESS", "address": "frodo", "sessions_ended": 0})
+    );
+    assert_eq!(delete(Some(&admin_cookie), "frodo").await.status(), 404);
+    let accounts: Value = server
+        .get("/auth/admin/accounts", Some(&admin_cookie))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        accounts,
+        json!({"accounts": [
+            {"address": "admin@example.com", "kind": "human", "has_password": true},
+        ]})
+    );
     server.shutdown().await;
 }
 

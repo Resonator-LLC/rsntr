@@ -940,6 +940,44 @@ impl AuthService {
         Ok((sessions, tokens))
     }
 
+    /// The administrator deletes a person's account of this server, with
+    /// its sessions, access tokens and what the server keeps for the
+    /// account alone. Its connections close. The waves stay: the address
+    /// remains a participant of them, and a new account of the same name
+    /// would see them. Not for the administrator's own account. Returns
+    /// how many sessions ended.
+    pub async fn admin_delete_account(
+        &self,
+        actor: &Identity,
+        address: &str,
+    ) -> Result<usize, AuthError> {
+        if !self.is_admin(actor) {
+            return Err(AuthError::Forbidden(
+                "Only the administrator may do this".to_owned(),
+            ));
+        }
+        let settings = &self.inner.settings;
+        let id = registration::sign_in_address(&settings.domain, address)
+            .filter(|id| id.domain() == settings.domain)
+            .ok_or(AuthError::UnknownAccount)?;
+        if id == actor.participant {
+            return Err(AuthError::Forbidden(
+                "The administrator's own account is not deleted".to_owned(),
+            ));
+        }
+        let Some(AccountData::Human(_)) = self.inner.accounts.get_account(&id).await? else {
+            return Err(AuthError::UnknownAccount);
+        };
+        let sessions = self.sign_out_everywhere(&id).await?;
+        self.inner.accounts.remove_account(&id).await?;
+        tracing::info!(
+            participant = %id,
+            sessions_ended = sessions,
+            "account deleted by the administrator"
+        );
+        Ok(sessions)
+    }
+
     /// Every account of this server, for the administrator: `(address,
     /// kind, whether it has a password)`.
     pub async fn admin_list_accounts(

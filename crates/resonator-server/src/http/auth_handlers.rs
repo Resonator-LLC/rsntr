@@ -494,6 +494,41 @@ pub(super) async fn admin_set_password(
     }
 }
 
+/// `POST /auth/admin/delete` with `address`: deletes a person's account
+/// of this server with its sessions and access tokens. The waves stay.
+/// Only for the administrator, with a credential that may write, and not
+/// for its own account. Answers `{"status": "SUCCESS", "address": ...,
+/// "sessions_ended": n}`; 401, 403 and 404 as for
+/// `POST /auth/admin/password`.
+pub(super) async fn admin_delete_account(
+    State(state): State<AppState>,
+    context: Context,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(identity) = &context.identity else {
+        return failure(StatusCode::UNAUTHORIZED, "Not logged in");
+    };
+    let fields = match Fields::parse(&headers, &body) {
+        Ok(fields) => fields,
+        Err(message) => return failure(StatusCode::BAD_REQUEST, message),
+    };
+    let address = fields.get("address").unwrap_or("");
+    match state.auth.admin_delete_account(identity, address).await {
+        Ok(sessions) => json(
+            StatusCode::OK,
+            json!({
+                "status": RESPONSE_STATUS_SUCCESS,
+                "address": address.trim().to_lowercase(),
+                "sessions_ended": sessions,
+            }),
+        ),
+        Err(error @ AuthError::Forbidden(_)) => failure(StatusCode::FORBIDDEN, error),
+        Err(error @ AuthError::UnknownAccount) => failure(StatusCode::NOT_FOUND, error),
+        Err(error) => internal_error(error),
+    }
+}
+
 /// `GET /auth/admin/accounts`: every account of this server, for the
 /// administrator: `{"accounts": [{"address", "kind", "has_password"}]}`,
 /// people first. A person's account without a password is a disabled one.

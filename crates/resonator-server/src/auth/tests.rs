@@ -1196,4 +1196,45 @@ async fn the_admin_sets_and_removes_the_password_of_an_account() {
             .await
             .is_ok()
     );
+    // Deleted: the account is gone with its sessions and tokens, and the
+    // name is free again. Only the admin, and not its own account.
+    let session = fx
+        .auth
+        .sign_in("frodo", "third password", OTHER_CLIENT)
+        .await
+        .unwrap();
+    let (token, _) = fx
+        .auth
+        .create_token(&session.identity, "agent", Scopes::ALL, None)
+        .await
+        .unwrap();
+    assert!(matches!(
+        fx.auth
+            .admin_delete_account(&session.identity, "frodo")
+            .await,
+        Err(AuthError::Forbidden(_))
+    ));
+    assert!(matches!(
+        fx.auth.admin_delete_account(&admin, "admin").await,
+        Err(AuthError::Forbidden(_))
+    ));
+    assert!(matches!(
+        fx.auth.admin_delete_account(&admin, "sam").await,
+        Err(AuthError::UnknownAccount)
+    ));
+    assert!(fx.auth.admin_delete_account(&admin, "Frodo").await.unwrap() >= 1);
+    assert!(!fx.auth.validate(&session.identity).await.unwrap());
+    assert!(fx.auth.authenticate_bearer(&token).await.unwrap().is_none());
+    assert!(
+        fx.auth
+            .admin_list_accounts(&admin)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        fx.auth.admin_delete_account(&admin, "frodo").await,
+        Err(AuthError::UnknownAccount)
+    ));
+    fx.register("frodo", "password").await;
 }

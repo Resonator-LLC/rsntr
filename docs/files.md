@@ -19,7 +19,8 @@ default.
 - The inbox, the planner's items by kind (Notes, Events, Todos) and each
   ensemble show as automatic folders. They hold one
   folder for each of their waves that has files. Nothing is changed through
-  them.
+  them. A conversation that was made an item as well stays a wave
+  of the inbox, so it is under the inbox here too, if it has files.
 
 Notes sit next to folders, inside a folder. "New note" makes a planner
 item in the open folder (its private `parent` is the folder). A note opens

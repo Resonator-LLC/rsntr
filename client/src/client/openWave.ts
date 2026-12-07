@@ -302,6 +302,20 @@ export class OpenWave {
     this.conversationMut(target).deleteBlip(blipId);
   }
 
+  /** Whether a blip can move one place up or down in its thread. */
+  canShiftBlip(
+    blipId: string,
+    direction: "up" | "down",
+    target: ConversationTarget = {},
+  ): boolean {
+    return this.conversationMut(target).canShiftBlip(blipId, direction);
+  }
+
+  /** Moves a blip with its replies one place up or down in its thread. */
+  shiftBlip(blipId: string, direction: "up" | "down", target: ConversationTarget = {}): void {
+    this.conversationMut(target).shiftBlip(blipId, direction);
+  }
+
   deleteThread(threadId: string, target: ConversationTarget = {}): void {
     this.conversationMut(target).deleteThread(threadId);
   }

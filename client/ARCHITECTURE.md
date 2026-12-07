@@ -728,7 +728,7 @@ server's, not the client's. The whole design is in
 
 ## Copy and Move of a message
 
-The menu of a message has Copy and Move. Either one holds the message
+The menu of a message has Copy and "Move to...". Either one holds the message
 with the replies under it (`shared/wave/pendingThread.ts`, one signal for
 the whole application, so it lasts while the user opens another wave).
 While it is held, the menu of every message has "Paste as reply" and the
@@ -755,6 +755,27 @@ It is all done in the client, with ordinary operations
   data of the wave it came from.
 - The wave the message is in is opened for the paste through
   `sharedWaves` (`StoreOptions.borrowWave`, set up in `WavePanel`).
+
+### Move up, Move down
+
+"Move up" and "Move down" in the same menu, and Alt+Up / Alt+Down on the
+selected message, move a message one place among the messages of its
+thread, with the replies under it (`WaveletBasedConversation.shiftBlip`,
+`ConversationStore.shift`). Unlike "Move to...", it stays the same
+message: same id, same author and time, nothing becomes unread, and an
+editor open in it stays open.
+
+- It is one operation on the manifest: the message's `blip` element is
+  deleted with all in it and inserted again before or after its
+  neighbour. The server does not count such a `blip` as a new message
+  (`search/notices.rs`); a server older than this change tells it as one.
+- The first message of a wave stays first, as it is the title: it does
+  not move, and no message goes above it. In a reply thread every
+  message moves.
+- A reply that somebody else adds under the message at the very moment
+  it moves loses its place in the manifest and is not shown (the same
+  happens to a reply added under a message while it is deleted).
+- The wave counts as changed, so it goes up in the lists.
 
 ## Platform
 

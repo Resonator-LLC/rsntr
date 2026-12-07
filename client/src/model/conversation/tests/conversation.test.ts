@@ -293,6 +293,72 @@ describe("wavelets and manifests", () => {
     );
   });
 
+  test("a blip moves up and down among the blips of its thread", () => {
+    const view = rootView();
+    const b1 = root(view).appendBlip("");
+    const b2 = root(view).appendBlip("");
+    const b3 = root(view).appendBlip("");
+    const b4 = root(view).appendBlip("");
+    const t2 = root(view).addReplyThread(b2);
+    const r1 = root(view).appendBlip(t2);
+    const r2 = root(view).appendBlip(t2);
+    const r3 = root(view).appendBlip(t2);
+    const before = docXml(view, b2);
+
+    // The first blip of the wave stays first.
+    expect(root(view).canShiftBlip(b1, "up")).toBe(false);
+    expect(root(view).canShiftBlip(b1, "down")).toBe(false);
+    expect(root(view).canShiftBlip(b2, "up")).toBe(false);
+    expect(root(view).canShiftBlip(b4, "down")).toBe(false);
+    expect(root(view).canShiftBlip("b+nope", "down")).toBe(false);
+    expect(conversationError(() => root(view).shiftBlip(b2, "up")).kind).toBe("invalidArgument");
+    expect(conversationError(() => root(view).shiftBlip("b+nope", "up")).kind).toBe("noSuchBlip");
+
+    // Down, with its replies.
+    root(view).shiftBlip(b2, "down");
+    expect(manifestXml(view)).toBe(
+      `<conversation><blip id="${b1}"/><blip id="${b3}"/><blip id="${b2}"><thread id="${t2}">` +
+        `<blip id="${r1}"/><blip id="${r2}"/><blip id="${r3}"/></thread></blip>` +
+        `<blip id="${b4}"/></conversation>`,
+    );
+    root(view).shiftBlip(b2, "down");
+    expect(blipIds(view.root()!.rootThread)).toEqual([b1, b3, b4, b2]);
+    // And up again.
+    root(view).shiftBlip(b2, "up");
+    root(view).shiftBlip(b2, "up");
+    expect(blipIds(view.root()!.rootThread)).toEqual([b1, b2, b3, b4]);
+    expect(docXml(view, b2)).toBe(before);
+
+    // In a reply thread the first blip moves too.
+    expect(root(view).canShiftBlip(r1, "up")).toBe(false);
+    root(view).shiftBlip(r1, "down");
+    root(view).shiftBlip(r3, "up");
+    expect(blipIds(view.root()!.thread(t2)!)).toEqual([r2, r3, r1]);
+    expect(blipIds(view.root()!.rootThread)).toEqual([b1, b2, b3, b4]);
+  });
+
+  test("a move passes over manifest entries without a document", () => {
+    const view = rootView();
+    const b1 = root(view).appendBlip("");
+    const b2 = root(view).appendBlip("");
+    const b3 = root(view).appendBlip("");
+    root(view).wavelet.editDocument("conversation", (doc) => {
+      const second = doc.view().elementStartingAt(3)!;
+      doc.createElement(doc.view().locationAfter(second), "blip", [["id", "b+ghost"]]);
+    });
+    expect(blipIds(view.root()!.rootThread)).toEqual([b1, b2, b3]);
+    root(view).shiftBlip(b3, "up");
+    expect(manifestXml(view)).toBe(
+      `<conversation><blip id="${b1}"/><blip id="${b3}"/><blip id="${b2}"/>` +
+        `<blip id="b+ghost"/></conversation>`,
+    );
+    root(view).shiftBlip(b3, "down");
+    expect(manifestXml(view)).toBe(
+      `<conversation><blip id="${b1}"/><blip id="${b2}"/><blip id="${b3}"/>` +
+        `<blip id="b+ghost"/></conversation>`,
+    );
+  });
+
   test("append replies updates manifest", () => {
     const view = rootView();
     const b1 = root(view).appendBlip("");

@@ -993,6 +993,45 @@ export class ConversationStore implements FlatTree {
     }
   }
 
+  /**
+   * Whether a blip can go one place up or down among the blips of its
+   * thread. The first blip of the wave stays first.
+   */
+  canShift(blipId: string, direction: "up" | "down"): boolean {
+    const threadId = this.blips.get(blipId)?.threadId;
+    const ids = threadId === undefined ? undefined : this.threads.get(threadId)?.blipIds.value;
+    if (ids === undefined) {
+      return false;
+    }
+    const index = ids.indexOf(blipId);
+    const other = direction === "up" ? index - 1 : index + 1;
+    if (index < 0 || other < 0 || other >= ids.length) {
+      return false;
+    }
+    return !(threadId === ROOT_THREAD && (index === 0 || other === 0));
+  }
+
+  /**
+   * Moves a blip with its replies one place up or down in its thread, and
+   * keeps it in view. It stays the same blip: its text, its read state
+   * and an editor open in it are untouched.
+   */
+  shift(blipId: string, direction: "up" | "down"): void {
+    this.flush();
+    if (!this.canShift(blipId, direction)) {
+      return;
+    }
+    if (this.guard(() => this.wave.canShiftBlip(blipId, direction, this.target)) !== true) {
+      return;
+    }
+    this.guard(() => this.wave.shiftBlip(blipId, direction, this.target));
+    this.flush();
+    this.changed();
+    if (this.editingId.peek() !== blipId) {
+      this.focus(blipId);
+    }
+  }
+
   // ---- copy and move ----
 
   private waveIdString(): string {

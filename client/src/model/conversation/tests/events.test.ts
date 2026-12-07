@@ -343,6 +343,21 @@ describe("structure events", () => {
     expect(r.take()).toEqual(["structure local"]);
     expect(r.remote.read()!.rootThread.blips.map((blip) => blip.id)).toEqual([b2, b1]);
   });
+
+  test("moving a blip is a structure change without other events", () => {
+    const r = new Replicas();
+    r.c.appendBlip("");
+    const b2 = r.c.appendBlip("");
+    const b3 = r.c.appendBlip("");
+    const thread = r.c.addReplyThread(b2);
+    const reply = r.c.appendBlip(thread);
+    r.take();
+    r.c.shiftBlip(b2, "down");
+    expect(r.take()).toEqual(["structure local"]);
+    const remote = r.remote.read()!;
+    expect(remote.rootThread.blips.map((blip) => blip.id).slice(1)).toEqual([b3, b2]);
+    expect(remote.thread(thread)!.blips.map((blip) => blip.id)).toEqual([reply]);
+  });
 });
 
 describe("participants, metadata, title, tags, anchor", () => {

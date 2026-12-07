@@ -8,8 +8,8 @@
 // the Apache License, Version 2.0.
 
 import type { WaveletData } from "../data";
-import { DocError, type MutableDocument, Nindo, type NodeId } from "../doc";
-import type { DocInitialization } from "../docop";
+import { DocError, type DocView, type MutableDocument, Nindo, type NodeId } from "../doc";
+import { type DocInitialization, type DocOpComponent, DocOpBuilder } from "../docop";
 import { MANIFEST_DOCUMENT_ID, type ParticipantId, TAGS_DOC_ID, util as idUtil } from "../id";
 import type { OpBasedWavelet } from "../wavelet";
 import * as blips from "./blips";
@@ -58,6 +58,14 @@ export function readManifest(wavelet: WaveletData): manifest.Manifest | null {
 
 function elementAt(doc: MutableDocument, location: number): NodeId {
   const element = doc.view().elementStartingAt(location);
+  if (element === null) {
+    throw DocError.invalidNode();
+  }
+  return element;
+}
+
+function viewElementAt(view: DocView, location: number): NodeId {
+  const element = view.elementStartingAt(location);
   if (element === null) {
     throw DocError.invalidNode();
   }
@@ -424,6 +432,128 @@ export class WaveletBasedConversation {
         this.deleteReplyThread(parentBlipId, now);
       }
     }
+  }
+
+  /**
+   * The blip that {@link shiftBlip} would swap a blip with: its neighbour
+   * in the same thread on that side, or `null` if there is none or the
+   * step is not allowed. The first blip of the root thread stays first
+   * (the title of the wave is read from it), so it does not move and no
+   * blip goes above it.
+   */
+  private shiftNeighbour(blipId: string, direction: "up" | "down"): ConversationBlip | null {
+    const thread = this.read().threadOf(blipId);
+    if (thread === null) {
+      return null;
+    }
+    const index = thread.blips.findIndex((blip) => blip.id === blipId);
+    const other = direction === "up" ? index - 1 : index + 1;
+    if (thread.isRoot() && (index === 0 || other === 0)) {
+      return null;
+    }
+    return thread.blips[other] ?? null;
+  }
+
+  /** Whether {@link shiftBlip} would move the blip. */
+  canShiftBlip(blipId: string, direction: "up" | "down"): boolean {
+    return this.shiftNeighbour(blipId, direction) !== null;
+  }
+
+  /**
+   * Moves a blip, with all its replies, one place up or down among the
+   * blips of its thread. Not in the original, which has no reordering.
+   *
+   * It is one operation on the manifest that deletes the blip's element
+   * with all in it and inserts the same before or after the neighbour, so
+   * ids, blip documents and read state stay as they are. Manifest entries
+   * between the two that the model does not show (blips without a
+   * document) are passed over. A reply added to the blip by somebody else
+   * at the same moment loses its manifest entry, as it does when the blip
+   * is deleted under it.
+   *
+   * Throws `"invalidArgument"` if the blip cannot move that way, see
+   * {@link canShiftBlip}.
+   */
+  shiftBlip(blipId: string, direction: "up" | "down"): void {
+    const blip = this.blip(blipId);
+    const neighbour = this.shiftNeighbour(blipId, direction);
+    if (neighbour === null) {
+      throw ConversationError.invalidArgument(`blip ${blipId} cannot move ${direction}`);
+    }
+    const view = this.wavelet.documentView(MANIFEST_DOCUMENT_ID);
+    const end = (location: number): number => view.locationAfter(viewElementAt(view, location));
+    const start = blip.manifestLocation;
+    const stop = end(start);
+    const target =
+      direction === "up" ? neighbour.manifestLocation : end(neighbour.manifestLocation);
+
+    // The items of the moved element, as insertions and as deletions.
+    const inserted: DocOpComponent[] = [];
+    const deleted: DocOpComponent[] = [];
+    let position = 0;
+    let size = 0;
+    for (const component of this.wavelet.document(MANIFEST_DOCUMENT_ID).asOperation().components) {
+      let length = 1;
+      const inside = position >= start && position < stop;
+      switch (component.type) {
+        case "elementStart":
+          if (inside) {
+            inserted.push(component);
+            deleted.push({
+              type: "deleteElementStart",
+              tag: component.tag,
+              attributes: component.attributes,
+            });
+          }
+          break;
+        case "elementEnd":
+          if (inside) {
+            inserted.push(component);
+            deleted.push({ type: "deleteElementEnd" });
+          }
+          break;
+        case "characters":
+          // An element starts and ends on an item of its own, so a run of
+          // characters is all inside or all outside.
+          length = component.characters.length;
+          if (inside) {
+            inserted.push(component);
+            deleted.push({ type: "deleteCharacters", characters: component.characters });
+          }
+          break;
+        default:
+          // Annotation boundaries take no place.
+          length = 0;
+      }
+      position += length;
+      size = position;
+    }
+
+    const op = new DocOpBuilder();
+    const retain = (count: number): void => {
+      if (count > 0) {
+        op.retain(count);
+      }
+    };
+    const all = (components: DocOpComponent[]): void => {
+      for (const component of components) {
+        op.component(component);
+      }
+    };
+    if (direction === "up") {
+      retain(target);
+      all(inserted);
+      retain(start - target);
+      all(deleted);
+      retain(size - stop);
+    } else {
+      retain(start);
+      all(deleted);
+      retain(target - stop);
+      all(inserted);
+      retain(size - target);
+    }
+    this.wavelet.applyDocOp(MANIFEST_DOCUMENT_ID, op.build());
   }
 
   /**

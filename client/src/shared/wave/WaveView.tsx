@@ -528,11 +528,23 @@ export function WaveView(props: WaveViewProps) {
   }
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || !(event.target instanceof Element)) {
+    if (event.defaultPrevented || event.isComposing || !(event.target instanceof Element)) {
       return;
     }
     const target = event.target;
     if (isTyping(target)) {
+      return;
+    }
+    if (event.altKey) {
+      // Alt+Up and Alt+Down move the message itself, as they move a note
+      // in Notes.
+      const direction = event.key === "ArrowUp" ? "up" : event.key === "ArrowDown" ? "down" : null;
+      const blipId = store.focusedId.peek();
+      if (direction === null || blipId === null || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      event.preventDefault();
+      store.shift(blipId, direction);
       return;
     }
     const operable = target.closest("button, a[href], summary") !== null;

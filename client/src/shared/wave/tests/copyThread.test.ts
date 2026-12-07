@@ -393,3 +393,33 @@ describe("the store: hold, then paste", () => {
     expect(toStore.error.value).toBeNull();
   });
 });
+
+describe("moving a message up and down among its neighbours", () => {
+  test("it stays the same message, with its replies, for the others too", () => {
+    const s = setup(20);
+    const store = new ConversationStore(s.from, s.from.observe()!);
+    const vm = store.blips.get(s.question);
+    expect(vm).toBeDefined();
+    // The first message stays first.
+    expect(store.canShift(s.fromRoot, "down")).toBe(false);
+    expect(store.canShift(s.question, "up")).toBe(false);
+    expect(store.canShift(s.last, "down")).toBe(false);
+    store.shift(s.question, "up");
+    expect(s.from.conversation()!.rootThread.blips.map((b) => b.id)).toEqual([s.fromRoot, s.question, s.last]);
+
+    store.shift(s.question, "down");
+    s.loop.runFor(2000);
+    expect(s.from.conversation()!.rootThread.blips.map((b) => b.id)).toEqual([s.fromRoot, s.last, s.question]);
+    expect(s.bobFrom.conversation()!.rootThread.blips.map((b) => b.id)).toEqual([s.fromRoot, s.last, s.question]);
+    expect(shape(s.bobFrom, s.question)).toBe(QUESTION);
+    expect(store.blips.get(s.question)).toBe(vm);
+    expect(store.focusedId.peek()).toBe(s.question);
+    expect(store.threads.get("")!.blipIds.peek()).toEqual([s.fromRoot, s.last, s.question]);
+
+    // A reply moves in its own thread.
+    store.shift(s.answer, "down");
+    s.loop.runFor(2000);
+    expect(shape(s.bobFrom, s.question)).toBe("Question[7:Aside](Second answer|Answer(Thanks))");
+    expect(failures).toEqual([]);
+  });
+});

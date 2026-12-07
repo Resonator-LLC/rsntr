@@ -992,8 +992,20 @@ export function BlipMenu() {
           </button>
           <button type="button" class="menu-item" role="menuitem" data-action="move" onClick={act(() => store.holdThread(blipId, "move"))}>
             <MoveIcon />
-            Move
+            Move to...
           </button>
+          {store.canShift(blipId, "up") ? (
+            <button type="button" class="menu-item" role="menuitem" data-action="shift-up" onClick={act(() => store.shift(blipId, "up"))}>
+              <UpIcon />
+              Move up
+            </button>
+          ) : null}
+          {store.canShift(blipId, "down") ? (
+            <button type="button" class="menu-item" role="menuitem" data-action="shift-down" onClick={act(() => store.shift(blipId, "down"))}>
+              <DownIcon />
+              Move down
+            </button>
+          ) : null}
           {pending !== null ? (
             <button
               type="button"

@@ -16,6 +16,7 @@ const GROUPS: readonly { title: string; keys: readonly [string, string][] }[] = 
       ["Enter", "Reply to the message"],
       ["Shift+Enter", "Write at the end of the thread"],
       ["Ctrl+E", "Edit the message"],
+      ["Alt+Up / Alt+Down", "Move the message up / down among its neighbours"],
       ["Shift+Delete", "Delete the message"],
       ["Escape", "Let go of a message held for Copy or Move"],
     ],

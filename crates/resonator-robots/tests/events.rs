@@ -1556,7 +1556,7 @@ async fn a_no_op_tells_who_finished_editing_unless_they_wrote_again() {
 }
 
 #[tokio::test]
-async fn only_agents_in_the_server_hear_of_no_ops_and_only_from_people() {
+async fn no_ops_are_heard_of_only_from_people() {
     let setup = setup(DispatcherOptions::default());
     let (echo, echo_id) = setup.agent("echo").await;
     let (other, other_id) = setup.agent("other").await;
@@ -1576,8 +1576,8 @@ async fn only_agents_in_the_server_hear_of_no_ops_and_only_from_people() {
         other.deliveries().len(),
         sink.deliveries().len(),
     );
-    // A person's no-op: the agents get a delivery without events that
-    // says who finished; the external robot gets nothing.
+    // A person's no-op: the agents and the external robot get a delivery
+    // without events that says who finished.
     no_op(&setup.fixture, &wave.name, &alice()).await;
     setup.dispatcher.idle().await;
     for agent in [&echo, &other] {
@@ -1593,7 +1593,14 @@ async fn only_agents_in_the_server_hear_of_no_ops_and_only_from_people() {
     }
     assert_eq!(echo_count + 1, echo.deliveries().len());
     assert_eq!(other_count + 1, other.deliveries().len());
-    assert_eq!(sink_count, sink.deliveries().len());
+    assert_eq!(sink_count + 1, sink.deliveries().len());
+    let delivered = sink.deliveries();
+    let delivery = delivered.last().unwrap();
+    assert!(delivery.bundle.events.is_empty());
+    assert_eq!(
+        vec!["alice@example.com".to_owned()],
+        delivery.triggers.finished_by
+    );
     // No-ops by agents and robots are no signal, to anyone.
     for author in [&other_id, &echo_id, &robot()] {
         no_op(&setup.fixture, &wave.name, author).await;
@@ -1601,18 +1608,22 @@ async fn only_agents_in_the_server_hear_of_no_ops_and_only_from_people() {
     setup.dispatcher.idle().await;
     assert_eq!(echo_count + 1, echo.deliveries().len());
     assert_eq!(other_count + 1, other.deliveries().len());
-    assert_eq!(sink_count, sink.deliveries().len());
-    // With events, an external robot's bundle is as before and its
-    // delivery says nothing of who finished.
+    assert_eq!(sink_count + 1, sink.deliveries().len());
+    // With events, an external robot's bundle is as before; its delivery
+    // says who finished and nothing of mentions.
     run(&setup.executor, &alice(), vec![wave.append("\nhello")]).await;
     no_op(&setup.fixture, &wave.name, &alice()).await;
     setup.dispatcher.idle().await;
     let delivered = sink.deliveries();
-    assert!(delivered.len() > sink_count);
-    assert!(delivered.iter().all(|d| d.triggers.finished_by.is_empty()));
+    assert!(delivered.len() > sink_count + 1);
+    assert!(delivered.iter().all(|d| d.triggers.mentions.is_empty()));
     assert!(
-        delivered[sink_count..]
+        delivered[sink_count + 1..]
             .iter()
             .all(|d| !d.bundle.events.is_empty())
+    );
+    assert_eq!(
+        vec!["alice@example.com".to_owned()],
+        delivered[sink_count + 1].triggers.finished_by
     );
 }

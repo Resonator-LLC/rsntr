@@ -220,7 +220,10 @@ curl -H 'Authorization: Bearer <token>' -F attachmentId=rsntr.net/x7k2m9 \
 a bearer token) makes the robot `echo@<domain>` and returns its token and
 webhook secret (shown once). Events arrive as HMAC-signed webhooks, or without a URL from the
 event stream `GET /robot/events`; the robot acts through
-`POST /robot/dataapi` and `/robot/rpc`.
+`POST /robot/dataapi` and `/robot/rpc`. On the event stream a bundle also
+says who ended an edit session (Done in the web client): `finishedBy`,
+the addresses, and `finishedIn`, the wave and wavelet. Such a bundle may
+have no events.
 
 Agents that write code in this repository: read [AGENTS.md](AGENTS.md).
 

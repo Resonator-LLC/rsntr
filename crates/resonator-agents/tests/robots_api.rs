@@ -317,6 +317,10 @@ async fn webhook_delivery_is_signed_and_answers_are_applied() {
                 .any(|b| b.1 == "hook@example.com" && b.2.contains("webhook robot"))
         })
         .await;
+    // The end of an edit session is not told to a webhook: no bundle
+    // without events, as in the original.
+    server.no_op("alice@example.com", &wave, &wavelet).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     let deliveries = robot.deliveries.lock().unwrap().clone();
     assert_eq!(deliveries.len(), 1);
     let (headers, body) = &deliveries[0];
@@ -445,6 +449,31 @@ async fn robots_without_url_listen_on_the_event_stream() {
         blips.iter().any(|b| b.1 == "listener@example.com"),
         "{blips:?}"
     );
+    // A person ends an edit session (Done in the web client): the stream
+    // says who, in a bundle without events.
+    server.no_op("alice@example.com", &wave, &wavelet).await;
+    let mut text = String::new();
+    let finished = loop {
+        let chunk = tokio::time::timeout_at(deadline, stream.next())
+            .await
+            .expect("the end of the edit in time")
+            .expect("stream open")
+            .unwrap();
+        text.push_str(&String::from_utf8_lossy(&chunk));
+        let found = text
+            .lines()
+            .filter(|_| text.ends_with("\n\n"))
+            .filter_map(|line| line.strip_prefix("data: "))
+            .filter_map(|data| serde_json::from_str::<Value>(data).ok())
+            .find(|bundle| bundle.get("finishedBy").is_some());
+        if let Some(bundle) = found {
+            break bundle;
+        }
+    };
+    assert_eq!(finished["finishedBy"], json!(["alice@example.com"]));
+    assert_eq!(finished["finishedIn"]["waveId"], json!(wave));
+    assert_eq!(finished["finishedIn"]["waveletId"], json!(wavelet));
+    assert_eq!(finished["events"], json!([]));
     drop(stream);
     server.stop().await;
 }

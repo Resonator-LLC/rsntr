@@ -14,6 +14,7 @@ use async_trait::async_trait;
 use futures_util::StreamExt;
 use resonator_model::id::ParticipantId;
 use resonator_robots::api::{OperationRequest, deserialize_operations};
+use resonator_robots::convert::{serialise_wave_id, serialise_wavelet_id};
 use resonator_robots::events::{EventDelivery, EventSink, SinkError};
 use resonator_robots::ops::CapabilitiesFetcher;
 use resonator_server::account::{AccountData, RobotAccountData, RobotCapabilities};
@@ -333,6 +334,27 @@ impl EventHub {
     }
 }
 
+/// What a robot on the event stream reads for a delivery: the bundle, and
+/// with it who finished editing, if anybody (`finishedBy`, the addresses,
+/// and `finishedIn`, the wave and wavelet in API form). The web client
+/// says so when a person ends an edit session that changed something
+/// (Done); such a delivery may have no events.
+fn stream_body(delivery: &EventDelivery) -> Result<String, serde_json::Error> {
+    let mut body = serde_json::to_value(&delivery.bundle)?;
+    let finished = &delivery.triggers.finished_by;
+    if let (false, Some(map)) = (finished.is_empty(), body.as_object_mut()) {
+        map.insert("finishedBy".to_owned(), serde_json::json!(finished));
+        map.insert(
+            "finishedIn".to_owned(),
+            serde_json::json!({
+                "waveId": serialise_wave_id(&delivery.wavelet_name.wave_id),
+                "waveletId": serialise_wavelet_id(&delivery.wavelet_name.wavelet_id),
+            }),
+        );
+    }
+    serde_json::to_string(&body)
+}
+
 /// The sink of external robots: the webhook for robots with a URL, the
 /// event stream for those without.
 pub struct RobotSink {
@@ -353,14 +375,18 @@ impl EventSink for RobotSink {
         };
         self.hub.note_hop(&id, delivery.hop_count);
         if account.url().is_some() {
+            // The webhook is as in the original: no bundle without events,
+            // and nothing of who finished editing.
+            if delivery.bundle.events.is_empty() {
+                return Ok(Vec::new());
+            }
             return self
                 .connector
                 .post_bundle(&account, &delivery)
                 .await
                 .map_err(|error| SinkError(error.0));
         }
-        let body = serde_json::to_string(&delivery.bundle)
-            .map_err(|error| SinkError(error.to_string()))?;
+        let body = stream_body(&delivery).map_err(|error| SinkError(error.to_string()))?;
         if self.hub.publish(&id, &body) == 0 {
             return Err(SinkError(format!("nobody listens for {address}")));
         }

@@ -77,8 +77,9 @@ pub struct RobotEndpoint {
     /// Which operations the robot's replies may use: [`Registry::Passive`]
     /// for external robots, [`Registry::Agent`] for agents in the server.
     /// It also tells the two apart for deliveries: only an agent in the
-    /// server hears who finished editing ([`AgentTriggers::finished_by`]),
-    /// possibly in a delivery without events.
+    /// server hears of mentions. Both hear who finished editing
+    /// ([`AgentTriggers::finished_by`]), possibly in a delivery without
+    /// events.
     pub registry: Registry,
 }
 
@@ -695,19 +696,18 @@ impl Inner {
             EventDataConverter::for_version(protocol_version),
         )?;
         let finished_by = std::mem::take(&mut generated.triggers.finished_by);
-        // Only agents in this process are told who finished editing: the
-        // bundles of external robots stay as in the original, and a bundle
-        // without events is never sent to them.
-        if endpoint.registry == Registry::Agent {
-            for author in finished_by {
-                let Ok(participant) = ParticipantId::of(&author) else {
-                    continue;
-                };
-                let account = ParticipantId::new_unchecked(&account_address(&participant));
-                // Robots and agents do not finish editing in that sense.
-                if self.find_endpoint(&account).await.is_none() {
-                    generated.triggers.finished_by.push(author);
-                }
+        // Agents in this process and external robots are told who finished
+        // editing, possibly in a delivery without events. What an external
+        // robot's sink does with it is its own matter: the bundle itself
+        // stays as in the original.
+        for author in finished_by {
+            let Ok(participant) = ParticipantId::of(&author) else {
+                continue;
+            };
+            let account = ParticipantId::new_unchecked(&account_address(&participant));
+            // Robots and agents do not finish editing in that sense.
+            if self.find_endpoint(&account).await.is_none() {
+                generated.triggers.finished_by.push(author);
             }
         }
         if endpoint.registry != Registry::Agent {

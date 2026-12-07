@@ -33,8 +33,10 @@ pub struct AgentTriggers {
     /// The authors (other than the robot) of a no-op wavelet operation in
     /// the deltas who did not write again after it: clients send a no-op
     /// when a person ends an edit session, so it means "they have
-    /// finished". It produces no event and so is told only here. Whether
-    /// an author is a robot is left to the dispatcher and the robot.
+    /// finished". It produces no event and so is told only here; a robot
+    /// on the event stream reads it as `finishedBy` beside the bundle.
+    /// Whether an author is a robot is left to the dispatcher and the
+    /// robot.
     pub finished_by: Vec<String>,
     /// Blips whose content others changed in the deltas and that, after
     /// them, mention the robot: a `mention/user` annotation with its

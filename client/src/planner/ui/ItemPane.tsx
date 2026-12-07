@@ -115,7 +115,8 @@ export function ItemPane({ services, route, empty, onWaveChanged }: ItemPaneProp
  */
 /**
  * The button in the toolbar of a wave that is no item yet, beside Link:
- * it makes the wave an item and opens it as one.
+ * it makes the wave an item as well. The wave stays open as the
+ * conversation it is, and stays listed with the conversations.
  */
 export function ItemTool({ services, waveId }: { services: AppServices; waveId: string | null }) {
   const { store } = services.planner;
@@ -129,10 +130,8 @@ export function ItemTool({ services, waveId }: { services: AppServices; waveId: 
     setMaking(waveId);
     store
       .convert(waveId)
-      .then(
-        () => services.planner.openAsItem(waveId),
-        () => services.shell.report("The wave could not be made an item."),
-      )
+      // The conversation stays open: "Open as item" shows above it now.
+      .catch(() => services.shell.report("The wave could not be made an item."))
       .finally(() => setMaking(null));
   };
   return (
@@ -140,7 +139,7 @@ export function ItemTool({ services, waveId }: { services: AppServices; waveId: 
       type="button"
       class="btn btn-ghost wave-tool"
       data-action="make-item"
-      title="Make it an item: it then shows in Notes; with a date, in the Calendar and the Agenda"
+      title="Make it an item as well: it then also shows in Notes; with a date, in the Calendar and the Agenda"
       disabled={making === waveId}
       onClick={make}
     >

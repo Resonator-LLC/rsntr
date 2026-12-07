@@ -11,8 +11,9 @@ use resonator_model::id::WaveId;
 use serde_json::Value;
 
 /// The search that lists the inbox folder: the inbox without the
-/// planner's items (`inboxQuery([])` in `ensembles.ts`).
-pub const INBOX_QUERY: &str = "in:inbox -doc:planator";
+/// planner's items, but with those made from a conversation
+/// (`inboxQuery([])` in `ensembles.ts`).
+pub const INBOX_QUERY: &str = "in:inbox -doc:planator OR in:inbox doc:planator-conversation";
 /// The automatic folders after the inbox: the planner's items by kind,
 /// which the inbox leaves out (the built-in ensembles of `ensembles.ts`).
 pub const KIND_FOLDERS: [(&str, &str); 3] = [

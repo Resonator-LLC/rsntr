@@ -93,6 +93,10 @@ Three ensembles are built in: Notes, Events and Todos, the planner's items
 by kind (`kind:note`, `kind:event`, `kind:todo`). They are not pinned at
 first. The planner's items are left out of the inbox; "In inbox" on a
 built-in ensemble in the picker lists the waves of that kind there again.
-The client does this by asking for `in:inbox -doc:planator`, with
+An item that was made from a conversation ("Make an item" in the wave's
+toolbar) is a conversation as well and stays in the inbox: such a wave
+has the data document `planator-conversation`.
+The client does this by asking for
+`in:inbox -doc:planator OR in:inbox doc:planator-conversation`, with
 `OR in:inbox kind:<kind>` for each kind listed. Searches, the other boxes
 and your own ensembles are not changed by it.

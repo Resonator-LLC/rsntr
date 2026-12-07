@@ -25,6 +25,7 @@ import { isBlank, replaceOp } from "../model/doc";
 import { docOf, summary, type Item, type Person } from "../model/item";
 import { cardSays, cardText, readCard, writeCard } from "./card";
 import {
+  CONVERSATION_DOC,
   FIELDS_DOC,
   PLAIN,
   PRIVATE,
@@ -248,6 +249,10 @@ export class ItemWave {
     if (!root || !this.rootBlip()) throw new Error("the wave has no root blip");
     if (this.reading()) return;
     root.editDocument(FIELDS_DOC, (d) => writeField(d, "id", id));
+    // It was a conversation and stays listed as one.
+    root.editDocument(CONVERSATION_DOC, (d) => {
+      if (d.view().size() === 0) d.createElement(0, "conversation", []);
+    });
     this.tend(true);
   }
 

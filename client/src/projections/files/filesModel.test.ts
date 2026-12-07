@@ -86,7 +86,7 @@ describe("places", () => {
   });
 
   test("an automatic folder is a search", () => {
-    expect(autoQuery(null)).toBe("in:inbox -doc:planator");
+    expect(autoQuery(null)).toBe("in:inbox -doc:planator OR in:inbox doc:planator-conversation");
     expect(autoQuery(ensembles[0]!)).toBe("in:inbox label:100");
     expect(autoQuery(ensembles[1]!)).toBe("in:inbox label:101");
     expect(autoQuery({ id: 102, name: "x", colour: 1, query: "with:bob OR title:plan" })).toBe(

@@ -272,13 +272,16 @@ const INBOX = "in:inbox";
 
 /**
  * The inbox as the server is asked for it: without the planner's items,
- * except those of the kinds shown there.
+ * except those made from a conversation (they stay conversations as well;
+ * `CONVERSATION_DOC` of the planner) and those of the kinds shown there.
  */
 export function inboxQuery(shown: readonly ItemKind[]): string {
   if (BUILTINS.every((builtin) => builtin.kind !== undefined && shown.includes(builtin.kind))) {
     return INBOX;
   }
-  return [`${INBOX} -doc:planator`, ...shown.map((kind) => `${INBOX} kind:${kind}`)].join(" OR ");
+  return [`${INBOX} -doc:planator`, `${INBOX} doc:planator-conversation`, ...shown.map((kind) => `${INBOX} kind:${kind}`)].join(
+    " OR ",
+  );
 }
 
 /** `query` as it is sent: the plain inbox becomes {@link inboxQuery}, anything else stays. */

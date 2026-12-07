@@ -19,6 +19,13 @@ type DocView = rdoc.DocView;
 type MutableDocument = rdoc.MutableDocument;
 
 export const FIELDS_DOC = "planator";
+/**
+ * A data document of the root wavelet of an item that was made from a
+ * conversation (`<conversation/>`): the wave is listed with the
+ * conversations as before, where other items are left out of the inbox
+ * (`shared/search/ensembles.ts`, `doc:planator-conversation`).
+ */
+export const CONVERSATION_DOC = "planator-conversation";
 
 // one value each
 export const PLAIN = ["start", "tz", "duration", "location", "todo", "folder"] as const;

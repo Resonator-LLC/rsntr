@@ -197,6 +197,15 @@ test("the inbox is a folder of the waves that have files", async ({ page }) => {
   await page.keyboard.type("Just talk");
   await page.locator(".edit-done").click();
   await expect(page.locator(".topbar-saved.is-saved")).toBeVisible({ timeout: 15_000 });
+  // Both are made items as well: they stay conversations, and so the one
+  // with a file stays under the inbox here, and the one without stays out.
+  await page.locator("[data-action=make-item]").click();
+  await expect(page.locator("[data-action=open-as-item]")).toBeVisible({ timeout: 15_000 });
+  await page.locator(".digest-link", { hasText: "Floor plans" }).click();
+  await page.locator("[data-action=make-item]").click();
+  await expect(page.locator("[data-action=open-as-item]")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".digest")).toHaveCount(2);
+  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible({ timeout: 15_000 });
 
   await switchTo(page, "files");
   await node(page, "Inbox").click();

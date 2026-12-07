@@ -163,16 +163,16 @@ describe("pinned and built-in ensembles", () => {
   });
 
   it("leave the planner's items out of the inbox, but for the kinds shown there", () => {
-    expect(inboxQuery([])).toBe("in:inbox -doc:planator");
-    expect(inboxQuery(["event"])).toBe("in:inbox -doc:planator OR in:inbox kind:event");
-    expect(inboxQuery(["note", "todo"])).toBe(
-      "in:inbox -doc:planator OR in:inbox kind:note OR in:inbox kind:todo",
-    );
+    // An item made from a conversation is listed whatever its kind.
+    const plain = "in:inbox -doc:planator OR in:inbox doc:planator-conversation";
+    expect(inboxQuery([])).toBe(plain);
+    expect(inboxQuery(["event"])).toBe(`${plain} OR in:inbox kind:event`);
+    expect(inboxQuery(["note", "todo"])).toBe(`${plain} OR in:inbox kind:note OR in:inbox kind:todo`);
     expect(inboxQuery(["note", "event", "todo"])).toBe(
-      "in:inbox -doc:planator OR in:inbox kind:note OR in:inbox kind:event OR in:inbox kind:todo",
+      `${plain} OR in:inbox kind:note OR in:inbox kind:event OR in:inbox kind:todo`,
     );
     expect(inboxQuery(["note", "event", "todo", "folder"])).toBe("in:inbox");
-    expect(applyInbox(" in:inbox ", [])).toBe("in:inbox -doc:planator");
+    expect(applyInbox(" in:inbox ", [])).toBe(plain);
     // Only the plain inbox: a search, another box and an ensemble stay as they are.
     for (const query of ["in:inbox relay", "in:archive", "relay", "in:inbox label:100 OR in:inbox relay"]) {
       expect(applyInbox(query, [])).toBe(query);

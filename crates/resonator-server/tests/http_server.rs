@@ -1972,6 +1972,95 @@ async fn registration_follows_the_original_rules() {
         server.sign_in_response("frodo", "password").await.status(),
         200
     );
+
+    // The admin sets the password of an account, disables it and lists
+    // the accounts; nobody else does.
+    let frodo_cookie = session_cookie(&server.sign_in_response("frodo", "password").await).unwrap();
+    let set = |cookie: Option<&str>, body: Value| {
+        let mut request = server.http.post(server.url("/auth/admin/password"));
+        if let Some(cookie) = cookie {
+            request = request.header("Cookie", cookie);
+        }
+        async move { request.json(&body).send().await.unwrap() }
+    };
+    let new_password = json!({"address": "frodo", "password": "new-password"});
+    assert_eq!(set(None, new_password.clone()).await.status(), 401);
+    assert_eq!(
+        set(Some(&frodo_cookie), new_password.clone())
+            .await
+            .status(),
+        403
+    );
+    assert_eq!(
+        server
+            .get("/auth/admin/accounts", Some(&frodo_cookie))
+            .await
+            .status(),
+        403
+    );
+    for (body, status) in [
+        (json!({"address": "frodo"}), 400),
+        (
+            json!({"address": "frodo", "password": "x", "disable": "true"}),
+            400,
+        ),
+        (json!({"address": "frodo", "password": ""}), 400),
+        (
+            json!({"address": "nobody", "password": "new-password"}),
+            404,
+        ),
+    ] {
+        assert_eq!(
+            set(Some(&admin_cookie), body.clone()).await.status(),
+            status,
+            "{body}"
+        );
+    }
+    let response = set(Some(&admin_cookie), new_password).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"status": "SUCCESS", "address": "frodo", "disabled": false,
+               "sessions_ended": 2, "tokens_ended": 0})
+    );
+    assert_eq!(
+        server.sign_in_response("frodo", "password").await.status(),
+        403
+    );
+    assert_eq!(
+        server
+            .sign_in_response("frodo", "new-password")
+            .await
+            .status(),
+        200
+    );
+    let response = set(
+        Some(&admin_cookie),
+        json!({"address": "frodo", "disable": "true"}),
+    )
+    .await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.json::<Value>().await.unwrap()["disabled"], true);
+    assert_eq!(
+        server
+            .sign_in_response("frodo", "new-password")
+            .await
+            .status(),
+        403
+    );
+    let accounts: Value = server
+        .get("/auth/admin/accounts", Some(&admin_cookie))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        accounts,
+        json!({"accounts": [
+            {"address": "admin@example.com", "kind": "human", "has_password": true},
+            {"address": "frodo@example.com", "kind": "human", "has_password": false},
+        ]})
+    );
     server.shutdown().await;
 }
 

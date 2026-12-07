@@ -302,6 +302,29 @@ impl AccountStore {
             .await
     }
 
+    /// Every account, people first, then by address: `(address, kind,
+    /// whether it has a password)`.
+    pub async fn list_accounts(&self) -> Result<Vec<(String, String, bool)>, StorageError> {
+        self.db
+            .read(|conn| {
+                let mut statement = conn.prepare_cached(
+                    "SELECT address, kind, password_hash IS NOT NULL FROM accounts \
+                     ORDER BY kind <> 'human', address",
+                )?;
+                let rows = statement
+                    .query_map([], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, bool>(2)?,
+                        ))
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .await
+    }
+
     /// Number of accounts.
     pub async fn account_count(&self) -> Result<u64, StorageError> {
         self.db

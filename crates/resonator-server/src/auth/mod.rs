@@ -232,6 +232,8 @@ pub enum AuthError {
     /// The request is not allowed for this identity.
     #[error("{0}")]
     Forbidden(String),
+    #[error("There is no such account on this server")]
+    UnknownAccount,
     #[error("{0}")]
     Invalid(String),
     #[error("An unexpected error occurred while trying to retrieve account information!")]
@@ -854,6 +856,102 @@ impl AuthService {
         }
         tracing::info!(participant = %id, sessions_ended = ended.len(), "password changed");
         Ok(ended.len())
+    }
+
+    // ---- The administrator and other accounts ----
+
+    /// Whether `actor` is the configured administrator with a credential
+    /// that may write.
+    fn is_admin(&self, actor: &Identity) -> bool {
+        matches!(
+            &self.inner.settings.admin,
+            Some(admin) if actor.participant == *admin && actor.can_write()
+        )
+    }
+
+    /// Sets the password of another person's account (`Some`), or takes
+    /// it away (`None`), which disables the account: nobody can sign in
+    /// to an account without a password. Only the administrator may, and
+    /// only for a person's account of this server.
+    ///
+    /// Either way every session of the account ends and its connections
+    /// close. Taking the password away also deletes the account's access
+    /// tokens, so that nothing is left to sign in with; setting one
+    /// leaves them, as changing one's own password does. Returns how
+    /// many sessions and how many tokens ended.
+    pub async fn admin_set_password(
+        &self,
+        actor: &Identity,
+        address: &str,
+        password: Option<&str>,
+    ) -> Result<(usize, usize), AuthError> {
+        if !self.is_admin(actor) {
+            return Err(AuthError::Forbidden(
+                "Only the administrator may do this".to_owned(),
+            ));
+        }
+        let settings = &self.inner.settings;
+        if let Some(password) = password {
+            if password.chars().count() < settings.password_min_length {
+                return Err(AuthError::PasswordTooShort {
+                    min: settings.password_min_length,
+                });
+            }
+            if password.len() > MAX_PASSWORD_BYTES {
+                return Err(AuthError::PasswordTooLong);
+            }
+        }
+        let id = registration::sign_in_address(&settings.domain, address)
+            .filter(|id| id.domain() == settings.domain)
+            .ok_or(AuthError::UnknownAccount)?;
+        let Some(AccountData::Human(mut human)) = self.inner.accounts.get_account(&id).await?
+        else {
+            return Err(AuthError::UnknownAccount);
+        };
+        human.password_digest = match password {
+            Some(password) => {
+                let (password, params) = (password.to_owned(), settings.password_params.clone());
+                Some(
+                    self.hash_job(move || PasswordDigest::with_params(&password, params))
+                        .await?
+                        .map_err(|e| AuthError::Internal(e.to_string()))?,
+                )
+            }
+            None => None,
+        };
+        let disabled = human.password_digest.is_none();
+        self.inner
+            .accounts
+            .put_account(AccountData::Human(human))
+            .await?;
+        let tokens = if disabled {
+            self.inner.store.delete_tokens_of(&id).await?
+        } else {
+            0
+        };
+        let sessions = self.sign_out_everywhere(&id).await?;
+        tracing::info!(
+            participant = %id,
+            disabled,
+            sessions_ended = sessions,
+            tokens_ended = tokens,
+            "password set by the administrator"
+        );
+        Ok((sessions, tokens))
+    }
+
+    /// Every account of this server, for the administrator: `(address,
+    /// kind, whether it has a password)`.
+    pub async fn admin_list_accounts(
+        &self,
+        actor: &Identity,
+    ) -> Result<Vec<(String, String, bool)>, AuthError> {
+        if !self.is_admin(actor) {
+            return Err(AuthError::Forbidden(
+                "Only the administrator may do this".to_owned(),
+            ));
+        }
+        Ok(self.inner.accounts.list_accounts().await?)
     }
 
     // ---- Bearer tokens ----

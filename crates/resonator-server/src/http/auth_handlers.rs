@@ -437,6 +437,88 @@ pub(super) async fn change_password(
     }
 }
 
+// ---- The administrator and other accounts ----
+
+/// `POST /auth/admin/password` with `address` and either `password` (the
+/// account's new password) or `disable` = `true` (the account loses its
+/// password, its sessions and its access tokens, so nobody can sign in to
+/// it). Only for the administrator (`admin_user`), with a credential that
+/// may write. Answers `{"status": "SUCCESS", "address": ..., "disabled":
+/// bool, "sessions_ended": n, "tokens_ended": n}`; 401 when not signed in,
+/// 403 for anyone but the administrator, 404 for an address that is not a
+/// person's account of this server, 400 for a request that says neither
+/// or both, or a password that is not accepted.
+pub(super) async fn admin_set_password(
+    State(state): State<AppState>,
+    context: Context,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(identity) = &context.identity else {
+        return failure(StatusCode::UNAUTHORIZED, "Not logged in");
+    };
+    let fields = match Fields::parse(&headers, &body) {
+        Ok(fields) => fields,
+        Err(message) => return failure(StatusCode::BAD_REQUEST, message),
+    };
+    let disable = fields.get("disable") == Some("true");
+    let password = fields.get("password");
+    if disable == password.is_some() {
+        return failure(
+            StatusCode::BAD_REQUEST,
+            "Give either password or disable=true",
+        );
+    }
+    let address = fields.get("address").unwrap_or("");
+    match state
+        .auth
+        .admin_set_password(identity, address, password)
+        .await
+    {
+        Ok((sessions, tokens)) => json(
+            StatusCode::OK,
+            json!({
+                "status": RESPONSE_STATUS_SUCCESS,
+                "address": address.trim().to_lowercase(),
+                "disabled": disable,
+                "sessions_ended": sessions,
+                "tokens_ended": tokens,
+            }),
+        ),
+        Err(error @ AuthError::Forbidden(_)) => failure(StatusCode::FORBIDDEN, error),
+        Err(error @ AuthError::UnknownAccount) => failure(StatusCode::NOT_FOUND, error),
+        Err(error @ (AuthError::PasswordTooShort { .. } | AuthError::PasswordTooLong)) => {
+            failure(StatusCode::BAD_REQUEST, error)
+        }
+        Err(error) => internal_error(error),
+    }
+}
+
+/// `GET /auth/admin/accounts`: every account of this server, for the
+/// administrator: `{"accounts": [{"address", "kind", "has_password"}]}`,
+/// people first. A person's account without a password is a disabled one.
+pub(super) async fn admin_list_accounts(
+    State(state): State<AppState>,
+    context: Context,
+) -> Response {
+    let Some(identity) = &context.identity else {
+        return failure(StatusCode::UNAUTHORIZED, "Not logged in");
+    };
+    match state.auth.admin_list_accounts(identity).await {
+        Ok(accounts) => {
+            let accounts: Vec<_> = accounts
+                .into_iter()
+                .map(|(address, kind, has_password)| {
+                    json!({"address": address, "kind": kind, "has_password": has_password})
+                })
+                .collect();
+            json(StatusCode::OK, json!({"accounts": accounts}))
+        }
+        Err(error @ AuthError::Forbidden(_)) => failure(StatusCode::FORBIDDEN, error),
+        Err(error) => internal_error(error),
+    }
+}
+
 // ---- Personal access tokens ----
 
 fn token_json(info: &AccessTokenInfo) -> serde_json::Value {

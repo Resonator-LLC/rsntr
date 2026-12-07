@@ -321,6 +321,21 @@ impl AuthStore {
             .await
     }
 
+    /// Deletes every access token of a participant; returns how many.
+    pub async fn delete_tokens_of(
+        &self,
+        participant: &ParticipantId,
+    ) -> Result<usize, StorageError> {
+        let address = participant.address().to_owned();
+        self.db
+            .write(move |conn| {
+                Ok(conn
+                    .prepare_cached("DELETE FROM access_tokens WHERE address = ?1")?
+                    .execute([address])?)
+            })
+            .await
+    }
+
     pub async fn touch_token(&self, id: i64, last_used_at: i64) -> Result<(), StorageError> {
         self.db
             .write(move |conn| {

@@ -1082,3 +1082,118 @@ fn internal_identities_are_not_revoked() {
     assert!(!Revocation::Participant(id("agent@example.com")).applies_to(&agent));
     assert!(!Revocation::AccessToken(1).applies_to(&agent));
 }
+
+// ---- The administrator and other accounts ----
+
+#[tokio::test]
+async fn the_admin_sets_and_removes_the_password_of_an_account() {
+    let fx = Fixture::with(AuthSettings {
+        admin: Some(id("admin@example.com")),
+        ..settings()
+    });
+    fx.register("frodo", "password").await;
+    let admin = Identity::internal(id("admin@example.com"));
+    let session = fx.auth.sign_in("frodo", "password", CLIENT).await.unwrap();
+    let (token, _) = fx
+        .auth
+        .create_token(&session.identity, "agent", Scopes::ALL, None)
+        .await
+        .unwrap();
+
+    // Only the admin, and only with a credential that may write.
+    let read_only = Identity {
+        scopes: Scopes::READ,
+        ..admin.clone()
+    };
+    for actor in [&session.identity, &read_only] {
+        assert!(matches!(
+            fx.auth
+                .admin_set_password(actor, "frodo", Some("a new password"))
+                .await,
+            Err(AuthError::Forbidden(_))
+        ));
+        assert!(matches!(
+            fx.auth.admin_list_accounts(actor).await,
+            Err(AuthError::Forbidden(_))
+        ));
+    }
+    // Not for an account that is not here, or of another server.
+    for address in ["sam", "frodo@other.com", ""] {
+        assert!(matches!(
+            fx.auth
+                .admin_set_password(&admin, address, Some("a new password"))
+                .await,
+            Err(AuthError::UnknownAccount)
+        ));
+    }
+    assert!(matches!(
+        fx.auth.admin_set_password(&admin, "frodo", Some("")).await,
+        Err(AuthError::PasswordTooShort { .. })
+    ));
+    assert!(fx.auth.validate(&session.identity).await.unwrap());
+
+    // A new password: the sessions end, the access tokens stay.
+    let mut revocations = fx.auth.revocations();
+    assert_eq!(
+        fx.auth
+            .admin_set_password(&admin, "Frodo", Some("a new password"))
+            .await
+            .unwrap(),
+        (1, 0)
+    );
+    assert!(
+        revocations
+            .recv()
+            .await
+            .unwrap()
+            .applies_to(&session.identity)
+    );
+    assert!(!fx.auth.validate(&session.identity).await.unwrap());
+    assert!(fx.auth.authenticate_bearer(&token).await.unwrap().is_some());
+    assert!(matches!(
+        fx.auth.sign_in("frodo", "password", CLIENT).await,
+        Err(AuthError::InvalidCredentials)
+    ));
+    let session = fx
+        .auth
+        .sign_in("frodo", "a new password", OTHER_CLIENT)
+        .await
+        .unwrap();
+    assert_eq!(
+        fx.auth.admin_list_accounts(&admin).await.unwrap(),
+        vec![("frodo@example.com".to_owned(), "human".to_owned(), true)]
+    );
+
+    // No password: the account is disabled, nothing signs in to it.
+    assert_eq!(
+        fx.auth
+            .admin_set_password(&admin, "frodo", None)
+            .await
+            .unwrap(),
+        (1, 1)
+    );
+    assert!(!fx.auth.validate(&session.identity).await.unwrap());
+    assert!(fx.auth.authenticate_bearer(&token).await.unwrap().is_none());
+    assert!(matches!(
+        fx.auth
+            .sign_in("frodo", "a new password", OTHER_CLIENT)
+            .await,
+        Err(AuthError::InvalidCredentials)
+    ));
+    assert_eq!(
+        fx.auth.admin_list_accounts(&admin).await.unwrap(),
+        vec![("frodo@example.com".to_owned(), "human".to_owned(), false)]
+    );
+
+    // A password again enables it.
+    fx.auth
+        .admin_set_password(&admin, "frodo", Some("third password"))
+        .await
+        .unwrap();
+    assert!(
+        fx.auth
+            .sign_in("frodo", "third password", OTHER_CLIENT)
+            .await
+            .is_ok()
+    );
+}

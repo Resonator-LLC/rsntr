@@ -96,10 +96,25 @@ impl FinishTracker {
                 } => {
                     content = true;
                     if blip_id == MANIFEST_DOCUMENT_ID {
+                        // A blip that the same operation also deletes was
+                        // moved (up or down in its thread), not written.
+                        let moved: Vec<&str> = op
+                            .components()
+                            .iter()
+                            .filter_map(|component| match component {
+                                DocOpComponent::DeleteElementStart { tag, attributes }
+                                    if tag == "blip" =>
+                                {
+                                    attributes.get("id")
+                                }
+                                _ => None,
+                            })
+                            .collect();
                         for component in op.components() {
                             if let DocOpComponent::ElementStart { tag, attributes } = component
                                 && tag == "blip"
                                 && let Some(id) = attributes.get("id")
+                                && !moved.contains(&id)
                             {
                                 new_blips.push(id.to_owned());
                             }
@@ -412,6 +427,64 @@ mod tests {
                 .delta(&w, &alice, 4, &[WaveletOperationKind::NoOp], None, t)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_moved_blip_is_not_a_new_one() {
+        let mut tracker = FinishTracker::default();
+        let (w, alice) = (name("w+1"), user("alice"));
+        let t = Instant::now();
+        let id = |blip: &str| Attributes::from_pairs([("id", blip)]).unwrap();
+        // <blip b+1><thread><blip b+2/></thread></blip><blip b+3/>: b+1
+        // goes below b+3, its reply with it.
+        let moved = WaveletOperationKind::Blip {
+            blip_id: MANIFEST_DOCUMENT_ID.to_owned(),
+            op: BlipOperation::content(
+                DocOp::new(vec![
+                    DocOpComponent::Retain(1),
+                    DocOpComponent::DeleteElementStart {
+                        tag: "blip".to_owned(),
+                        attributes: id("b+1"),
+                    },
+                    DocOpComponent::DeleteElementStart {
+                        tag: "thread".to_owned(),
+                        attributes: id("t+1"),
+                    },
+                    DocOpComponent::DeleteElementStart {
+                        tag: "blip".to_owned(),
+                        attributes: id("b+2"),
+                    },
+                    DocOpComponent::DeleteElementEnd,
+                    DocOpComponent::DeleteElementEnd,
+                    DocOpComponent::DeleteElementEnd,
+                    DocOpComponent::Retain(2),
+                    DocOpComponent::ElementStart {
+                        tag: "blip".to_owned(),
+                        attributes: id("b+1"),
+                    },
+                    DocOpComponent::ElementStart {
+                        tag: "thread".to_owned(),
+                        attributes: id("t+1"),
+                    },
+                    DocOpComponent::ElementStart {
+                        tag: "blip".to_owned(),
+                        attributes: id("b+2"),
+                    },
+                    DocOpComponent::ElementEnd,
+                    DocOpComponent::ElementEnd,
+                    DocOpComponent::ElementEnd,
+                    DocOpComponent::Retain(1),
+                ])
+                .unwrap(),
+            ),
+        };
+        assert!(tracker.delta(&w, &alice, 1, &[moved], None, t).is_empty());
+        assert!(
+            tracker
+                .delta(&w, &alice, 2, &[WaveletOperationKind::NoOp], None, t)
+                .is_empty()
+        );
+        assert!(tracker.sweep(t + QUIET_SIGNALLING * 2).is_empty());
     }
 
     #[test]

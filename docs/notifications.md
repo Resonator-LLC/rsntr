@@ -10,7 +10,8 @@ turned on; in the phone apps, the phone's).
 ## When a message counts as finished
 
 The server follows each author's new messages (a `blip` added to the
-wave's manifest) and takes the first of:
+wave's manifest; one that the same operation also removes was moved up
+or down, and is not new) and takes the first of:
 
 - **The done-editing signal.** The web client sends a lone no-op wavelet
   op when an edit session that changed something ends (Done, Shift+Enter,

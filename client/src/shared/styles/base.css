@@ -290,6 +290,10 @@ a {
   background: var(--c-surface);
   box-shadow: var(--shadow-2);
   list-style: none;
+  /* Taller than the window, it scrolls. */
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
 }
 
 .menu-item {

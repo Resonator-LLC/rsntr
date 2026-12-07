@@ -62,6 +62,9 @@ export function Popup({ anchor, onClose, role, label, class: extra, steady = fal
     if (top + height > viewportHeight - EDGE && rect.top - GAP - height >= EDGE) {
       top = rect.top - GAP - height;
     }
+    // Fitting neither below nor above the anchor, it is moved up as far as
+    // it takes to be whole in the window.
+    top = Math.min(top, viewportHeight - EDGE - height);
     el.style.setProperty("left", `${Math.round(left)}px`);
     el.style.setProperty("top", `${Math.round(Math.max(EDGE, top))}px`);
     ((steady ? null : focusables(el)[0]) ?? el).focus({ preventScroll: true });

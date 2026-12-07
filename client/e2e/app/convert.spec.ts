@@ -2,7 +2,7 @@
 // map. It is made an item for that and keeps its text and its replies; it
 // stays a conversation as well, and stays in the list.
 
-import { expect, test } from "@playwright/test";
+import { type Page, expect, test } from "@playwright/test";
 
 import { createUser, shoot, signIn, watchProblems } from "./support/app";
 import { hash, itemText, noteNode, realProblems, switchTo } from "./support/planner";
@@ -16,6 +16,14 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await servers?.stop();
 });
+
+/** Whether the item's fields are above its text in the item pane. */
+async function fieldsFirst(page: Page): Promise<boolean> {
+  const side = await page.locator(".pl-editor-side").boundingBox();
+  const main = await page.locator(".pl-editor-main").boundingBox();
+  if (side === null || main === null) throw new Error("the item editor is not shown");
+  return side.y < main.y;
+}
 
 test("a conversation becomes an item and shows in Notes", async ({ page }) => {
   const problems = watchProblems(page);
@@ -60,12 +68,16 @@ test("a conversation becomes an item and shows in Notes", async ({ page }) => {
   await page.locator("[data-action=view-as-event]").click();
   await expect(itemText(page)).toBeVisible({ timeout: 15_000 });
   expect(hash(page)).toBe(`#~calendar:${wave.slice(1)}`);
+  expect(await fieldsFirst(page)).toBe(false);
   await switchTo(page, "conversations");
   await page.locator(".digest-link").first().click();
   await page.locator("[data-action=view-as]").click();
   await page.locator("[data-action=view-as-map]").click();
   await expect(itemText(page)).toBeVisible({ timeout: 15_000 });
   expect(hash(page)).toBe(`#~map:${wave.slice(1)}`);
+  // In the Map the fields (when, where) come before the text; elsewhere after it.
+  expect(await fieldsFirst(page)).toBe(true);
+  await shoot(page, "convert-03-map");
 
   // It is a note now,
   await switchTo(page, "notes");

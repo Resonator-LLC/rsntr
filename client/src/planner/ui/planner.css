@@ -499,9 +499,18 @@
   gap: 0.75rem;
   min-width: 0;
 }
+/* In the Map the fields (when, where and the rest) come before the text:
+   a point is looked at for its place first. */
+.pl-body[data-projection="map"] .pl-editor-side {
+  order: -1;
+}
 @container pl-editor (min-width: 46em) {
   .pl-editor-cols {
     grid-template-columns: minmax(0, 1fr) 21.25rem;
+  }
+  /* Side by side: the fields stay at the right. */
+  .pl-body[data-projection="map"] .pl-editor-side {
+    order: 0;
   }
   .pl-editor .pl-text-page {
     min-height: 22em;

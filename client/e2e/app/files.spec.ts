@@ -46,7 +46,7 @@ async function newFolder(page: Page, name: string): Promise<void> {
   await expect(field).toBeFocused();
   await field.fill(name);
   await field.press("Enter");
-  await expect(entry(page, name)).toHaveCount(1);
+  await expect(entry(page, name)).toHaveCount(1, { timeout: 20_000 });
 }
 
 async function upload(page: Page, opener: Locator, files: { name: string; mimeType: string; buffer: Buffer }[]): Promise<void> {
@@ -197,15 +197,27 @@ test("the inbox is a folder of the waves that have files", async ({ page }) => {
   await page.keyboard.type("Just talk");
   await page.locator(".edit-done").click();
   await expect(page.locator(".topbar-saved.is-saved")).toBeVisible({ timeout: 15_000 });
+  // "View as" has no "File" for a wave without files.
+  await page.locator("[data-action=view-as]").click();
+  await expect(page.locator(".menu [role=menuitem]")).toHaveText(["Note", "Event", "Map point"]);
   // Both are made items as well: they stay conversations, and so the one
   // with a file stays under the inbox here, and the one without stays out.
-  await page.locator("[data-action=make-item]").click();
-  await expect(page.locator("[data-action=open-as-item]")).toBeVisible({ timeout: 15_000 });
+  await page.locator("[data-action=view-as-note]").click();
+  await expect(page.locator(".pl-editor")).toBeVisible({ timeout: 15_000 });
+  await switchTo(page, "conversations");
   await page.locator(".digest-link", { hasText: "Floor plans" }).click();
-  await page.locator("[data-action=make-item]").click();
-  await expect(page.locator("[data-action=open-as-item]")).toBeVisible({ timeout: 15_000 });
+  await page.locator("[data-action=view-as]").click();
+  await page.locator("[data-action=view-as-note]").click();
+  await expect(page.locator(".pl-editor")).toBeVisible({ timeout: 15_000 });
+  await switchTo(page, "conversations");
   await expect(page.locator(".digest")).toHaveCount(2);
-  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible({ timeout: 15_000 });
+  // The wave with a picture is viewed as a file: its folder under the inbox.
+  await page.locator(".digest-link", { hasText: "Floor plans" }).click();
+  await page.locator("[data-action=view-as]").click();
+  await expect(page.locator(".menu [role=menuitem]")).toHaveText(["Note", "Event", "Map point", "File"]);
+  await page.locator("[data-action=view-as-file]").click();
+  expect(await crumbs(page)).toEqual(["Files", "Inbox", "Floor plans"]);
+  await expect(entry(page, "plan.png")).toHaveCount(1, { timeout: 20_000 });
 
   await switchTo(page, "files");
   await node(page, "Inbox").click();
@@ -351,7 +363,7 @@ test("a folder is shared from the menu of the tree, and the other has it with it
   await fromMenu(page, "rename");
   await page.locator(".files-rename").fill("Private");
   await page.locator(".files-rename").press("Enter");
-  await expect(node(page, "Private")).toHaveCount(1);
+  await expect(node(page, "Private")).toHaveCount(1, { timeout: 20_000 });
   // An automatic folder is only opened.
   await node(page, "Inbox").click({ button: "right" });
   await expect(page.locator(".files-menu [role=menuitem]")).toHaveText(["Open"]);

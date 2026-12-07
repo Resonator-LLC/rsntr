@@ -216,7 +216,8 @@ test("the inbox is a folder of the waves that have files", async ({ page }) => {
   await page.locator("[data-action=view-as]").click();
   await expect(page.locator(".menu [role=menuitem]")).toHaveText(["Note", "Event", "Map point", "File"]);
   await page.locator("[data-action=view-as-file]").click();
-  expect(await crumbs(page)).toEqual(["Files", "Inbox", "Floor plans"]);
+  // The folder is named once Files has read the inbox.
+  await expect(page.locator(".files-crumbs li")).toHaveText(["Files", "Inbox", "Floor plans"], { timeout: 20_000 });
   await expect(entry(page, "plan.png")).toHaveCount(1, { timeout: 20_000 });
 
   await switchTo(page, "files");

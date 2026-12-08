@@ -619,8 +619,10 @@ export function WaveView(props: WaveViewProps) {
     target instanceof Element ? (target.closest("[data-blip-id]")?.getAttribute("data-blip-id") ?? null) : null;
 
   // `FocusFrameController.onMouseDown`: a press on a blip focuses it, without scrolling.
+  // Not during an edit: moving the frame would end the edit, and only Done
+  // (or its keys) ends one, never a press beside the edit box.
   const onMouseDown = (event: MouseEvent): void => {
-    if (event.button !== 0) {
+    if (event.button !== 0 || store.editingId.peek() !== null) {
       return;
     }
     const blipId = blipOf(event.target);
@@ -632,7 +634,7 @@ export function WaveView(props: WaveViewProps) {
   // The frame follows the keyboard focus (tabbing to a link of another blip).
   const onFocusIn = (event: FocusEvent): void => {
     const blipId = blipOf(event.target);
-    if (blipId !== null && blipId !== store.focusedId.peek()) {
+    if (blipId !== null && blipId !== store.focusedId.peek() && store.editingId.peek() === null) {
       store.focus(blipId, { scroll: false, dom: false });
     }
   };

@@ -581,12 +581,17 @@ test("a reply opened and left empty is discarded", async ({ browser }) => {
   await expect(page.locator(".wave-title")).toHaveText(TITLE);
   const blips = page.locator(".thread-root > .blip");
   const before = await blips.count();
-  // Click the reply box, then click elsewhere without typing.
+  // Click the reply box, then click elsewhere without typing: a click
+  // beside the edit box does not end the edit, only Done does.
   await page.locator(".reply-box").click();
   await expect(editing(page)).toBeFocused();
   await expect(blips).toHaveCount(before + 1);
   await page.locator(".wave-title").click();
   await blipText(page, 0).click();
+  await expect(editing(page)).toHaveCount(1);
+  await expect(blips).toHaveCount(before + 1);
+  await page.locator(".blip-done").click();
+  await expect(editing(page)).toHaveCount(0);
   await expect(blips).toHaveCount(before);
   await expect(page.locator(".reply-box")).toHaveCount(1);
   // Again, ending with the keyboard.
@@ -600,6 +605,9 @@ test("a reply opened and left empty is discarded", async ({ browser }) => {
   await page.keyboard.type("Kept");
   await expect(editing(page)).toContainText("Kept");
   await blipText(page, 0).click();
+  await expect(editing(page)).toContainText("Kept");
+  await page.locator(".blip-done").click();
+  await expect(editing(page)).toHaveCount(0);
   await expect(blips).toHaveCount(before + 1);
   await saved(page);
   await a.context.close();

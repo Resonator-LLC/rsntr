@@ -419,6 +419,12 @@ fn render_blip(view: &WaveView, id: &str, depth: usize, mark: bool, max_text: us
     for attachment in &blip.attachments {
         out.push_str(&format!("{indent}  {}\n", attachment_line(attachment)));
     }
+    if !blip.mentions.is_empty() {
+        out.push_str(&format!(
+            "{indent}  Mentions: {}\n",
+            blip.mentions.join(", ")
+        ));
+    }
     if !blip.reactions.is_empty() {
         let reactions: Vec<String> = blip
             .reactions
@@ -665,6 +671,25 @@ mod tests {
         assert!(text.contains("[b+4] alice@example.com, 1970-01-01 00:00 UTC  <== the message"));
         let b3 = text.find("[b+3]").unwrap();
         assert!(text.find("[b+1]").unwrap() < b3 && b3 < text.find("[b+2]").unwrap());
+    }
+
+    #[test]
+    fn mentions_are_listed_under_the_text() {
+        let mut view = sample();
+        view.blips.get_mut("b+3").unwrap().mentions =
+            vec!["cad@example.com".to_owned(), "eve@example.com".to_owned()];
+        let text = render(
+            &view,
+            &RenderOptions {
+                budget: 10_000,
+                ..RenderOptions::default()
+            },
+        );
+        assert!(
+            text.contains("    The usual.\n    Mentions: cad@example.com, eve@example.com\n"),
+            "{text}"
+        );
+        assert_eq!(text.matches("Mentions:").count(), 1, "{text}");
     }
 
     #[test]

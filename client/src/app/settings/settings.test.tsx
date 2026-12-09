@@ -417,7 +417,17 @@ describe("SettingsPage", () => {
     );
     expect(root.querySelector("[data-testid=app-where]")?.textContent).toBe("rsntr.net");
     expect(root.querySelector("[data-action=change-server]")?.getAttribute("href")).toBe("resonator:app/servers");
+    expect(root.querySelector("[data-action=privacy-policy]")?.getAttribute("href")).toBe(
+      "https://resonator.am/privacy/resonator-app/",
+    );
     expect(root.querySelector("[data-testid=connection]")).toBeNull();
+  });
+
+  test("in a browser there is no link to the apps' privacy policy", async () => {
+    root = document.createElement("div");
+    document.body.append(root);
+    await act(async () => render(<SettingsPage api={new FakeNode()} onClose={() => {}} device={false} />, root!));
+    expect(root.querySelector("[data-action=privacy-policy]")).toBeNull();
   });
 
   test("You: the name and photo others see, saved and told to the rest of the app", async () => {

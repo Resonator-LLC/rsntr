@@ -950,19 +950,33 @@ function Notifications({ prefs, gate }: { readonly prefs: PrefsStore; readonly g
   );
 }
 
+/** The privacy policy of the Resonator apps. The app stores ask for a link to it inside the app. */
+export const APP_PRIVACY_POLICY = "https://resonator.am/privacy/resonator-app/";
+
 function AppServer({ where }: { readonly where: string }) {
   return (
-    <div class="settings-row">
-      <div class="settings-row-main">
-        <span>Resonator runs on</span>
-        <span class="settings-row-sub" data-testid="app-where">
-          {where}
-        </span>
+    <>
+      <div class="settings-row">
+        <div class="settings-row-main">
+          <span>Resonator runs on</span>
+          <span class="settings-row-sub" data-testid="app-where">
+            {where}
+          </span>
+        </div>
+        <a class="btn" href={serversLink()} data-action="change-server">
+          Change
+        </a>
       </div>
-      <a class="btn" href={serversLink()} data-action="change-server">
-        Change
-      </a>
-    </div>
+      <div class="settings-row">
+        <div class="settings-row-main">
+          <span>Privacy policy</span>
+          <span class="settings-row-sub">What the app and our servers keep</span>
+        </div>
+        <a class="btn" href={APP_PRIVACY_POLICY} target="_blank" rel="noopener noreferrer" data-action="privacy-policy">
+          Read
+        </a>
+      </div>
+    </>
   );
 }
 

@@ -395,6 +395,8 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    // Called because the manifest sets enableOnBackInvokedCallback to false;
+    // from API 36 the system no longer calls it without that.
     @Deprecated("Activity's own back handling; fine on every supported version")
     override fun onBackPressed() {
         if (host.leaveChoice()) return

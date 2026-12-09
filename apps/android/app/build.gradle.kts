@@ -22,13 +22,13 @@ val storeFilePath = secret("storeFile", "ANDROID_KEYSTORE_PATH")
 
 android {
     namespace = "am.resonator.client.android"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "am.resonator.client.android"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = setting("resonator.versionCode", "RESONATOR_VERSION_CODE", "400").toInt()
         versionName = setting("resonator.versionName", "RESONATOR_VERSION_NAME", "0.5.1")
         // The official network's relays; empty for iroh's public relays

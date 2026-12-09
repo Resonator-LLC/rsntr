@@ -858,6 +858,89 @@ impl AuthService {
         Ok(ended.len())
     }
 
+    // ---- Deleting one's own account ----
+
+    /// Checks that the signed-in person may delete their own account and
+    /// gave its password: the first step of deleting it, before anything
+    /// is removed. Only a session may do it, as for
+    /// [`Self::change_password`], and a wrong password counts as a failed
+    /// sign-in in the same way. Not for the administrator's account, which
+    /// the server needs.
+    pub async fn check_account_deletion(
+        &self,
+        identity: &Identity,
+        password: &str,
+        client: IpAddr,
+    ) -> Result<(), AuthError> {
+        let Credential::Session(_) = identity.credential else {
+            return Err(AuthError::Forbidden(
+                "The account can only be deleted from a signed-in session".to_owned(),
+            ));
+        };
+        let id = &identity.participant;
+        if self.inner.settings.admin.as_ref() == Some(id) {
+            return Err(AuthError::Forbidden(
+                "The administrator's own account is not deleted".to_owned(),
+            ));
+        }
+        let account_key = format!("a|{}|{client}", id.address());
+        let client_key = format!("c|{client}");
+        {
+            let limiters = lock(&self.inner.limiters);
+            let now = self.now();
+            let wait = limiters
+                .sign_in
+                .check(&account_key, now)
+                .and(limiters.sign_in_client.check(&client_key, now));
+            if let Err(wait) = wait {
+                return Err(AuthError::RateLimited {
+                    retry_after_secs: (wait as u64).div_ceil(1000).max(1),
+                });
+            }
+        }
+        let no_password = || AuthError::Forbidden("This account has no password".to_owned());
+        let Some(AccountData::Human(human)) = self.inner.accounts.get_account(id).await? else {
+            return Err(no_password());
+        };
+        let digest = human.password_digest.ok_or_else(no_password)?;
+        let candidate = if password.len() > MAX_PASSWORD_BYTES {
+            String::new()
+        } else {
+            password.to_owned()
+        };
+        let verified = self.hash_job(move || digest.verify(&candidate)).await?;
+        if !verified || password.len() > MAX_PASSWORD_BYTES {
+            let now = self.now();
+            let mut limiters = lock(&self.inner.limiters);
+            limiters.sign_in.record_failure(&account_key, now);
+            limiters.sign_in_client.record_failure(&client_key, now);
+            return Err(AuthError::WrongPassword);
+        }
+        lock(&self.inner.limiters)
+            .sign_in
+            .record_success(&account_key);
+        Ok(())
+    }
+
+    /// Removes the account of `participant` with its sessions, access
+    /// tokens and what the server keeps for the account alone, and closes
+    /// its connections: the last step of a person deleting their own
+    /// account, after [`Self::check_account_deletion`] and after their
+    /// waves went. Returns how many sessions ended.
+    pub async fn remove_own_account(
+        &self,
+        participant: &ParticipantId,
+    ) -> Result<usize, AuthError> {
+        let sessions = self.sign_out_everywhere(participant).await?;
+        self.inner.accounts.remove_account(participant).await?;
+        tracing::info!(
+            %participant,
+            sessions_ended = sessions,
+            "account deleted by its owner"
+        );
+        Ok(sessions)
+    }
+
     // ---- The administrator and other accounts ----
 
     /// Whether `actor` is the configured administrator with a credential

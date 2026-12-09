@@ -5,7 +5,7 @@
 //! (`/auth/signin`, `/auth/signout`, `/auth/register`, `/socket`,
 //! `/fetch/*`, `/waveref/*`, `/profile/*`, `/iniavatars/*`, `/locale/*`,
 //! `/search/*`, `/notification/*`, `/attachment/*`, `/thumbnail/*`,
-//! `/attachmentsInfo`); `/session`, `/auth/tokens`, `/auth/password`,
+//! `/attachmentsInfo`); `/session`, `/auth/tokens`, `/auth/password`, `/auth/delete`,
 //! `/search/changes`,
 //! `/healthz` and `/metrics` are new. Handlers
 //! are thin: they resolve the caller to an [`Identity`] (see
@@ -785,6 +785,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         )
         .route("/auth/tokens/{id}", delete(auth::revoke_token))
         .route("/auth/password", post(auth::change_password))
+        .route("/auth/delete", post(auth::delete_account))
         .route("/auth/admin/password", post(auth::admin_set_password))
         .route("/auth/admin/accounts", get(auth::admin_list_accounts))
         .route("/auth/admin/delete", post(auth::admin_delete_account))

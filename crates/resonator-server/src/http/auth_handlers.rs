@@ -437,6 +437,73 @@ pub(super) async fn change_password(
     }
 }
 
+/// `POST /auth/delete` with `password`, from a session: the signed-in
+/// person deletes their own account for good. Every wave goes for them as
+/// "Delete forever" does ([`crate::waveserver::delete`]): they leave it,
+/// their state of it is deleted, and a wave nobody is left on is deleted
+/// with its files. Then the account goes, with its sessions, access
+/// tokens and what the server keeps for it alone. What they wrote in
+/// waves other people are on stays with those people. Answers
+/// `{"status": "SUCCESS", "waves": n}`; 401 when not signed in, 403 for a
+/// wrong password, a caller that is not a session or the administrator,
+/// 429 after too many wrong attempts.
+pub(super) async fn delete_account(
+    State(state): State<AppState>,
+    context: Context,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(identity) = &context.identity else {
+        return failure(StatusCode::UNAUTHORIZED, "Not logged in");
+    };
+    let fields = match Fields::parse(&headers, &body) {
+        Ok(fields) => fields,
+        Err(message) => return failure(StatusCode::BAD_REQUEST, message),
+    };
+    let password = fields.get("password").unwrap_or("");
+    match state
+        .auth
+        .check_account_deletion(identity, password, context.client)
+        .await
+    {
+        Ok(()) => {}
+        Err(error @ AuthError::RateLimited { retry_after_secs }) => {
+            return rate_limited(&state, &error, retry_after_secs);
+        }
+        Err(error @ (AuthError::WrongPassword | AuthError::Forbidden(_))) => {
+            return failure(StatusCode::FORBIDDEN, error);
+        }
+        Err(error) => return internal_error(error),
+    }
+    let user = &identity.participant;
+    let waves = match state.search.waves_of(user).await {
+        Ok(waves) => waves,
+        Err(error) => return internal_error(error),
+    };
+    let mut deleted = 0;
+    for wave in &waves {
+        match state.server.delete_wave_for(user, wave).await {
+            Ok(outcome) => {
+                super::wave_handlers::remove_attachment_files(&state, &outcome.attachments).await;
+                deleted += 1;
+            }
+            Err(crate::waveserver::delete::DeleteError::NotFound) => {}
+            // The account still goes: a wave that stays is no reason to
+            // keep the person's sign-in.
+            Err(error) => {
+                tracing::warn!(%wave, participant = %user, %error, "cannot delete a wave of a deleted account");
+            }
+        }
+    }
+    match state.auth.remove_own_account(user).await {
+        Ok(_) => json(
+            StatusCode::OK,
+            json!({"status": RESPONSE_STATUS_SUCCESS, "waves": deleted}),
+        ),
+        Err(error) => internal_error(error),
+    }
+}
+
 // ---- The administrator and other accounts ----
 
 /// `POST /auth/admin/password` with `address` and either `password` (the

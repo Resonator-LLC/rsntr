@@ -531,6 +531,13 @@ impl SearchService {
         Ok(self.inner.store.wavelet_count().await?)
     }
 
+    /// Every wave the index has `user` on, in any folder. For deleting an
+    /// account; a search goes through [`Self::search_as`].
+    pub async fn waves_of(&self, user: &ParticipantId) -> Result<Vec<WaveId>, SearchError> {
+        self.wait_until_indexed().await;
+        Ok(self.inner.store.waves_of(user).await?)
+    }
+
     /// A token that changes whenever the results of `user`'s searches may
     /// have changed: a wavelet they are (or were) a participant of, or one
     /// shared with the domain, was indexed at a new version. Opaque; equal

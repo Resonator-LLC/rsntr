@@ -811,6 +811,18 @@ export class WaveHttpApi {
   }
 
   /**
+   * `POST /auth/delete`: deletes the signed-in account for good, which
+   * gives its password. Its waves go as "Delete forever" does, then the
+   * account with every session of it, this one too. Rejects with
+   * {@link AuthError}: `invalidCredentials` (the password is wrong, or
+   * the account may not be deleted, with the server's text),
+   * `rateLimited`, `unauthorized`, `crossSite`.
+   */
+  async deleteAccount(password: string): Promise<void> {
+    await this.transport.expectOk("/auth/delete", { method: "POST", json: { password } }, "signin");
+  }
+
+  /**
    * `POST /auth/signout`: ends the session and every connection using it.
    * Succeeds if nobody was signed in.
    */

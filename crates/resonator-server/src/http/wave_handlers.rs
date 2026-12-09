@@ -370,6 +370,24 @@ pub(super) struct DeleteWaveBody {
     wave: String,
 }
 
+/// Removes the files of the attachments (serialised ids) whose rows went
+/// with a deleted wave: now, rather than at the next sweep.
+pub(super) async fn remove_attachment_files(state: &AppState, attachments: &[String]) {
+    for id in attachments {
+        let removed = match AttachmentId::deserialise(id) {
+            Ok(id) => state
+                .attachments
+                .remove_files(&id)
+                .await
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        if let Err(error) = removed {
+            tracing::warn!(attachment = %id, %error, "cannot remove a deleted wave's attachment");
+        }
+    }
+}
+
 /// `POST /waves/delete` `{"wave"}`: deletes a wave for the caller for good
 /// ([`crate::waveserver::delete`]): they leave it, their state of it is
 /// deleted, and so is every part of it nobody is left on. 204; 404 if the
@@ -394,20 +412,7 @@ pub(super) async fn delete_wave(
         .await
     {
         Ok(outcome) => {
-            // The files now, rather than at the next sweep.
-            for id in &outcome.attachments {
-                let removed = match AttachmentId::deserialise(id) {
-                    Ok(id) => state
-                        .attachments
-                        .remove_files(&id)
-                        .await
-                        .map_err(|e| e.to_string()),
-                    Err(e) => Err(e.to_string()),
-                };
-                if let Err(error) = removed {
-                    tracing::warn!(attachment = %id, %error, "cannot remove a deleted wave's attachment");
-                }
-            }
+            remove_attachment_files(&state, &outcome.attachments).await;
             StatusCode::NO_CONTENT.into_response()
         }
         Err(DeleteError::NotFound) => failure(StatusCode::NOT_FOUND, "No such wave."),

@@ -350,3 +350,112 @@ async fn writes_racing_a_purge_do_not_bring_the_wave_back() {
     );
     server.shutdown().await;
 }
+
+async fn delete_account(
+    server: &TestServer,
+    cookie: Option<&str>,
+    password: &str,
+) -> reqwest::Response {
+    let mut request = server
+        .http
+        .post(server.url("/auth/delete"))
+        .json(&json!({ "password": password }));
+    if let Some(cookie) = cookie {
+        request = request.header("Cookie", cookie);
+    }
+    request.send().await.expect("delete account request")
+}
+
+/// `POST /auth/delete`: a person deletes their own account. Their own
+/// waves are deleted, they leave the shared ones, and nobody can sign in
+/// to the account any more.
+#[tokio::test]
+async fn an_account_is_deleted_with_its_waves() {
+    let server = TestServer::start().await;
+    let anna = server.user("anna").await;
+    let bob = server.user("bob").await;
+    let waves = server.app().server();
+    let _alone = create_wave(waves, &user("anna"), "w+alone", &[], "Only mine").await;
+    let shared = create_wave(waves, &user("anna"), "w+shared", &[&user("bob")], "Ours").await;
+    upload(&server, &anna, "w+alone").await;
+    found_eventually(
+        &server,
+        &anna,
+        "in:inbox",
+        &["example.com/w+shared", "example.com/w+alone"],
+    )
+    .await;
+
+    // Not signed in, a wrong password, an access token: nothing goes.
+    assert_eq!(
+        delete_account(&server, None, "anna-password")
+            .await
+            .status(),
+        401
+    );
+    let wrong = delete_account(&server, Some(&anna), "nope").await;
+    assert_eq!(wrong.status(), 403);
+    assert_eq!(
+        wrong.json::<serde_json::Value>().await.unwrap()["message"],
+        "The current password is not correct"
+    );
+    let (token, _) = server
+        .create_token(&anna, "agent", &["read", "write"])
+        .await;
+    let by_token = server
+        .http
+        .post(server.url("/auth/delete"))
+        .bearer_auth(&token)
+        .json(&json!({ "password": "anna-password" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_token.status(), 403);
+    assert!(rows(&server, "w+alone").iter().any(|(_, n)| *n > 0));
+
+    let deleted = delete_account(&server, Some(&anna), "anna-password").await;
+    assert_eq!(deleted.status(), 200);
+    assert_eq!(
+        deleted.json::<serde_json::Value>().await.unwrap(),
+        json!({"status": "SUCCESS", "waves": 2})
+    );
+
+    // Her own wave is gone from storage with its file.
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        let left: Vec<_> = rows(&server, "w+alone")
+            .into_iter()
+            .filter(|(_, n)| *n > 0)
+            .collect();
+        if left.is_empty() {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "left of the wave: {left:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // The shared wave stays with Bob, without her on it.
+    found_eventually(&server, &bob, "in:inbox", &["example.com/w+shared"]).await;
+    let data = wavelet(waves, &root_name(&shared)).await;
+    assert_eq!(data.participants().to_vec(), vec![user("bob")]);
+    // Her session and her token are dead, and the password signs nobody in.
+    assert_eq!(server.get("/auth/tokens", Some(&anna)).await.status(), 401);
+    let with_token = server
+        .http
+        .get(server.url("/search/?query=in:inbox&index=0&numResults=1"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(with_token.status(), 401);
+    assert_ne!(
+        server
+            .sign_in_response("anna", "anna-password")
+            .await
+            .status(),
+        200
+    );
+    server.shutdown().await;
+}

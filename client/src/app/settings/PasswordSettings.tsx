@@ -12,8 +12,11 @@ export interface PasswordApi {
   changePassword(current: string, next: string): Promise<number>;
 }
 
-/** What to tell the user about a refused change. */
-export function passwordProblem(failure: unknown): string {
+/** What to tell the user about a refused change; `otherwise` when the server gave no words. */
+export function passwordProblem(
+  failure: unknown,
+  otherwise = "The password could not be changed. Please try again.",
+): string {
   if (failure instanceof AuthError) {
     const detail = failure.detail;
     if (detail.kind === "rateLimited") {
@@ -27,7 +30,7 @@ export function passwordProblem(failure: unknown): string {
       return detail.message;
     }
   }
-  return "The password could not be changed. Please try again.";
+  return otherwise;
 }
 
 function ended(count: number): string {

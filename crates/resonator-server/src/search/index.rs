@@ -955,6 +955,34 @@ impl IndexStore {
     }
 
     /// Number of wavelets in the index.
+    /// Every wave the index has `user` on: as a participant of one of its
+    /// wavelets, or as the owner of a user-data wavelet of it.
+    pub(crate) async fn waves_of(&self, user: &ParticipantId) -> Result<Vec<WaveId>, StorageError> {
+        let address = user.address().to_owned();
+        self.db
+            .read(move |conn| {
+                let mut statement = conn.prepare_cached(
+                    "SELECT DISTINCT w.wave_domain, w.wave_id FROM search_wavelets w \
+                     WHERE w.id IN (SELECT wavelet FROM search_participants WHERE participant = ?1) \
+                        OR w.wavelet_id = 'user+' || ?1",
+                )?;
+                let rows = statement.query_map([&address], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                let mut waves = Vec::new();
+                for row in rows {
+                    let (domain, id) = row?;
+                    if let Ok(wave) =
+                        WaveId::of(&domain, &id).or_else(|_| WaveId::of_legacy(&domain, &id))
+                    {
+                        waves.push(wave);
+                    }
+                }
+                Ok(waves)
+            })
+            .await
+    }
+
     pub(crate) async fn wavelet_count(&self) -> Result<u64, StorageError> {
         self.db
             .read(|conn| {

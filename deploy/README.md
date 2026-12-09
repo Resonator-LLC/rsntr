@@ -134,8 +134,11 @@ soon as the build has the page.
 ## Android to Google Play
 
 The `release` workflow uploads the signed AAB of each tag to the Play
-internal testing track of `am.resonator.client.android`, next to the iOS
-job's TestFlight upload. It uses `deploy/play-upload.sh` (the Play
+closed testing track (`alpha`) of `am.resonator.client.android`, next to
+the iOS job's TestFlight upload. The release is left as a draft, which
+Play requires until the app has passed its first review; after that set
+the repository variable `PLAY_STATUS` to `completed`. The variable
+`PLAY_TRACK` names another track. It uses `deploy/play-upload.sh` (the Play
 Developer API with curl, openssl and jq). The step is skipped unless the
 Android signing secrets and `PLAY_SERVICE_ACCOUNT_JSON` are set.
 

@@ -226,7 +226,9 @@ jobs:
           sha256sum "resonator-$v.apk" > "resonator-$v.apk.sha256"
           gh release upload "${{ needs.create-release.outputs.tag }}" "resonator-$v.apk" "resonator-$v.apk.sha256" "resonator-$v.aab" --clobber
       # The Play Developer API with curl, openssl and jq; no third-party action.
-      - name: Upload to Google Play (internal testing)
+      # Track alpha is the closed test. Set the variable PLAY_STATUS to
+      # completed once the app is past its first review.
+      - name: Upload to Google Play (closed testing)
         if: env.HAS_KEY == 'true' && env.HAS_PLAY == 'true'
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -237,7 +239,8 @@ jobs:
             exit 0
           fi
           (umask 077 && printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/play.json")
-          PLAY_SERVICE_ACCOUNT_JSON_FILE="$RUNNER_TEMP/play.json" PLAY_TRACK=internal \
+          PLAY_SERVICE_ACCOUNT_JSON_FILE="$RUNNER_TEMP/play.json" \
+            PLAY_TRACK="${{ vars.PLAY_TRACK || 'alpha' }}" PLAY_STATUS="${{ vars.PLAY_STATUS || 'draft' }}" \
             bash deploy/play-upload.sh apps/android/app/build/outputs/bundle/release/app-release.aab \
             "${{ needs.create-release.outputs.version }}"
       - run: rm -f "$RUNNER_TEMP/upload.jks" "$RUNNER_TEMP/play.json"

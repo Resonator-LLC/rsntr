@@ -30,7 +30,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = setting("resonator.versionCode", "RESONATOR_VERSION_CODE", "400").toInt()
-        versionName = setting("resonator.versionName", "RESONATOR_VERSION_NAME", "0.5.1")
+        versionName = setting("resonator.versionName", "RESONATOR_VERSION_NAME", "0.5.2")
         // The official network's relays; empty for iroh's public relays
         // and no push.
         buildConfigField("String", "IROH_RELAY",

@@ -93,14 +93,17 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildViews() {
         root = FrameLayout(this)
-        // Keep the page out from under the status and navigation bars.
+        // Keep the page out from under the status and navigation bars. The
+        // insets stop here: passed on, the WebView would give them to the page
+        // as safe-area insets and the page would leave the same room again.
         root.setOnApplyWindowInsetsListener { view, insets ->
             @Suppress("DEPRECATION")
             view.setPadding(
                 insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
                 insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
             )
-            insets
+            @Suppress("DEPRECATION")
+            insets.consumeSystemWindowInsets()
         }
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true

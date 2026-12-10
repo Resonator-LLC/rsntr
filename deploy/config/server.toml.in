@@ -69,6 +69,12 @@ relay = "https://psh.rsntr.net"
 # enabled = true
 # indexing = false
 
+# Files (docs/files.md): the Files projection in the client and the
+# read-only WebDAV mount of the same tree at /dav/. On.
+[files]
+enabled = true
+webdav = true
+
 # Wave apps run here for every account of the domain: a cap that fits the
 # droplet (each instance up to its manifest's memory_mb, 64 by default).
 [apps]

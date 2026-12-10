@@ -77,7 +77,8 @@ pub(super) async fn notify(
 }
 
 /// `robot.fetchWave`: a wavelet with all its blips and threads (and with
-/// `returnUnread` the ids of the blips the participant has not read), or with
+/// `returnUnread` the ids of the blips the participant has not read, with
+/// `returnReactions` the emoji reactions to the blips), or with
 /// `returnWaveletIds` the ids of the wave's wavelets the participant may
 /// access.
 pub(super) async fn fetch_wave(
@@ -151,6 +152,26 @@ pub(super) async fn fetch_wave(
         && let Some(unread) = unread_blips(context, &name, participant).await
     {
         data.insert(ParamsProperty::UnreadBlipIds, json!(unread));
+    }
+    // Another: with `returnReactions` the emoji reactions to the blips,
+    // as `reactions`: by blip id, each emoji with who set it. Blips
+    // without reactions are left out.
+    if operation
+        .boolean(ParamsProperty::ReturnReactions)
+        .unwrap_or(false)
+    {
+        let reactions = context.executor.reactions.of(participant, &name).await;
+        let reactions: BTreeMap<String, Vec<serde_json::Value>> = reactions
+            .into_iter()
+            .map(|(blip, reactions)| {
+                let reactions = reactions
+                    .into_iter()
+                    .map(|reaction| json!({"emoji": reaction.emoji, "by": reaction.by}))
+                    .collect();
+                (blip, reactions)
+            })
+            .collect();
+        data.insert(ParamsProperty::Reactions, json!(reactions));
     }
     context.construct_response(operation, data);
     Ok(())

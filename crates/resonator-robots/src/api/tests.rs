@@ -205,7 +205,7 @@ fn operation_types_and_properties() {
             OperationType::from_method_name(operation.method())
         );
     }
-    assert_eq!(67, OperationType::ALL.len());
+    assert_eq!(68, OperationType::ALL.len());
     for &property in ParamsProperty::ALL {
         assert_eq!(Some(property), ParamsProperty::from_key(property.key()));
     }
@@ -325,6 +325,10 @@ fn every_event_round_trips() {
             operation_id: Some("op1".to_owned()),
             message: Some("failed".to_owned()),
         },
+        EventProperties::BlipReactionsChanged {
+            added: vec!["👍".to_owned()],
+            removed: vec!["🎉".to_owned()],
+        },
     ];
     let mut types = Vec::new();
     for properties in all {
@@ -340,7 +344,7 @@ fn every_event_round_trips() {
     types.sort();
     types.dedup();
     // All but UNKNOWN.
-    assert_eq!(16, types.len());
+    assert_eq!(17, types.len());
     let unknown = json!({"type": "NO_SUCH_EVENT", "modifiedBy": "a", "timestamp": 1});
     assert!(Event::from_value(&unknown).is_err());
     // Type names are read ignoring case.

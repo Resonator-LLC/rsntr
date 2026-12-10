@@ -579,7 +579,10 @@ async fn tool_calls_round_trip() {
         .iter()
         .map(|t| t["function"]["name"].as_str().unwrap())
         .collect();
-    assert_eq!(tools, ["read_wave", "reply_to_blip", "edit_own_blip"]);
+    assert_eq!(
+        tools,
+        ["read_wave", "reply_to_blip", "edit_own_blip", "react"]
+    );
     let messages = requests[1].body["messages"].as_array().unwrap();
     let assistant = messages.iter().find(|m| m["role"] == "assistant").unwrap();
     assert_eq!(assistant["tool_calls"][0]["id"], "call-1");
@@ -1704,4 +1707,170 @@ async fn a_finished_answer_is_told_to_the_participants() {
     assert_eq!(told[0]["kind"], "message");
     assert_eq!(told[0]["author"], HELPER);
     assert_eq!(told[0]["snippet"], "Four it is.");
+}
+
+// ---- Reactions ----
+
+fn set_reaction(
+    id: &str,
+    wave: &str,
+    wavelet: &str,
+    blip: &str,
+    emoji: &str,
+    remove: bool,
+) -> Value {
+    json!({"id": id, "method": "blip.setReaction", "params": {
+        "waveId": wave, "waveletId": wavelet, "blipId": blip, "emoji": emoji, "remove": remove
+    }})
+}
+
+async fn reactions_of(server: &Server, token: &str, wave: &str, wavelet: &str) -> Value {
+    let fetched = run(
+        server,
+        token,
+        json!([{"id": "f", "method": "robot.fetchWave", "params": {
+            "waveId": wave, "waveletId": wavelet, "returnReactions": true
+        }}]),
+    )
+    .await;
+    fetched[0]["data"]["reactions"].clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agents_see_reactions_and_set_their_own() {
+    let fake = FakeProvider::start().await;
+    let server = start(&fake, vec![agent("helper", AgentTools::Wave)]).await;
+    let token = server.token("alice", &["read", "write"]).await;
+    let (wave, wavelet, root) = server
+        .create_wave(&token, &["alice@example.com"], "Shall we ship it?")
+        .await;
+    run(
+        &server,
+        &token,
+        json!([set_reaction("r", &wave, &wavelet, &root, "👍", false)]),
+    )
+    .await;
+    fake.push(Reply::ToolCalls(vec![
+        (
+            "call-1".into(),
+            "read_wave".into(),
+            json!({"blip_id": root}),
+        ),
+        (
+            "call-2".into(),
+            "react".into(),
+            json!({"blip_id": root, "emoji": "🎉"}),
+        ),
+    ]));
+    fake.push(Reply::text(&["Shipping."]));
+    run(
+        &server,
+        &token,
+        json!([add_participant("a", &wave, &wavelet, HELPER)]),
+    )
+    .await;
+    wait_for_text(&server, &token, &wave, &wavelet, HELPER, "Shipping.").await;
+    let requests = fake.requests();
+    let messages = requests[1].body["messages"].as_array().unwrap();
+    let read = messages
+        .iter()
+        .find(|m| m["tool_call_id"] == "call-1")
+        .unwrap();
+    assert!(
+        read["content"]
+            .as_str()
+            .unwrap()
+            .contains("Reactions: 👍 alice@example.com"),
+        "{read}"
+    );
+    assert_eq!(
+        json!({root: [
+            {"emoji": "👍", "by": [ALICE]},
+            {"emoji": "🎉", "by": [HELPER]},
+        ]}),
+        reactions_of(&server, &token, &wave, &wavelet).await
+    );
+    // Setting a reaction on its question did not make the agent answer
+    // again: it is not woken by reactions unless it asks to be.
+    assert_eq!(2, fake.requests().len());
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_reaction_wakes_only_an_agent_that_asks_for_it() {
+    // Not asked for: a reaction to the agent's blip calls no model.
+    let fake = FakeProvider::start().await;
+    let server = start(&fake, vec![agent("helper", AgentTools::None)]).await;
+    let token = server.token("alice", &["read", "write"]).await;
+    fake.push(Reply::text(&["Hello."]));
+    let (wave, wavelet, _) = server.create_wave(&token, &[ALICE], "Questions").await;
+    run(
+        &server,
+        &token,
+        json!([add_participant("a", &wave, &wavelet, HELPER)]),
+    )
+    .await;
+    let greeting = wait_for_text(&server, &token, &wave, &wavelet, HELPER, "Hello.").await;
+    run(
+        &server,
+        &token,
+        json!([set_reaction("r", &wave, &wavelet, &greeting, "👎", false)]),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(1, fake.requests().len());
+    server.stop().await;
+
+    // Asked for: it answers under its blip, once per person and emoji.
+    let fake = FakeProvider::start().await;
+    let server = start(
+        &fake,
+        vec![AiAgentConfig {
+            reactions: true,
+            ..agent("helper", AgentTools::None)
+        }],
+    )
+    .await;
+    let token = server.token("alice", &["read", "write"]).await;
+    fake.push(Reply::text(&["Hello."]));
+    fake.push(Reply::text(&["What was wrong with it?"]));
+    let (wave, wavelet, _) = server.create_wave(&token, &[ALICE], "Questions").await;
+    run(
+        &server,
+        &token,
+        json!([add_participant("a", &wave, &wavelet, HELPER)]),
+    )
+    .await;
+    let greeting = wait_for_text(&server, &token, &wave, &wavelet, HELPER, "Hello.").await;
+    run(
+        &server,
+        &token,
+        json!([set_reaction("r", &wave, &wavelet, &greeting, "👎", false)]),
+    )
+    .await;
+    let answer = wait_for_text(&server, &token, &wave, &wavelet, HELPER, "What was wrong").await;
+    assert_ne!(greeting, answer);
+    let requests = fake.requests();
+    assert_eq!(2, requests.len());
+    let asked = user_message(&requests[1].body);
+    assert!(
+        asked.contains(&format!(
+            "alice@example.com reacted with 👎 to your blip [{greeting}]"
+        )),
+        "{asked}"
+    );
+    // Taken away and set again, and a reaction to someone else's blip or
+    // by the agent itself: no further answer.
+    run(
+        &server,
+        &token,
+        json!([
+            set_reaction("r1", &wave, &wavelet, &greeting, "👎", true),
+            set_reaction("r2", &wave, &wavelet, &greeting, "👎", false),
+        ]),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(2, fake.requests().len());
+    server.stop().await;
 }

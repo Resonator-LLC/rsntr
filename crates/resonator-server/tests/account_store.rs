@@ -252,6 +252,34 @@ fn default_password_digest_is_argon2id_and_salted() {
     assert!(!format!("{first:?}").contains("argon2"));
 }
 
+#[tokio::test]
+async fn a_capability_of_an_unknown_event_type_is_left_out() {
+    // Stored by a newer version: the rest of the account still loads.
+    let test_db = TestDb::new();
+    let db = test_db.open();
+    db.account_store()
+        .put_account(updated_robot_account())
+        .await
+        .unwrap();
+    rusqlite::Connection::open(&test_db.path)
+        .unwrap()
+        .execute_batch(
+            "UPDATE robot_capabilities SET event_type = 'EVENT_OF_THE_FUTURE' \
+             WHERE event_type = 'DOCUMENT_CHANGED'",
+        )
+        .unwrap();
+    let Some(AccountData::Robot(robot)) =
+        db.account_store().get_account(&robot_id()).await.unwrap()
+    else {
+        panic!("the robot's account");
+    };
+    let capabilities = robot.capabilities.unwrap().capabilities;
+    assert_eq!(
+        vec![EventType::WaveletBlipCreated, EventType::BlipSubmitted],
+        capabilities.keys().copied().collect::<Vec<_>>()
+    );
+}
+
 #[test]
 fn enum_names_follow_the_original() {
     assert_eq!(EventType::WaveletSelfAdded.as_str(), "WAVELET_SELF_ADDED");
@@ -261,4 +289,9 @@ fn enum_names_follow_the_original() {
         ProtocolVersion::V2_1
     );
     assert!("NOPE".parse::<EventType>().is_err());
+    // Not in the original.
+    assert_eq!(
+        EventType::BlipReactionsChanged.as_str(),
+        "BLIP_REACTIONS_CHANGED"
+    );
 }

@@ -2,20 +2,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use regex::{Regex, RegexBuilder};
 use resonator_model::conversation::Conversation;
 use resonator_model::conversation::annotations::MENTION_USER;
 use resonator_model::data::WaveletData;
 use resonator_model::doc::{AnnotationReader, DocView};
 use resonator_model::docop::{DocOp, DocOpComponent};
 use resonator_model::id::ParticipantId;
-use resonator_model::id::constants::MANIFEST_DOCUMENT_ID;
+use resonator_model::id::constants::{MANIFEST_DOCUMENT_ID, TAGS_DOC_ID};
 use resonator_model::operation::{BlipOperation, TransformedWaveletDelta, WaveletOperationKind};
+use resonator_server::reactions;
 
 use super::wavelet_and_deltas::{EventError, WaveletAndDeltas};
 use crate::api::{
     Capability, Context, Element, Event, EventMessageBundle, EventProperties, EventType, RobotName,
 };
 use crate::convert::{EventDataConverter, resolve_context, root_blip_id};
+use crate::view::{ApiView, AttachmentContext};
 
 /// Why a robot that acts only when spoken to should act on a bundle. Not
 /// part of the original; computed next to the events, independently of the
@@ -242,11 +245,103 @@ fn blip_ids(wavelet: &WaveletData) -> Vec<String> {
     ids
 }
 
+/// The longest capability filter that is compiled, in bytes.
+const MAX_FILTER_LEN: usize = 1024;
+
+/// The most memory a compiled capability filter may take.
+const FILTER_SIZE_LIMIT: usize = 1 << 20;
+
+/// Applies the filters of the capabilities: an event of a type whose
+/// capability has a filter is kept only if the filter, a regular
+/// expression, matches somewhere in the text of the event's blip as it is
+/// in `wavelet`, with its lines separated by line breaks. Events of a
+/// blip that is not there are kept, and a filter that is not a regular
+/// expression, or is too long or too big to compile, filters nothing.
+/// Matching takes time linear in the text (the `regex` crate does not
+/// backtrack).
+///
+/// The original stores the filter and never looks at it.
+fn apply_filters(
+    bundle: &mut EventMessageBundle,
+    required_blips: &mut BTreeMap<String, BTreeSet<Context>>,
+    capabilities: &BTreeMap<EventType, Capability>,
+    wavelet: &WaveletData,
+) {
+    let filters: BTreeMap<EventType, Regex> = capabilities
+        .values()
+        .filter(|capability| !capability.filter.is_empty())
+        .filter_map(|capability| {
+            let filter = (capability.filter.len() <= MAX_FILTER_LEN)
+                .then(|| {
+                    RegexBuilder::new(&capability.filter)
+                        .size_limit(FILTER_SIZE_LIMIT)
+                        .build()
+                        .ok()
+                })
+                .flatten();
+            if filter.is_none() {
+                tracing::debug!(
+                    robot = %bundle.robot_address,
+                    event = %capability.event_type,
+                    "a capability's filter is too long or not a regular expression"
+                );
+            }
+            Some((capability.event_type, filter?))
+        })
+        .collect();
+    if filters.is_empty() {
+        return;
+    }
+    let before = bundle.events.len();
+    bundle.events.retain(|event| {
+        let Some(filter) = filters.get(&event.event_type()) else {
+            return true;
+        };
+        let Some(doc) = event.blip_id.as_deref().and_then(|id| wavelet.document(id)) else {
+            return true;
+        };
+        // The text as the robot gets it in the blip's `content`: a line
+        // break for each line, a space for other elements.
+        let view = DocView::new(doc.content());
+        filter.is_match(&ApiView::new(&view, &AttachmentContext::none()).api_contents())
+    });
+    if bundle.events.len() == before {
+        return;
+    }
+    // The blips the remaining events require.
+    required_blips.clear();
+    for event in &bundle.events {
+        let Some(blip_id) = event.blip_id.as_deref().filter(|id| !id.is_empty()) else {
+            continue;
+        };
+        let contexts: Vec<Context> = match capabilities.get(&event.event_type()) {
+            Some(capability) => capability.contexts.clone(),
+            None => Capability::DEFAULT_CONTEXTS.to_vec(),
+        };
+        required_blips
+            .entry(blip_id.to_owned())
+            .or_default()
+            .extend(contexts);
+    }
+}
+
+/// The contributors of a document.
+fn contributors(wavelet: &WaveletData, doc_id: &str) -> Vec<ParticipantId> {
+    wavelet
+        .document(doc_id)
+        .map(|doc| doc.contributors().to_vec())
+        .unwrap_or_default()
+}
+
 /// Whether the wavelet has a conversation with a root blip, without which
 /// no events are generated (`getRootConversation`).
 fn has_root_blip(wavelet: &WaveletData) -> bool {
     Conversation::read(wavelet).is_some_and(|c| c.root_thread().first_blip().is_some())
 }
+
+/// How many unfinished edits [`EventGenerator::generate_continuing`]
+/// keeps.
+pub const MAX_EDITS: usize = 256;
 
 /// The state of one run of [`EventGenerator::generate_events`].
 struct Generation<'a> {
@@ -272,6 +367,13 @@ struct Generation<'a> {
     /// The documents others changed, in order, with the last of them to
     /// change each: checked for mentions of the robot at the end.
     touched: Vec<(String, ParticipantId)>,
+    /// The tags and the title before the delta's first operation that
+    /// could change them.
+    tags_before: Option<Vec<String>>,
+    title_before: Option<String>,
+    /// The blips of the conversation each author changed and has not
+    /// been said to have submitted.
+    edited: Vec<(String, ParticipantId)>,
 }
 
 impl Generation<'_> {
@@ -402,7 +504,126 @@ impl Generation<'_> {
         }
     }
 
+    /// Before an operation on a document: notes the tags or the title if
+    /// it could change them, and returns the contributors of a blip that
+    /// is listened to.
+    fn before_document_op(&mut self, doc_id: &str, wavelet: &WaveletData) -> Vec<ParticipantId> {
+        if doc_id == TAGS_DOC_ID {
+            if self.tags_before.is_none() && self.has(EventType::WaveletTagsChanged) {
+                self.tags_before = Conversation::read(wavelet).map(|c| c.tags());
+            }
+            return Vec::new();
+        }
+        // The title is in the root blip, and the manifest says which blip
+        // that is.
+        if self.title_before.is_none()
+            && self.has(EventType::WaveletTitleChanged)
+            && let Some(conversation) = Conversation::read(wavelet)
+            && (doc_id == MANIFEST_DOCUMENT_ID || root_blip_id(&conversation) == doc_id)
+        {
+            self.title_before = Some(conversation.title());
+        }
+        if self.doc_handlers.contains_key(doc_id) && self.has(EventType::BlipContributorsChanged) {
+            contributors(wavelet, doc_id)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// After an operation on a blip that is listened to: its
+    /// contributors that came or went, and that its author is editing it.
+    /// Only an operation worthy of attribution is an edit: setting a
+    /// cursor, a spelling mark or an inline reply anchor is not.
+    fn after_blip_op(
+        &mut self,
+        blip_id: &str,
+        worthy: bool,
+        before: &[ParticipantId],
+        wavelet: &WaveletData,
+    ) {
+        if self.has(EventType::BlipContributorsChanged) {
+            let after = contributors(wavelet, blip_id);
+            let addresses = |from: &[ParticipantId], not_in: &[ParticipantId]| -> Vec<String> {
+                from.iter()
+                    .filter(|p| !not_in.contains(p))
+                    .map(|p| p.address().to_owned())
+                    .collect()
+            };
+            let contributors_added = addresses(&after, before);
+            let contributors_removed = addresses(before, &after);
+            if !contributors_added.is_empty() || !contributors_removed.is_empty() {
+                let event = self.event(
+                    blip_id,
+                    EventProperties::BlipContributorsChanged {
+                        contributors_added,
+                        contributors_removed,
+                    },
+                );
+                self.add_event(event, blip_id);
+            }
+        }
+        if worthy && self.by_other() && self.has(EventType::BlipSubmitted) {
+            let edit = (blip_id.to_owned(), self.delta_author.clone());
+            if !self.edited.contains(&edit) {
+                self.edited.push(edit);
+            }
+        }
+    }
+
+    /// `BLIP_SUBMITTED` for a blip of the conversation.
+    fn on_submitted(&mut self, blip_id: &str, wavelet: &WaveletData) {
+        let author = self.delta_author.clone();
+        self.edited
+            .retain(|(blip, by)| !(blip == blip_id && *by == author));
+        if self.has(EventType::BlipSubmitted)
+            && Conversation::read(wavelet).is_some_and(|c| c.blip(blip_id).is_some())
+        {
+            let event = self.event(blip_id, EventProperties::BlipSubmitted);
+            self.add_event(event, blip_id);
+        }
+    }
+
+    /// The delta's author has finished editing (a no-op): the blips they
+    /// changed in these deltas are submitted.
+    fn on_finished(&mut self, wavelet: &WaveletData) {
+        let author = self.delta_author.clone();
+        let blips: Vec<String> = self
+            .edited
+            .iter()
+            .filter(|(_, by)| *by == author)
+            .map(|(blip, _)| blip.clone())
+            .collect();
+        for blip in blips {
+            self.on_submitted(&blip, wavelet);
+        }
+    }
+
     fn delta_end(&mut self, wavelet: &WaveletData) {
+        // Read only if the delta could have changed the tags or the title.
+        let conversation = (self.tags_before.is_some() || self.title_before.is_some())
+            .then(|| Conversation::read(wavelet))
+            .flatten();
+        if let Some(before) = self.tags_before.take()
+            && let Some(conversation) = &conversation
+            && conversation.tags() != before
+        {
+            let root = root_blip_id(conversation);
+            let event = self.event(&root, EventProperties::WaveletTagsChanged);
+            self.add_event(event, &root);
+        }
+        if let Some(before) = self.title_before.take()
+            && let Some(conversation) = &conversation
+        {
+            let title = conversation.title();
+            if title != before {
+                let root = root_blip_id(conversation);
+                let event = self.event(
+                    &root,
+                    EventProperties::WaveletTitleChanged { title: Some(title) },
+                );
+                self.add_event(event, &root);
+            }
+        }
         if !self.participants_added.is_empty() || !self.participants_removed.is_empty() {
             let root = Conversation::read(wavelet)
                 .map(|c| root_blip_id(&c))
@@ -603,13 +824,23 @@ impl Generation<'_> {
 ///   sets an annotation on;
 /// * `FORM_BUTTON_CLICKED` and `GADGET_STATE_CHANGED`.
 ///
-/// Only events the robot has a capability for are generated. Like the
-/// original, this never generates `BLIP_SUBMITTED`, `WAVELET_TITLE_CHANGED`,
-/// `WAVELET_TAGS_CHANGED`, `BLIP_CONTRIBUTORS_CHANGED`, or anything for
-/// documents that are not blips of the conversation.
+/// Only events the robot has a capability for are generated, and nothing
+/// for documents that are not blips of the conversation.
 ///
 /// Differences from the original:
 ///
+/// * The original has these event types and never generates them; here
+///   they are: `WAVELET_TITLE_CHANGED` and `WAVELET_TAGS_CHANGED`, once
+///   per delta that changes the title or the tags; and
+///   `BLIP_CONTRIBUTORS_CHANGED`, for every operation that adds or
+///   removes contributors of a blip. `BLIP_SUBMITTED` is generated for a
+///   submit operation on a blip and, since clients here say that a
+///   person finished editing with a no-op, for each blip its author
+///   changed earlier in the same deltas.
+/// * The filter of a capability is applied (see `apply_filters`); the
+///   original stores it and never looks at it.
+/// * Reactions, which the original does not have, are told as
+///   `BLIP_REACTIONS_CHANGED` by [`EventGenerator::generate_reactions`].
 /// * Events carry the time their delta was applied; the original's are
 ///   all stamped zero, for want of the time on its wave bus.
 /// * The original generates nothing unless the wavelet had a conversation
@@ -661,6 +892,30 @@ impl EventGenerator {
         capabilities: &BTreeMap<EventType, Capability>,
         converter: EventDataConverter,
     ) -> Result<GeneratedEvents, EventError> {
+        self.generate_continuing(
+            snapshot_before,
+            deltas,
+            capabilities,
+            converter,
+            &mut Vec::new(),
+        )
+    }
+
+    /// [`EventGenerator::generate`] for deltas that follow others the
+    /// robot was told of. `edited` holds the blips people changed in those
+    /// earlier deltas and have not said they finished, as `(blip id,
+    /// author)`; it is updated for the next deltas. With it,
+    /// `BLIP_SUBMITTED` comes also when the edits and the no-op that ends
+    /// them arrive in different bundles. At most [`MAX_EDITS`] are kept,
+    /// the latest.
+    pub fn generate_continuing(
+        &self,
+        snapshot_before: &WaveletData,
+        deltas: &[TransformedWaveletDelta],
+        capabilities: &BTreeMap<EventType, Capability>,
+        converter: EventDataConverter,
+        edited: &mut Vec<(String, ParticipantId)>,
+    ) -> Result<GeneratedEvents, EventError> {
         let robot_address = self.robot_name.to_participant_address();
         let robot_id = ParticipantId::new_unchecked(&robot_address);
         let mut bundle = EventMessageBundle::new(&self.robot_name.to_email_address(), "");
@@ -685,6 +940,9 @@ impl EventGenerator {
             participants_removed: Vec::new(),
             doc_handlers: BTreeMap::new(),
             touched: Vec::new(),
+            tags_before: None,
+            title_before: None,
+            edited: std::mem::take(edited),
         };
         // Nothing is listened to until there is a conversation with a
         // root blip.
@@ -763,7 +1021,7 @@ impl EventGenerator {
                     }
                     WaveletOperationKind::Blip {
                         blip_id,
-                        op: BlipOperation::Content { op: doc_op, .. },
+                        op: blip_op @ BlipOperation::Content { op: doc_op, .. },
                     } => {
                         // A document is listened to from the first
                         // operation on it that finds it in the
@@ -776,13 +1034,31 @@ impl EventGenerator {
                         }
                         let blips_before =
                             (blip_id == MANIFEST_DOCUMENT_ID).then(|| blip_ids(&snapshot));
+                        let contributors_before = generation.before_document_op(blip_id, &snapshot);
                         apply(&mut snapshot)?;
                         if let Some(before) = blips_before {
                             generation.on_manifest_changed(&before, &snapshot);
                         }
                         if generation.doc_handlers.contains_key(blip_id) {
                             generation.on_document_changed(blip_id, doc_op, &snapshot);
+                            generation.after_blip_op(
+                                blip_id,
+                                blip_op.updates_blip_metadata(blip_id),
+                                &contributors_before,
+                                &snapshot,
+                            );
                         }
+                    }
+                    WaveletOperationKind::Blip {
+                        blip_id,
+                        op: BlipOperation::Submit,
+                    } => {
+                        apply(&mut snapshot)?;
+                        generation.on_submitted(blip_id, &snapshot);
+                    }
+                    WaveletOperationKind::NoOp => {
+                        apply(&mut snapshot)?;
+                        generation.on_finished(&snapshot);
                     }
                     _ => apply(&mut snapshot)?,
                 }
@@ -791,13 +1067,17 @@ impl EventGenerator {
         }
         let Generation {
             mut bundle,
-            required_blips,
+            mut required_blips,
             mut triggers,
             participating,
             robot_address,
             touched,
+            edited: still_edited,
             ..
         } = generation;
+        *edited = still_edited;
+        let excess = edited.len().saturating_sub(MAX_EDITS);
+        edited.drain(..excess);
         if !participating {
             triggers = AgentTriggers::default();
         } else if let Some(conversation) = Conversation::read(&snapshot) {
@@ -812,6 +1092,7 @@ impl EventGenerator {
                 }
             }
         }
+        apply_filters(&mut bundle, &mut required_blips, capabilities, &snapshot);
         if bundle.events.is_empty() {
             // The bundle may have threads from a gadget lookup; without
             // events there is nothing to tell.
@@ -822,5 +1103,106 @@ impl EventGenerator {
             resolve_context(&mut bundle, &required_blips, &conversation, converter);
         }
         Ok(GeneratedEvents { bundle, triggers })
+    }
+
+    /// The bundle of `BLIP_REACTIONS_CHANGED` events for deltas to a
+    /// reactions wavelet (`react+`, see `resonator_server::reactions`).
+    /// Not in the original, which had no reactions.
+    ///
+    /// `react_before` is the reactions wavelet before the deltas and
+    /// `conversation` the conversation it belongs to, as it is now. A
+    /// robot that is on the conversation and has the capability gets one
+    /// event per delta and blip whose reactions the delta's author
+    /// changed: the blip is the event's blip, the author its `modifiedBy`.
+    /// The bundle's wavelet and blips are the conversation's, as for any
+    /// other event. Nothing is told of the robot's own reactions, of
+    /// reactions to blips that are gone, of reactions made while the robot
+    /// was not on the reactions wavelet, or of deltas that only keep the
+    /// wavelet's participants in step.
+    pub fn generate_reactions(
+        &self,
+        react_before: &WaveletData,
+        deltas: &[TransformedWaveletDelta],
+        conversation: &WaveletData,
+        capabilities: &BTreeMap<EventType, Capability>,
+        converter: EventDataConverter,
+    ) -> Result<EventMessageBundle, EventError> {
+        let robot_address = self.robot_name.to_participant_address();
+        let robot_id = ParticipantId::new_unchecked(&robot_address);
+        let mut bundle = EventMessageBundle::new(&self.robot_name.to_email_address(), "");
+        if self.robot_name.has_proxy_for() {
+            bundle.proxying_for = Some(self.robot_name.proxy_for().to_owned());
+        }
+        let Some(capability) = capabilities.get(&EventType::BlipReactionsChanged) else {
+            return Ok(bundle);
+        };
+        if !conversation.participants().contains(&robot_id) {
+            return Ok(bundle);
+        }
+        let Some(read) = Conversation::read(conversation) else {
+            return Ok(bundle);
+        };
+        let blips: BTreeSet<String> = blip_ids(conversation).into_iter().collect();
+        // The emoji a person has set, by blip.
+        let of = |wavelet: &WaveletData, person: &str| -> BTreeMap<String, Vec<String>> {
+            reactions::read(wavelet, Some(&blips))
+                .into_iter()
+                .filter_map(|(blip, reactions)| {
+                    let emoji: Vec<String> = reactions
+                        .into_iter()
+                        .filter(|reaction| reaction.by.iter().any(|by| by == person))
+                        .map(|reaction| reaction.emoji)
+                        .collect();
+                    (!emoji.is_empty()).then_some((blip, emoji))
+                })
+                .collect()
+        };
+        let mut snapshot = react_before.clone();
+        let mut required_blips: BTreeMap<String, BTreeSet<Context>> = BTreeMap::new();
+        for delta in deltas {
+            let author = delta.author().address();
+            let before = of(&snapshot, author);
+            for op in delta.ops() {
+                op.apply(&mut snapshot).map_err(|e| {
+                    EventError::Operation(format!(
+                        "Operation failed to apply when generating events: {e}"
+                    ))
+                })?;
+            }
+            // The robot hears of a reaction if it was on the conversation
+            // then: the reactions wavelet follows the conversation's
+            // participants, at the latest with the next reaction.
+            if delta.author() == &robot_id || !snapshot.participants().contains(&robot_id) {
+                continue;
+            }
+            let after = of(&snapshot, author);
+            let changed: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+            let none = Vec::new();
+            for blip in changed {
+                let was = before.get(blip).unwrap_or(&none);
+                let is = after.get(blip).unwrap_or(&none);
+                let added: Vec<String> = is.iter().filter(|e| !was.contains(e)).cloned().collect();
+                let removed: Vec<String> =
+                    was.iter().filter(|e| !is.contains(e)).cloned().collect();
+                if added.is_empty() && removed.is_empty() {
+                    continue;
+                }
+                bundle.events.push(Event::new(
+                    author,
+                    delta.application_timestamp(),
+                    Some(blip),
+                    EventProperties::BlipReactionsChanged { added, removed },
+                ));
+                required_blips
+                    .entry(blip.clone())
+                    .or_default()
+                    .extend(capability.contexts.iter().copied());
+            }
+        }
+        apply_filters(&mut bundle, &mut required_blips, capabilities, conversation);
+        if !bundle.events.is_empty() {
+            resolve_context(&mut bundle, &required_blips, &read, converter);
+        }
+        Ok(bundle)
     }
 }

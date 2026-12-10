@@ -4,7 +4,9 @@ People on a wave can react to a message with any emoji, any number of
 different ones. Under the message each emoji shows once, with how many
 people reacted with it; pressing it adds or removes one's own. A reaction
 is not a message: nothing becomes unread, the wave does not move in the
-list or leave the archive, and nobody is notified.
+list or leave the archive, and no person is notified. A robot on the wave
+that asks for the event `BLIP_REACTIONS_CHANGED` is told, and robots can
+read and set reactions ([robots.md](robots.md)).
 
 ## Where they are kept
 

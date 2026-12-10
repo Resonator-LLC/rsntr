@@ -223,7 +223,11 @@ event stream `GET /robot/events`; the robot acts through
 `POST /robot/dataapi` and `/robot/rpc`. On the event stream a bundle also
 says who ended an edit session (Done in the web client): `finishedBy`,
 the addresses, and `finishedIn`, the wave and wavelet. Such a bundle may
-have no events.
+have no events. Robots can hear of emoji reactions
+(`BLIP_REACTIONS_CHANGED`), read them (`robot.fetchWave` with
+`returnReactions`) and set their own (`blip.setReaction`); the events,
+the operations and what is added to Wave are in
+[docs/robots.md](docs/robots.md).
 
 Agents that write code in this repository: read [AGENTS.md](AGENTS.md).
 
@@ -323,6 +327,10 @@ replied to. Wave content is sent to the configured provider only then.
 It answers as soon as the person it is waiting for finishes editing (the
 web client signals that when an edit session that changed something ends);
 otherwise, after `ai.reply_debounce_ms` (default 10 s) without edits.
+With tools on it sees the emoji reactions to blips and can set its own.
+With `reactions = true` in its `[[ai.agents]]` entry it also answers when
+a person reacts to one of its blips, with a reply under that blip (an
+answer like any other: counted, and with the ledger on, paid for).
 
 ## Ledger
 

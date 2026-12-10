@@ -223,7 +223,7 @@ const TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "react",
         writes: true,
-        description: "React to a blip with one emoji, as yourself, or with remove take your reaction away. Any emoji, one of each per blip; read_wave shows the reactions of each blip. A reaction is not a message: nobody is notified and nothing becomes unread.",
+        description: "React to a blip with one emoji, as yourself, or with remove take your reaction away. Any emoji, one of each per blip; read_wave shows the reactions of each blip. A reaction is not a message: no person is notified and nothing becomes unread.",
         schema: || {
             json!({"type": "object", "properties": {
             "wave_id": wave_param(), "blip_id": {"type": "string"},
@@ -611,7 +611,7 @@ async fn call_tool(
                 budget,
                 tools::With {
                     attachments: Some(&state.attachments),
-                    reactions: Some(&state.reactions),
+                    reactions: true,
                 },
             )
             .await;
@@ -730,7 +730,6 @@ async fn call_tool(
             let (wave, wavelet) = wavelet()?;
             tools::react(
                 runner,
-                &state.reactions,
                 &wave,
                 &wavelet,
                 required(arguments, "blip_id")?,

@@ -10,14 +10,13 @@
 //! unit at offset 0, so the visible text starts at 1).
 
 use async_trait::async_trait;
-use resonator_model::id::{ParticipantId, WaveletName};
+use resonator_model::id::ParticipantId;
 use resonator_robots::api::{JsonRpcResponse, OperationRequest};
 use resonator_robots::events::Reactor;
 use resonator_robots::ops::{OperationExecutor, Registry};
 use resonator_server::attachment::{
     AttachmentId, AttachmentMetadata, AttachmentService, wave_ref_to_wavelet_name,
 };
-use resonator_server::reactions::Reactions;
 use serde_json::{Value, json};
 
 use crate::outline::{RenderOptions, WaveView, render};
@@ -128,25 +127,54 @@ fn friendly(message: &str) -> String {
 
 /// Fetches a wavelet as the runner's participant.
 pub async fn fetch(runner: &dyn Runner, wave: &str, wavelet: &str) -> ToolResult<WaveView> {
-    fetch_with(runner, wave, wavelet, false).await
+    fetch_with(runner, wave, wavelet, false, false).await
 }
 
 /// [`fetch`], with `unread` which blips the caller has not read (older
-/// servers ignore the request and every blip reads as read).
+/// servers ignore the request and every blip reads as read), and with
+/// `reactions` the emoji reactions to each blip.
 async fn fetch_with(
     runner: &dyn Runner,
     wave: &str,
     wavelet: &str,
     unread: bool,
+    reactions: bool,
 ) -> ToolResult<WaveView> {
     let mut params = json!({"waveId": wave, "waveletId": wavelet});
     if unread {
         params["returnUnread"] = json!(true);
     }
+    if reactions {
+        params["returnReactions"] = json!(true);
+    }
     let data = run_one(runner, "robot.fetchWave", params)
         .await
         .map_err(|e| format!("cannot read wave {wave}: {e}"))?;
-    WaveView::from_fetch(&data).ok_or_else(|| format!("wave {wave} has no conversation"))
+    let mut view =
+        WaveView::from_fetch(&data).ok_or_else(|| format!("wave {wave} has no conversation"))?;
+    if let Some(by_blip) = data.get("reactions").and_then(Value::as_object) {
+        for (blip, list) in by_blip {
+            let Some(info) = view.blips.get_mut(blip) else {
+                continue;
+            };
+            info.reactions = list
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|reaction| {
+                    let emoji = reaction.get("emoji")?.as_str()?.to_owned();
+                    let by = reaction
+                        .get("by")?
+                        .as_array()?
+                        .iter()
+                        .filter_map(|address| address.as_str().map(str::to_owned))
+                        .collect();
+                    Some((emoji, by))
+                })
+                .collect();
+        }
+    }
+    Ok(view)
 }
 
 /// The blips of a thread (`t+…`) or the one blip.
@@ -207,7 +235,7 @@ async fn stored_attachment(
 #[derive(Clone, Copy, Default)]
 pub struct With<'a> {
     pub attachments: Option<&'a AttachmentService>,
-    pub reactions: Option<&'a Reactions>,
+    pub reactions: bool,
 }
 
 /// `read_wave`: the outline of a wave, of one blip or of one thread. With
@@ -226,14 +254,7 @@ pub async fn read_wave(
         attachments,
         reactions,
     } = with;
-    let mut view = fetch_with(runner, wave, wavelet, true).await?;
-    if let (Some(reactions), Some(name)) = (reactions, wavelet_name(wave, wavelet)) {
-        for (blip, list) in reactions.of(runner.actor(), &name).await {
-            if let Some(info) = view.blips.get_mut(&blip) {
-                info.reactions = list.into_iter().map(|r| (r.emoji, r.by)).collect();
-            }
-        }
-    }
+    let mut view = fetch_with(runner, wave, wavelet, true, reactions).await?;
     if let Some(attachments) = attachments {
         for blip in view.blips.values_mut() {
             for attachment in &mut blip.attachments {
@@ -636,29 +657,29 @@ pub async fn delete_blip(runner: &dyn Runner, wave: &str, wavelet: &str, blip: &
 /// `react`: sets or removes the caller's emoji reaction to a blip.
 pub async fn react(
     runner: &dyn Runner,
-    reactions: &Reactions,
     wave: &str,
     wavelet: &str,
     blip: &str,
     emoji: &str,
     remove: bool,
 ) -> ToolResult {
-    let name = wavelet_name(wave, wavelet).ok_or_else(|| format!("'{wave}' is not a wave id"))?;
-    reactions
-        .set(runner.actor(), &name, blip, emoji.trim(), !remove)
-        .await
-        .map_err(|e| e.to_string())?;
+    run_one(
+        runner,
+        "blip.setReaction",
+        json!({
+            "waveId": wave,
+            "waveletId": wavelet,
+            "blipId": blip,
+            "emoji": emoji.trim(),
+            "remove": remove,
+        }),
+    )
+    .await?;
     Ok(if remove {
         json!({"removed": emoji.trim(), "blip": blip})
     } else {
         json!({"reacted": emoji.trim(), "blip": blip})
     })
-}
-
-/// The wavelet a tool's wave and wavelet ids name.
-fn wavelet_name(wave: &str, wavelet: &str) -> Option<WaveletName> {
-    let local = wavelet.rsplit('/').next().unwrap_or(wavelet);
-    wave_ref_to_wavelet_name(&format!("{wave}/~/{local}"))
 }
 
 /// `set_title`.

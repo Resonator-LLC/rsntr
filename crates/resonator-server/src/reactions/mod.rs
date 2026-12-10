@@ -5,7 +5,8 @@
 //! conversation. It is not conversational, so a reaction changes nothing
 //! of the conversation: not its version, not the wave list, the archive,
 //! unread counts or notices (the same holds for app wavelets,
-//! [`crate::apps`]).
+//! [`crate::apps`]). Robots on the conversation that ask for it are told
+//! of reactions as events (`resonator-robots`).
 //!
 //! It holds one document per person, `by+<address>`, a list of
 //! `<r b="<blip id>" e="<emoji>"/>`: what that person reacted with to
@@ -43,7 +44,7 @@ use resonator_model::wavelet::OpBasedWavelet;
 use thiserror::Error;
 use tokio::task::JoinHandle;
 
-use crate::waveserver::{WaveBusEvent, WaveServer, WaveletProvider};
+use crate::waveserver::{SubmitResult, WaveBusEvent, WaveServer, WaveletProvider};
 
 /// The prefix of reactions wavelet ids.
 pub const REACT_WAVELET_PREFIX: &str = "react+";
@@ -410,7 +411,8 @@ impl Reactions {
 
     /// Sets (`on`) or removes `person`'s reaction `emoji` to the message
     /// `blip` of a conversation. Setting one that is set, or removing one
-    /// that is not, changes nothing and is fine.
+    /// that is not, changes nothing and is fine: then there is no
+    /// submission to return.
     pub async fn set(
         &self,
         person: &ParticipantId,
@@ -418,7 +420,7 @@ impl Reactions {
         blip: &str,
         emoji: &str,
         on: bool,
-    ) -> Result<(), ReactionError> {
+    ) -> Result<Option<SubmitResult>, ReactionError> {
         if !is_emoji(emoji) {
             return Err(ReactionError::NotEmoji);
         }
@@ -473,10 +475,10 @@ impl Reactions {
             )
             .map_err(ReactionError::Failed)?;
             let Some(delta) = delta else {
-                return Ok(());
+                return Ok(None);
             };
             match self.server.submit_delta(&react, &delta).await {
-                Ok(_) => return Ok(()),
+                Ok(submitted) => return Ok(Some(submitted)),
                 Err(error) => last_error = error.to_string(),
             }
         }

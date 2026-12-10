@@ -13,10 +13,10 @@ use resonator_model::id::{IdGeneratorImpl, ParticipantId, WaveId, WaveletId, Wav
 use resonator_model::operation::WaveletDelta;
 use resonator_model::version::{HashedVersion, HashedVersionFactory};
 use resonator_model::wavelet::OpBasedWavelet;
-use resonator_server::waveserver::WaveletProvider;
+use resonator_server::waveserver::{SubmitResult, WaveletProvider};
 use serde_json::Value;
 
-use super::OperationExecutor;
+use super::{OperationExecutor, Submission};
 use crate::api::{
     Event, EventProperties, InvalidRequest, JsonRpcResponse, OperationRequest, ParamsProperty,
     TEMP_ID_MARKER,
@@ -133,6 +133,8 @@ pub struct OperationContext<'a> {
     temp_blip_ids: HashMap<String, String>,
     temp_wavelet_names: BTreeMap<WaveletName, WaveletName>,
     pub(crate) touches: Vec<Touch>,
+    /// What operations submitted to the server themselves.
+    pub(crate) submitted: Vec<Submission>,
 }
 
 /// A conversation opened for mutation, with what its operations need.
@@ -203,6 +205,7 @@ impl<'a> OperationContext<'a> {
             temp_blip_ids: HashMap::new(),
             temp_wavelet_names: BTreeMap::new(),
             touches: Vec::new(),
+            submitted: Vec::new(),
         }
     }
 
@@ -265,8 +268,13 @@ impl<'a> OperationContext<'a> {
 
     pub(crate) fn into_parts(
         self,
-    ) -> (Vec<Option<JsonRpcResponse>>, Vec<RobotWavelet>, Vec<Touch>) {
-        (self.responses, self.opened, self.touches)
+    ) -> (
+        Vec<Option<JsonRpcResponse>>,
+        Vec<RobotWavelet>,
+        Vec<Touch>,
+        Vec<Submission>,
+    ) {
+        (self.responses, self.opened, self.touches, self.submitted)
     }
 
     /// The wavelets opened so far (`getOpenWavelets`).
@@ -308,6 +316,54 @@ impl<'a> OperationContext<'a> {
             author: author.clone(),
             operation_index: self.current,
         });
+    }
+
+    /// Notes a delta the current operation submitted to the server
+    /// itself, as `author`.
+    pub(crate) fn note_submitted(
+        &mut self,
+        name: &WaveletName,
+        author: &ParticipantId,
+        result: SubmitResult,
+    ) {
+        self.submitted.push(Submission {
+            wavelet_name: name.clone(),
+            author: author.clone(),
+            operation_indices: vec![self.current],
+            result: Ok(result),
+        });
+    }
+
+    /// The real name of the wavelet an operation addresses, without
+    /// opening it.
+    pub(crate) fn operation_wavelet_name(
+        &self,
+        operation: &OperationRequest,
+    ) -> Result<WaveletName, InvalidRequest> {
+        let (wave_id, wavelet_id) = self.wavelet_ids_of(operation)?;
+        self.resolve(&wave_id, &wavelet_id)
+            .ok_or_else(|| InvalidRequest::new("Invalid id"))
+    }
+
+    /// Whether a blip, named by a real or temporary id, was made by this
+    /// batch: in a copy of the opened wavelet and not in the state it was
+    /// opened at.
+    pub(crate) fn blip_made_in_batch(&self, name: &WaveletName, blip_id: &str) -> bool {
+        let actual = if blip_id.starts_with(TEMP_ID_MARKER) {
+            match self.temp_blip_ids.get(blip_id) {
+                Some(actual) => actual.as_str(),
+                None => return false,
+            }
+        } else {
+            blip_id
+        };
+        let has = |data: &WaveletData| {
+            Conversation::read(data).is_some_and(|conversation| conversation.blip(actual).is_some())
+        };
+        self.position(name).is_some_and(|position| {
+            let wavelet = &self.opened[position];
+            !has(&wavelet.snapshot) && wavelet.authors.iter().any(|(_, copy)| has(copy.data()))
+        })
     }
 
     /// The wave and wavelet ids of an operation.

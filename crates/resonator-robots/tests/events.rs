@@ -23,6 +23,7 @@ use resonator_robots::convert::EventDataConverter;
 use resonator_robots::events::*;
 use resonator_robots::ops::{CapabilitiesFetcher, OperationExecutor, Registry};
 use resonator_server::account::{AccountData, HumanAccountData, RobotAccountData};
+use resonator_server::reactions::Reactions;
 use resonator_server::waveserver::WaveletProvider;
 use tokio::sync::Semaphore;
 
@@ -1625,5 +1626,400 @@ async fn no_ops_are_heard_of_only_from_people() {
     assert_eq!(
         vec!["alice@example.com".to_owned()],
         delivered[sink_count + 1].triggers.finished_by
+    );
+}
+
+// ---- Reactions (not in the original) ----
+
+#[tokio::test]
+async fn a_robot_is_told_of_reactions_as_events_of_the_conversation() {
+    let setup = setup(DispatcherOptions::default());
+    let sink = TestSink::new(None);
+    setup
+        .dispatcher
+        .register(endpoint(sink.clone(), &[EventType::BlipReactionsChanged]));
+    let wave = new_wave(&setup.executor, &alice(), &[ROBOT, "bob@example.com"]).await;
+    let reactions = Reactions::new(setup.fixture.server.clone());
+    let set = |person: ParticipantId, emoji: &'static str, on: bool| {
+        let reactions = reactions.clone();
+        let name = wave.name.clone();
+        let blip = wave.root_blip.clone();
+        async move {
+            reactions
+                .set(&person, &name, &blip, emoji, on)
+                .await
+                .unwrap();
+        }
+    };
+    set(alice(), "👍", true).await;
+    setup.dispatcher.idle().await;
+    let deliveries = sink.deliveries();
+    assert_eq!(1, deliveries.len());
+    // Under the conversation's name, with the conversation's data.
+    assert_eq!(wave.name, deliveries[0].wavelet_name);
+    let bundle = &deliveries[0].bundle;
+    assert_eq!(
+        Some(wave.wavelet_id.as_str()),
+        bundle.wavelet.as_ref().unwrap().wavelet_id.as_deref()
+    );
+    assert!(bundle.blips.contains_key(&wave.root_blip));
+    assert_eq!(1, bundle.events.len());
+    let event = &bundle.events[0];
+    assert_eq!(Some("alice@example.com"), event.modified_by.as_deref());
+    assert_eq!(Some(wave.root_blip.as_str()), event.blip_id.as_deref());
+    assert_eq!(
+        EventProperties::BlipReactionsChanged {
+            added: vec!["👍".to_owned()],
+            removed: Vec::new(),
+        },
+        event.properties
+    );
+    // Setting what is set changes nothing; someone else's and a removal
+    // are events of their own.
+    set(alice(), "👍", true).await;
+    set(bob(), "🎉", true).await;
+    setup.dispatcher.idle().await;
+    set(alice(), "👍", false).await;
+    setup.dispatcher.idle().await;
+    let deliveries = sink.deliveries();
+    assert_eq!(3, deliveries.len());
+    assert_eq!(
+        Some("bob@example.com"),
+        deliveries[1].bundle.events[0].modified_by.as_deref()
+    );
+    assert_eq!(
+        EventProperties::BlipReactionsChanged {
+            added: Vec::new(),
+            removed: vec!["👍".to_owned()],
+        },
+        deliveries[2].bundle.events[0].properties
+    );
+    // The robot's own reaction is not told to it.
+    set(robot(), "👀", true).await;
+    setup.dispatcher.idle().await;
+    assert_eq!(3, sink.deliveries().len());
+}
+
+#[tokio::test]
+async fn reactions_are_told_only_to_robots_that_ask_and_are_on_the_conversation() {
+    let setup = setup(DispatcherOptions::default());
+    let sink = TestSink::new(None);
+    setup
+        .dispatcher
+        .register(endpoint(sink.clone(), &[EventType::DocumentChanged]));
+    let wave = new_wave(&setup.executor, &alice(), &[ROBOT]).await;
+    let reactions = Reactions::new(setup.fixture.server.clone());
+    reactions
+        .set(&alice(), &wave.name, &wave.root_blip, "👍", true)
+        .await
+        .unwrap();
+    setup.dispatcher.idle().await;
+    assert!(sink.deliveries().is_empty());
+
+    // With the capability, but removed from the conversation: the deltas
+    // that take it off the reactions wavelet and those after say nothing.
+    let setup = self::setup(DispatcherOptions::default());
+    let sink = TestSink::new(None);
+    setup
+        .dispatcher
+        .register(endpoint(sink.clone(), &[EventType::BlipReactionsChanged]));
+    let wave = new_wave(&setup.executor, &alice(), &[ROBOT]).await;
+    let reactions = Reactions::new(setup.fixture.server.clone());
+    reactions
+        .set(&alice(), &wave.name, &wave.root_blip, "👍", true)
+        .await
+        .unwrap();
+    setup.dispatcher.idle().await;
+    assert_eq!(1, sink.deliveries().len());
+    run(&setup.executor, &alice(), vec![wave.remove(ROBOT)]).await;
+    reactions
+        .set(&alice(), &wave.name, &wave.root_blip, "🎉", true)
+        .await
+        .unwrap();
+    setup.dispatcher.idle().await;
+    assert_eq!(1, sink.deliveries().len());
+}
+
+// ---- Events the original has and never generates ----
+
+fn only(events: &[EventType]) -> BTreeMap<EventType, Capability> {
+    events
+        .iter()
+        .map(|&event_type| (event_type, Capability::new(event_type)))
+        .collect()
+}
+
+#[tokio::test]
+async fn title_and_tags_changes_are_events() {
+    let fixture = Fixture::new();
+    let executor = fixture.executor();
+    let wave = new_wave(&executor, &alice(), &[ROBOT]).await;
+    let capabilities = only(&[
+        EventType::WaveletTitleChanged,
+        EventType::WaveletTagsChanged,
+    ]);
+    let tag = |name: &str| {
+        wave.op(OperationType::WaveletModifyTag, "tag")
+            .with(ParamsProperty::Name, name)
+    };
+    let from = version(&fixture, &wave.name).await;
+    run(
+        &executor,
+        &alice(),
+        vec![
+            tag("one"),
+            tag("two"),
+            wave.op(OperationType::WaveletSetTitle, "title")
+                .with(ParamsProperty::WaveletTitle, "A title"),
+        ],
+    )
+    .await;
+    let bundle = events_for(&fixture, &wave, &from, ROBOT, &capabilities)
+        .await
+        .bundle;
+    // Once per delta, however many tags it changes.
+    assert_eq!(
+        vec![
+            EventType::WaveletTagsChanged,
+            EventType::WaveletTitleChanged
+        ],
+        types(&bundle)
+    );
+    assert_eq!(
+        EventProperties::WaveletTitleChanged {
+            title: Some("A title".to_owned())
+        },
+        bundle.events[1].properties
+    );
+    for event in &bundle.events {
+        assert_eq!(Some(wave.root_blip.as_str()), event.blip_id.as_deref());
+        assert_eq!(Some("alice@example.com"), event.modified_by.as_deref());
+    }
+    assert_eq!(vec!["one", "two"], bundle.wavelet.as_ref().unwrap().tags);
+    // Writing in the root blip without changing the title, and a tag
+    // that is there already, are no events.
+    let from = version(&fixture, &wave.name).await;
+    run(
+        &executor,
+        &alice(),
+        vec![wave.insert(&wave.root_blip, "more"), tag("one")],
+    )
+    .await;
+    let bundle = events_for(&fixture, &wave, &from, ROBOT, &capabilities)
+        .await
+        .bundle;
+    assert!(bundle.events.is_empty(), "{:?}", bundle.events);
+    // The robot's own changes are not told to it.
+    let from = version(&fixture, &wave.name).await;
+    run(&executor, &robot(), vec![tag("three")]).await;
+    let bundle = events_for(&fixture, &wave, &from, ROBOT, &capabilities)
+        .await
+        .bundle;
+    assert!(bundle.events.is_empty(), "{:?}", bundle.events);
+}
+
+/// As the dispatcher generates them for a robot that asks for
+/// contributors: with the earlier contributors found in the history.
+async fn events_with_contributors(
+    fixture: &Fixture,
+    wave: &Wave,
+    from: &HashedVersion,
+    capabilities: &BTreeMap<EventType, Capability>,
+) -> EventMessageBundle {
+    let mut wavelet_and_deltas = wavelet_and_deltas(fixture, &wave.name, from).await;
+    let zero = HashedVersionFactory::create_version_zero(&wave.name);
+    let earlier = fixture
+        .server
+        .get_history(&wave.name, &zero, from)
+        .await
+        .unwrap();
+    wavelet_and_deltas.restore_contributors(&earlier);
+    EventGenerator::new(RobotName::from_address(ROBOT).unwrap())
+        .generate(
+            wavelet_and_deltas.snapshot_before_deltas(),
+            wavelet_and_deltas.deltas(),
+            capabilities,
+            EventDataConverter::V22,
+        )
+        .unwrap()
+        .bundle
+}
+
+#[tokio::test]
+async fn new_contributors_and_finished_blips_are_events() {
+    let fixture = Fixture::new();
+    let executor = fixture.executor();
+    let wave = new_wave(&executor, &alice(), &[ROBOT, "bob@example.com"]).await;
+    let capabilities = only(&[EventType::BlipContributorsChanged, EventType::BlipSubmitted]);
+    let from = version(&fixture, &wave.name).await;
+    run(
+        &executor,
+        &bob(),
+        vec![wave.insert(&wave.root_blip, "from Bob")],
+    )
+    .await;
+    run(
+        &executor,
+        &bob(),
+        vec![wave.insert(&wave.root_blip, " again")],
+    )
+    .await;
+    let bundle = events_with_contributors(&fixture, &wave, &from, &capabilities).await;
+    // Bob becomes a contributor once; he has not said that he finished.
+    assert_eq!(vec![EventType::BlipContributorsChanged], types(&bundle));
+    assert_eq!(
+        EventProperties::BlipContributorsChanged {
+            contributors_added: vec!["bob@example.com".to_owned()],
+            contributors_removed: Vec::new(),
+        },
+        bundle.events[0].properties
+    );
+    assert_eq!(
+        Some(wave.root_blip.as_str()),
+        bundle.events[0].blip_id.as_deref()
+    );
+    // With the no-op that ends his edit session, the blip is submitted;
+    // Alice's no-op submits nothing, she changed nothing.
+    no_op(&fixture, &wave.name, &alice()).await;
+    no_op(&fixture, &wave.name, &bob()).await;
+    no_op(&fixture, &wave.name, &bob()).await;
+    let bundle = events_with_contributors(&fixture, &wave, &from, &capabilities).await;
+    assert_eq!(
+        vec![EventType::BlipContributorsChanged, EventType::BlipSubmitted],
+        types(&bundle)
+    );
+    assert_eq!(
+        Some("bob@example.com"),
+        bundle.events[1].modified_by.as_deref()
+    );
+    // Bob writes again later: he is a contributor already.
+    let from = version(&fixture, &wave.name).await;
+    run(&executor, &bob(), vec![wave.insert(&wave.root_blip, "!")]).await;
+    let later = events_with_contributors(&fixture, &wave, &from, &capabilities).await;
+    assert!(later.events.is_empty(), "{:?}", later.events);
+    assert_eq!(
+        Some(wave.root_blip.as_str()),
+        bundle.events[1].blip_id.as_deref()
+    );
+}
+
+#[tokio::test]
+async fn a_capability_filter_is_matched_against_the_blip() {
+    let fixture = Fixture::new();
+    let executor = fixture.executor();
+    let wave = new_wave(&executor, &alice(), &[ROBOT]).await;
+    let filtered = |filter: &str| -> BTreeMap<EventType, Capability> {
+        [
+            Capability::with_filter(
+                EventType::DocumentChanged,
+                Capability::DEFAULT_CONTEXTS.to_vec(),
+                filter,
+            ),
+            Capability::new(EventType::WaveletBlipCreated),
+        ]
+        .into_iter()
+        .map(|capability| (capability.event_type, capability))
+        .collect()
+    };
+    let from = version(&fixture, &wave.name).await;
+    let responses = run(
+        &executor,
+        &alice(),
+        vec![wave.append("\nplease #translate this")],
+    )
+    .await;
+    let asked: String = responses[0].typed(ParamsProperty::NewBlipId).unwrap();
+    let responses = run(&executor, &alice(), vec![wave.append("\nnothing to do")]).await;
+    let other: String = responses[0].typed(ParamsProperty::NewBlipId).unwrap();
+    run(
+        &executor,
+        &alice(),
+        vec![wave.insert(&asked, "!"), wave.insert(&other, "!")],
+    )
+    .await;
+    let changed = |bundle: &EventMessageBundle| -> Vec<String> {
+        bundle
+            .events
+            .iter()
+            .filter(|e| e.event_type() == EventType::DocumentChanged)
+            .map(|e| e.blip_id.clone().unwrap())
+            .collect()
+    };
+    // Without a filter both blips are told of; with one, the blip whose
+    // text it matches. Events of other types are not filtered.
+    let bundle = events_for(&fixture, &wave, &from, ROBOT, &filtered(""))
+        .await
+        .bundle;
+    assert_eq!(vec![asked.clone(), other.clone()], changed(&bundle));
+    let bundle = events_for(&fixture, &wave, &from, ROBOT, &filtered("#translate\\b"))
+        .await
+        .bundle;
+    assert_eq!(vec![asked.clone()], changed(&bundle));
+    assert_eq!(
+        2,
+        bundle
+            .events
+            .iter()
+            .filter(|e| e.event_type() == EventType::WaveletBlipCreated)
+            .count()
+    );
+    assert!(bundle.blips.contains_key(&asked));
+    // A filter that matches nothing, and one that is no regular
+    // expression, which filters nothing.
+    let bundle = events_for(&fixture, &wave, &from, ROBOT, &filtered("^never$"))
+        .await
+        .bundle;
+    assert!(changed(&bundle).is_empty());
+    let bundle = events_for(&fixture, &wave, &from, ROBOT, &filtered("(unclosed"))
+        .await
+        .bundle;
+    assert_eq!(vec![asked, other], changed(&bundle));
+}
+
+#[tokio::test]
+async fn a_reaction_set_in_reply_to_events_counts_as_a_hop() {
+    let setup = setup(DispatcherOptions::default());
+    let reacting = TestSink::new(None);
+    setup.dispatcher.register(endpoint(
+        reacting.clone(),
+        &[EventType::BlipReactionsChanged],
+    ));
+    let watching = TestSink::new(None);
+    const WATCHER: &str = "watcher@example.com";
+    setup.dispatcher.register(RobotEndpoint {
+        account_id: participant(WATCHER),
+        ..endpoint(watching.clone(), &[EventType::BlipReactionsChanged])
+    });
+    let wave = new_wave(&setup.executor, &alice(), &[ROBOT, WATCHER]).await;
+    // The robot answers the next bundle with a reaction of its own.
+    *reacting.reply.lock().unwrap() = vec![
+        wave.op(OperationType::BlipSetReaction, "react")
+            .with(ParamsProperty::BlipId, wave.root_blip.as_str())
+            .with(ParamsProperty::Emoji, "👀"),
+    ];
+    Reactions::new(setup.fixture.server.clone())
+        .set(&alice(), &wave.name, &wave.root_blip, "👍", true)
+        .await
+        .unwrap();
+    setup.dispatcher.idle().await;
+    // The robot heard of Alice's reaction only, not of its own.
+    let deliveries = reacting.deliveries();
+    assert_eq!(1, deliveries.len());
+    assert_eq!(0, deliveries[0].hop_count);
+    // The watcher heard of both: the robot's is one hop on.
+    let seen: Vec<(String, u32)> = watching
+        .deliveries()
+        .iter()
+        .flat_map(|delivery| {
+            delivery
+                .bundle
+                .events
+                .iter()
+                .map(|event| (event.modified_by.clone().unwrap(), delivery.hop_count))
+        })
+        .collect();
+    assert_eq!(
+        vec![("alice@example.com".to_owned(), 0), (ROBOT.to_owned(), 1)],
+        seen
     );
 }

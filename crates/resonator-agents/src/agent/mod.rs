@@ -50,6 +50,7 @@ use resonator_server::clock::Clock;
 use resonator_server::config::{AgentTools, AiAgentConfig, AiConfig};
 use resonator_server::http::AppState;
 use resonator_server::metrics::write_metric;
+use resonator_server::reactions::is_emoji;
 use resonator_server::storage::{AccountStore, AgentUsage, RobotStore, TriggerState};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -149,7 +150,8 @@ impl AgentMetrics {
 struct Job {
     wave: String,
     wavelet: String,
-    /// The reply blip, or [`ADDED`].
+    /// The reply blip, [`ADDED`], or a reaction (see
+    /// [`reaction_trigger`]).
     trigger: String,
     /// Who caused it (for the per-user limits).
     user: String,
@@ -160,6 +162,41 @@ impl Job {
     fn wave_ref(&self) -> String {
         wave_ref(&self.wave, &self.wavelet)
     }
+
+    /// The blip the trigger is about: the reply, or the blip reacted to.
+    /// Empty for [`ADDED`].
+    fn blip(&self) -> &str {
+        self.trigger
+            .split(REACTION_SEPARATOR)
+            .next()
+            .unwrap_or_default()
+    }
+
+    /// The reaction that is the trigger, if it is one: who set it and the
+    /// emoji (see [`reaction_trigger`]).
+    fn reaction(&self) -> Option<(&str, &str)> {
+        let mut parts = self.trigger.splitn(3, REACTION_SEPARATOR);
+        parts.next()?;
+        let (by, emoji) = (parts.next()?, parts.next()?);
+        is_emoji(emoji).then_some((by, emoji))
+    }
+}
+
+/// Separates the parts of a reaction's trigger. Blip ids are chosen by
+/// clients and may hold it: a reply or mention in a blip whose id does is
+/// not answered ([`plain_id`]), so that it cannot pass for a reaction.
+const REACTION_SEPARATOR: char = '|';
+
+/// Whether an id can be a part of a trigger: without the separator.
+fn plain_id(id: &str) -> bool {
+    !id.contains(REACTION_SEPARATOR)
+}
+
+/// The trigger of a reaction to one of the agent's blips:
+/// `<blip>|<who>|<emoji>`, so that each person's each emoji on a blip is
+/// answered once.
+fn reaction_trigger(blip: &str, by: &str, emoji: &str) -> String {
+    format!("{blip}{REACTION_SEPARATOR}{by}{REACTION_SEPARATOR}{emoji}")
 }
 
 fn wave_ref(wave: &str, wavelet: &str) -> String {
@@ -320,16 +357,17 @@ impl RobotAgent for Handle {
     }
 
     fn capabilities(&self) -> Vec<Capability> {
-        [
+        let mut events = vec![
             EventType::WaveletSelfAdded,
             EventType::WaveletSelfRemoved,
             EventType::WaveletBlipCreated,
             EventType::WaveletBlipRemoved,
             EventType::DocumentChanged,
-        ]
-        .into_iter()
-        .map(Capability::new)
-        .collect()
+        ];
+        if self.0.config.reactions {
+            events.push(EventType::BlipReactionsChanged);
+        }
+        events.into_iter().map(Capability::new).collect()
     }
 
     async fn on_events(&self, delivery: EventDelivery) -> Vec<OperationRequest> {
@@ -388,6 +426,9 @@ impl Agent {
                 _ => {}
             }
         }
+        if self.config.reactions {
+            self.on_reactions(&delivery, &wave, &wavelet_id).await;
+        }
         let triggers = &delivery.triggers;
         // Mentions by people: answered like direct replies. A mention is
         // also what the agent was added for when it comes with being added
@@ -396,6 +437,7 @@ impl Agent {
         let mut mentioned: Vec<(String, String)> = Vec::new();
         for mention in &triggers.mentions {
             if mention.by.is_empty()
+                || !plain_id(&mention.blip_id)
                 || mention.by == self.address.address()
                 || self.is_robot(&mention.by).await
                 || mentioned.iter().any(|(blip, _)| *blip == mention.blip_id)
@@ -485,7 +527,7 @@ impl Agent {
             .iter()
             .chain(&triggers.reply_blips_changed)
         {
-            if !replies.iter().any(|(b, _)| *b == blip) {
+            if plain_id(blip) && !replies.iter().any(|(b, _)| *b == blip) {
                 replies.push((blip, None));
             }
         }
@@ -569,6 +611,51 @@ impl Agent {
         // same bundle first arm the timer and then end its wait.
         if !triggers.finished_by.is_empty() {
             self.finished(&key, &triggers.finished_by).await;
+        }
+    }
+
+    /// Reactions people set on the agent's own blips: each is answered
+    /// once, with no wait, since a reaction is not edited.
+    async fn on_reactions(self: &Arc<Self>, delivery: &EventDelivery, wave: &str, wavelet: &str) {
+        let key = wave_ref(wave, wavelet);
+        for event in &delivery.bundle.events {
+            let EventProperties::BlipReactionsChanged { added, .. } = &event.properties else {
+                continue;
+            };
+            let (Some(blip), Some(by)) = (event.blip_id.as_deref(), event.modified_by.as_deref())
+            else {
+                continue;
+            };
+            let own = delivery
+                .bundle
+                .blips
+                .get(blip)
+                .is_some_and(|b| b.creator.as_deref() == Some(self.address.address()));
+            if !own
+                || !plain_id(blip)
+                || !plain_id(by)
+                || by == self.address.address()
+                || self.is_robot(by).await
+            {
+                continue;
+            }
+            for emoji in added.iter().filter(|emoji| is_emoji(emoji)) {
+                let trigger = reaction_trigger(blip, by, emoji);
+                let state = self
+                    .shared
+                    .store
+                    .note_trigger(&self.address, &key, &trigger, self.shared.now())
+                    .await;
+                if matches!(state, Ok(TriggerState::Pending)) {
+                    self.enqueue(Job {
+                        wave: wave.to_owned(),
+                        wavelet: wavelet.to_owned(),
+                        trigger,
+                        user: by.to_owned(),
+                        hop: delivery.hop_count,
+                    });
+                }
+            }
         }
     }
 
@@ -804,7 +891,11 @@ impl Agent {
     ///   `None` if there is no human text.
     async fn subject(&self, job: &Job, view: &WaveView, response: Option<&str>) -> Option<String> {
         if !job.trigger.is_empty() {
-            let text = normalize(&view.blips.get(&job.trigger)?.text);
+            let text = normalize(&view.blips.get(job.blip())?.text);
+            if job.reaction().is_some() {
+                // The blip reacted to and the reaction: neither changes.
+                return Some(fingerprint([text, job.trigger.clone()]));
+            }
             return (!text.is_empty()).then(|| fingerprint([text]));
         }
         let mut robots: HashMap<&str, bool> = HashMap::new();
@@ -948,10 +1039,12 @@ impl Agent {
         });
     }
 
-    /// The next job of a wave: the latest waiting; the others are
-    /// answered by it.
+    /// The next job of a wave. Replies, mentions and being added are
+    /// answered together, by the latest of them: the others are marked
+    /// answered. A reaction is answered on its own, since an answer to
+    /// one says nothing to another; jobs run in the order they came.
     async fn next_job(&self, key: &str) -> Option<Job> {
-        let waiting = {
+        let (next, superseded) = {
             let mut slots = self.lock_waves();
             let slot = slots.get_mut(key)?;
             slot.cancel = None;
@@ -961,21 +1054,36 @@ impl Agent {
                 slots.remove(key);
                 return None;
             }
-            std::mem::take(&mut slot.waiting)
-        };
-        self.shared
-            .metrics
-            .queued
-            .fetch_sub(waiting.len(), Ordering::Relaxed);
-        let mut waiting = waiting;
-        let last = waiting.pop()?;
-        for older in waiting {
-            if older.trigger != last.trigger {
-                self.finish_trigger(&older, TriggerState::Pending, None)
-                    .await;
+            let waiting = std::mem::take(&mut slot.waiting);
+            let taken = waiting.len();
+            let latest = waiting
+                .iter()
+                .rposition(|job| job.reaction().is_none())
+                .map(|index| waiting[index].trigger.clone());
+            let mut kept: Vec<Job> = Vec::new();
+            let mut superseded = Vec::new();
+            for job in waiting {
+                let duplicate = kept.iter().any(|k| k.trigger == job.trigger);
+                if job.reaction().is_none() && latest.as_ref() != Some(&job.trigger) {
+                    superseded.push(job);
+                } else if !duplicate {
+                    kept.push(job);
+                }
             }
+            let mut kept = kept.into_iter();
+            let next = kept.next()?;
+            slot.waiting = kept.collect();
+            self.shared
+                .metrics
+                .queued
+                .fetch_sub(taken - slot.waiting.len(), Ordering::Relaxed);
+            (next, superseded)
+        };
+        for older in superseded {
+            self.finish_trigger(&older, TriggerState::Pending, None)
+                .await;
         }
-        Some(last)
+        Some(next)
     }
 
     async fn finish_trigger(&self, job: &Job, from: TriggerState, response: Option<&str>) {
@@ -997,10 +1105,11 @@ impl Agent {
         }
     }
 
-    /// Declines a trigger over a limit: a short note or nothing.
+    /// Declines a trigger over a limit: a short note or nothing. Nothing
+    /// for a reaction: nobody asked anything.
     async fn refuse(&self, job: &Job, reason: &str) {
         tracing::info!(agent = %self.address, wave = %job.wave, reason, "agent trigger refused by a limit");
-        if self.shared.config.limit_notice {
+        if self.shared.config.limit_notice && job.reaction().is_none() {
             let reactor = self.reactor(job.hop);
             let text = format!("(I cannot answer right now: {reason}.)");
             let _ = self.place_reply(&reactor, job, &text).await;
@@ -1008,14 +1117,17 @@ impl Agent {
         self.finish_trigger(job, TriggerState::Pending, None).await;
     }
 
-    /// Declines a trigger the asker's balance does not cover: always with
-    /// a note, since nothing else tells them why there is no answer.
+    /// Declines a trigger the asker's balance does not cover: with a note,
+    /// since nothing else tells them why there is no answer. Without one
+    /// for a reaction: nobody asked anything.
     async fn refuse_unpaid(&self, job: &Job, reason: &str) {
         tracing::info!(agent = %self.address, wave = %job.wave, reason, "agent trigger refused by the ledger");
-        let reactor = self.reactor(job.hop);
-        let text = format!("(I cannot answer: {reason}.)");
-        let _ = self.place_reply(&reactor, job, &text).await;
-        reactor.done_editing(&job.wave, &job.wavelet).await;
+        if job.reaction().is_none() {
+            let reactor = self.reactor(job.hop);
+            let text = format!("(I cannot answer: {reason}.)");
+            let _ = self.place_reply(&reactor, job, &text).await;
+            reactor.done_editing(&job.wave, &job.wavelet).await;
+        }
         self.finish_trigger(job, TriggerState::Pending, None).await;
     }
 
@@ -1035,9 +1147,9 @@ impl Agent {
     ) -> Result<String, String> {
         let placement = match tools::fetch(runner, &job.wave, &job.wavelet).await {
             Ok(view) if job.trigger.is_empty() => view.added_placement(&job.user),
-            Ok(view) => view.answer_placement(&job.trigger),
+            Ok(view) => view.answer_placement(job.blip()),
             Err(_) if job.trigger.is_empty() => Placement::End,
-            Err(_) => Placement::After(job.trigger.clone()),
+            Err(_) => Placement::After(job.blip().to_owned()),
         };
         let result = match &placement {
             Placement::End => tools::append_blip(runner, &job.wave, &job.wavelet, text).await?,
@@ -1077,9 +1189,14 @@ impl Agent {
             Ok(Some(record)) => record,
             _ => return,
         };
+        // A reaction is answered once: it does not change.
         let redo = match record.state {
             TriggerState::Pending => false,
-            TriggerState::Answered if shared.config.max_reanswers > 0 => true,
+            TriggerState::Answered
+                if shared.config.max_reanswers > 0 && job.reaction().is_none() =>
+            {
+                true
+            }
             _ => return,
         };
         let view = match tools::fetch(&reactor, &job.wave, &job.wavelet).await {
@@ -1094,6 +1211,18 @@ impl Agent {
         let occasion = if job.trigger.is_empty() {
             Occasion::Added {
                 by: job.user.clone(),
+            }
+        } else if let Some((by, emoji)) = job.reaction() {
+            // The blip is gone, or reactions were switched off since (a
+            // trigger left from before a restart).
+            if !self.config.reactions || !view.blips.contains_key(job.blip()) {
+                self.finish_trigger(&job, TriggerState::Pending, None).await;
+                return;
+            }
+            Occasion::Reaction {
+                blip: job.blip().to_owned(),
+                by: by.to_owned(),
+                emoji: emoji.to_owned(),
             }
         } else {
             match view.blips.get(&job.trigger) {
@@ -1116,7 +1245,9 @@ impl Agent {
                 }
             }
         };
-        let user = if job.user.is_empty() {
+        let user = if let (true, Some((by, _))) = (job.user.is_empty(), job.reaction()) {
+            by.to_owned()
+        } else if job.user.is_empty() {
             view.blips
                 .get(&job.trigger)
                 .map(|b| b.creator.clone())
@@ -1845,6 +1976,24 @@ mod tests {
             fingerprint(std::iter::empty::<&str>()),
             fingerprint(Vec::<String>::new())
         );
+    }
+
+    #[test]
+    fn only_reaction_triggers_read_as_reactions() {
+        let job = |trigger: &str| Job {
+            wave: String::new(),
+            wavelet: String::new(),
+            trigger: trigger.to_owned(),
+            user: String::new(),
+            hop: 0,
+        };
+        let reaction = job(&reaction_trigger("b+1", "a@example.com", "👩‍💻"));
+        assert_eq!(reaction.blip(), "b+1");
+        assert_eq!(reaction.reaction(), Some(("a@example.com", "👩‍💻")));
+        for plain in ["", "b+1", "b+1|x", "b+1|a@example.com|A", "b+1|a|b@x|👍"] {
+            assert_eq!(job(plain).reaction(), None, "{plain}");
+        }
+        assert!(plain_id("b+1") && !plain_id("b+1|x"));
     }
 
     #[test]

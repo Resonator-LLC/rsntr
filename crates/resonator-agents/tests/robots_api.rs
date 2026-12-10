@@ -477,3 +477,101 @@ async fn robots_without_url_listen_on_the_event_stream() {
     drop(stream);
     server.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_listening_robot_hears_of_reactions_and_reacts() {
+    let server = Server::start().await;
+    let alice = server.token("alice", &["read", "write"]).await;
+    let (status, created) = server
+        .post_json(
+            "/robot/register",
+            &alice,
+            &json!({"name": "listener", "events": ["BLIP_REACTIONS_CHANGED"]}),
+        )
+        .await;
+    assert_eq!(status, 201, "{created}");
+    let robot_token = created["token"].as_str().unwrap().to_owned();
+    let response = server
+        .http
+        .get(server.url("/robot/events"))
+        .bearer_auth(&robot_token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let mut stream = response.bytes_stream();
+    let (wave, wavelet, root) = server
+        .create_wave(
+            &alice,
+            &["alice@example.com", "listener@example.com"],
+            "hello",
+        )
+        .await;
+    // Alice reacts as the web client does.
+    let reacted = server
+        .http
+        .post(server.url("/reactions"))
+        .bearer_auth(&alice)
+        .json(&json!({"wave": wave, "wavelet": wavelet, "blip": root, "emoji": "👍"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reacted.status(), 204);
+    let mut text = String::new();
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while !text.contains("\n\n") || !text.contains("event: bundle") {
+        let chunk = tokio::time::timeout_at(deadline, stream.next())
+            .await
+            .expect("an event in time")
+            .expect("stream open")
+            .unwrap();
+        text.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    let data = text
+        .lines()
+        .find_map(|line| line.strip_prefix("data: "))
+        .unwrap();
+    let bundle: Value = serde_json::from_str(data).unwrap();
+    let event = &bundle["events"][0];
+    assert_eq!(event["type"], "BLIP_REACTIONS_CHANGED", "{bundle}");
+    assert_eq!(event["modifiedBy"], "alice@example.com");
+    assert_eq!(
+        event["properties"],
+        json!({"blipId": root, "reactionsAdded": ["👍"], "reactionsRemoved": []})
+    );
+    // The bundle is the conversation's.
+    assert_eq!(bundle["wavelet"]["waveletId"], wavelet, "{bundle}");
+    // The robot reacts too, and reads the reactions.
+    let (status, body) = server
+        .post_json(
+            "/robot/rpc",
+            &robot_token,
+            &json!([
+                {"id": "r", "method": "blip.setReaction", "params": {
+                    "waveId": wave, "waveletId": wavelet, "blipId": root, "emoji": "👀"}},
+            ]),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body[0].get("error").is_none(), "{body}");
+    let (status, body) = server
+        .post_json(
+            "/robot/rpc",
+            &robot_token,
+            &json!([
+                {"id": "f", "method": "robot.fetchWave", "params": {
+                    "waveId": wave, "waveletId": wavelet, "returnReactions": true}},
+            ]),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body[0]["data"]["reactions"],
+        json!({root: [
+            {"emoji": "👍", "by": ["alice@example.com"]},
+            {"emoji": "👀", "by": ["listener@example.com"]},
+        ]}),
+        "{body}"
+    );
+    server.stop().await;
+}

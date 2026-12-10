@@ -43,7 +43,7 @@ pub fn specs(tools: AgentTools) -> Vec<ToolSpec> {
     let mut out = vec![
         spec(
             "read_wave",
-            "Read a wave as an outline (blip ids, authors, times, text). Give blip_id for one blip in full, or thread_id for a thread.",
+            "Read a wave as an outline (blip ids, authors, times, text, emoji reactions). Give blip_id for one blip in full, or thread_id for a thread.",
             json!({"type": "object", "properties": {
                 "wave_id": wave_param,
                 "blip_id": {"type": "string"},
@@ -67,6 +67,15 @@ pub fn specs(tools: AgentTools) -> Vec<ToolSpec> {
                 "replace_with": {"type": "string"},
                 "append": {"type": "string"}
             }, "required": ["blip_id"]}),
+        ),
+        spec(
+            "react",
+            "React to a blip of the wave you are answering in with one emoji, or with remove take your reaction away. A reaction is not a message: use it to acknowledge, not to answer.",
+            json!({"type": "object", "properties": {
+                "blip_id": {"type": "string"},
+                "emoji": {"type": "string"},
+                "remove": {"type": "boolean"}
+            }, "required": ["blip_id", "emoji"]}),
         ),
     ];
     if all {
@@ -157,7 +166,10 @@ async fn run(
                 text(arguments, "blip_id").as_deref(),
                 text(arguments, "thread_id").as_deref(),
                 scope.read_budget,
-                tools::With::default(),
+                tools::With {
+                    reactions: true,
+                    ..tools::With::default()
+                },
             )
             .await
         }
@@ -191,6 +203,17 @@ async fn run(
             };
             let result =
                 tools::edit_blip(runner, &scope.wave, &scope.wavelet, &blip, &edit).await?;
+            Ok(result.to_string())
+        }
+        "react" if wave_tool => {
+            let blip = required(arguments, "blip_id")?;
+            let emoji = required(arguments, "emoji")?;
+            let remove = arguments
+                .get("remove")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let result =
+                tools::react(runner, &scope.wave, &scope.wavelet, &blip, &emoji, remove).await?;
             Ok(result.to_string())
         }
         "search_waves" if all => {
@@ -235,9 +258,9 @@ mod tests {
         let names = |t| specs(t).into_iter().map(|s| s.name).collect::<Vec<_>>();
         assert_eq!(
             names(AgentTools::Wave),
-            ["read_wave", "reply_to_blip", "edit_own_blip"]
+            ["read_wave", "reply_to_blip", "edit_own_blip", "react"]
         );
-        assert_eq!(names(AgentTools::All).len(), 6);
+        assert_eq!(names(AgentTools::All).len(), 7);
     }
 
     #[test]

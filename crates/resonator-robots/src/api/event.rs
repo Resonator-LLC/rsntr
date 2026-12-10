@@ -64,6 +64,12 @@ pub enum EventProperties {
         operation_id: Option<String>,
         message: Option<String>,
     },
+    /// Not in the original: the emoji reactions the event's author set on
+    /// and removed from the event's blip.
+    BlipReactionsChanged {
+        added: Vec<String>,
+        removed: Vec<String>,
+    },
 }
 
 /// Something that happened to a wavelet (`Event`).
@@ -112,6 +118,7 @@ impl Event {
             EventProperties::GadgetStateChanged { .. } => EventType::GadgetStateChanged,
             EventProperties::AnnotatedTextChanged { .. } => EventType::AnnotatedTextChanged,
             EventProperties::OperationError { .. } => EventType::OperationError,
+            EventProperties::BlipReactionsChanged { .. } => EventType::BlipReactionsChanged,
         }
     }
 
@@ -184,6 +191,10 @@ impl Event {
             } => {
                 put("operationId", json!(operation_id));
                 put("message", json!(message));
+            }
+            EventProperties::BlipReactionsChanged { added, removed } => {
+                put("reactionsAdded", json!(added));
+                put("reactionsRemoved", json!(removed));
             }
             EventProperties::WaveletSelfAdded
             | EventProperties::WaveletSelfRemoved
@@ -299,6 +310,10 @@ impl Event {
             EventType::OperationError => EventProperties::OperationError {
                 operation_id: string("operationId"),
                 message: string("message"),
+            },
+            EventType::BlipReactionsChanged => EventProperties::BlipReactionsChanged {
+                added: typed(properties, "reactionsAdded")?,
+                removed: typed(properties, "reactionsRemoved")?,
             },
             EventType::Unknown => {
                 return Err(format!(

@@ -195,6 +195,10 @@ pub struct AiAgentConfig {
     /// What the agent posts when it is added to a wave nobody has written
     /// in; empty for nothing.
     pub greeting: String,
+    /// Whether an emoji reaction someone sets on one of the agent's blips
+    /// makes it answer (a reply under that blip). Off by default: the
+    /// agent can see reactions and set its own either way.
+    pub reactions: bool,
     /// Extra members of the JSON request body for this agent; they
     /// override the provider's `extra_body`.
     pub extra_body: ExtraParams,
@@ -212,6 +216,7 @@ impl Default for AiAgentConfig {
             context_chars: 24_000,
             max_tool_iterations: 6,
             greeting: String::new(),
+            reactions: false,
             extra_body: ExtraParams::default(),
         }
     }

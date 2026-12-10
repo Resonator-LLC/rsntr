@@ -2,7 +2,12 @@
 //! `CreateWaveletService`, `WaveletSetTitleService`).
 
 use resonator_model::conversation::{WaveletBasedConversation, make_wavelet_conversational};
+use resonator_model::doc::XmlFragment;
+use resonator_model::docop::utf16::is_valid_text;
+use resonator_model::id::constants::{ROBOT_PREFIX, ROLES_DATA_DOC_ID};
+use resonator_model::id::util::join;
 use resonator_model::id::{IdGenerator, ParticipantId, WaveletName};
+use resonator_model::schema::account::ROLES;
 
 use super::context::{OperationContext, RobotWavelet};
 use crate::api::{
@@ -178,5 +183,183 @@ pub(super) async fn set_title(
     conversation
         .conversation()?
         .set_explicit_title(&title)
+        .map_err(invalid)
+}
+
+/// `wavelet.modifyTag`: adds the tag `name` to the conversation, or with
+/// `modifyHow` "remove" takes it away ("add" or none adds; another value
+/// is an error). A tag that is already there is not added again, removing
+/// takes away every copy of it, and removing one that is not there is
+/// fine.
+///
+/// The original names the operation and has no service for it; this is
+/// what the robot API's `Tags.add` and `Tags.remove` meant.
+pub(super) async fn modify_tag(
+    operation: &OperationRequest,
+    context: &mut OperationContext<'_>,
+    participant: &ParticipantId,
+) -> Result<(), InvalidRequest> {
+    let tag = operation.required_string(ParamsProperty::Name)?;
+    if tag.is_empty() {
+        return Err(InvalidRequest::new("A tag needs a name"));
+    }
+    // Absent or "add" adds; an unknown way is an error rather than an
+    // add the robot did not ask for.
+    let remove = match operation.string(ParamsProperty::ModifyHow) {
+        None => false,
+        Some(how) if how.eq_ignore_ascii_case("add") => false,
+        Some(how) if how.eq_ignore_ascii_case("remove") => true,
+        Some(how) => {
+            return Err(InvalidRequest::new(format!(
+                "modifyHow {how} is not add or remove"
+            )));
+        }
+    };
+    let name = context
+        .open_operation_wavelet(operation, participant)
+        .await?;
+    let mut conversation = context.conversation(&name, participant)?;
+    let has = conversation.read()?.tags().contains(&tag);
+    if remove {
+        // Two authors adding the same tag at once leave it twice; all go.
+        while conversation
+            .conversation()?
+            .remove_tag(&tag)
+            .map_err(invalid)?
+        {}
+    } else if !has {
+        conversation
+            .conversation()?
+            .add_tag(&tag)
+            .map_err(invalid)?;
+    }
+    Ok(())
+}
+
+/// `wavelet.removeSelf`: the participant leaves the wavelet. (Named by
+/// the original, which has no service for it.)
+pub(super) async fn remove_self(
+    operation: &OperationRequest,
+    context: &mut OperationContext<'_>,
+    participant: &ParticipantId,
+) -> Result<(), InvalidRequest> {
+    let name = context
+        .open_operation_wavelet(operation, participant)
+        .await?;
+    let mut conversation = context.conversation(&name, participant)?;
+    if !conversation.wavelet.participants().contains(participant) {
+        return Err(InvalidRequest::new(format!(
+            "{} is not a member of wavelet",
+            participant.address()
+        )));
+    }
+    conversation
+        .conversation()?
+        .remove_participant(participant)
+        .map_err(invalid)
+}
+
+/// `wavelet.setDatadoc` and `wavelet.appendDatadoc`: a robot's data
+/// document `datadocName` of the wavelet, the document `r+<name>`, which
+/// `waveletData.dataDocuments` shows under its name. Setting replaces its
+/// content with the text `datadocValue`, or empties it without one;
+/// appending adds the text at its end. (Named by the original, which has
+/// no service for them.)
+pub(super) async fn datadoc(
+    operation: &OperationRequest,
+    operation_type: OperationType,
+    context: &mut OperationContext<'_>,
+    participant: &ParticipantId,
+) -> Result<(), InvalidRequest> {
+    let datadoc = operation.required_string(ParamsProperty::DatadocName)?;
+    if datadoc.is_empty() {
+        return Err(InvalidRequest::new("A data document needs a name"));
+    }
+    let value = operation.string(ParamsProperty::DatadocValue);
+    let append = operation_type == OperationType::WaveletAppendDatadoc;
+    if append && value.is_none() {
+        return Err(InvalidRequest::new("Nothing to append"));
+    }
+    // Checked first: setting empties the document before it adds the
+    // text, and a refused text must not leave it emptied.
+    if value.as_deref().is_some_and(|value| !is_valid_text(value)) {
+        return Err(InvalidRequest::new(
+            "The value has characters a document cannot hold",
+        ));
+    }
+    let name = context
+        .open_operation_wavelet(operation, participant)
+        .await?;
+    let conversation = context.conversation(&name, participant)?;
+    let doc_id = join(&[ROBOT_PREFIX, &datadoc]);
+    conversation
+        .wavelet
+        .edit_document(&doc_id, |doc| {
+            if !append {
+                let root = doc.view().root();
+                doc.empty_element(root)?;
+            }
+            if let Some(value) = value.as_deref().filter(|value| !value.is_empty()) {
+                doc.append_xml(&XmlFragment::text(value))?;
+            }
+            Ok(())
+        })
+        .map_err(invalid)
+}
+
+/// `wavelet.modifyParticipantRole`: assigns the role `participantRole`
+/// (`FULL` or `READ_ONLY`) to a participant, in the wavelet's roles
+/// document; `waveletData.participantRoles` shows it. (Named by the
+/// original, which has no service for it.)
+///
+/// The role is recorded and reported; this server does not enforce it.
+pub(super) async fn participant_role(
+    operation: &OperationRequest,
+    context: &mut OperationContext<'_>,
+    participant: &ParticipantId,
+) -> Result<(), InvalidRequest> {
+    let address = operation.required_string(ParamsProperty::ParticipantId)?;
+    let role = operation.required_string(ParamsProperty::ParticipantRole)?;
+    if !ROLES.contains(&role.as_str()) {
+        return Err(InvalidRequest::new(format!(
+            "{role} is not a role: one of {}",
+            ROLES.join(", ")
+        )));
+    }
+    let target = ParticipantId::of(&address)
+        .map_err(|_| InvalidRequest::new(format!("Target ParticipantId {address} is not valid")))?;
+    let name = context
+        .open_operation_wavelet(operation, participant)
+        .await?;
+    let conversation = context.conversation(&name, participant)?;
+    if !conversation.wavelet.participants().contains(&target) {
+        return Err(InvalidRequest::new(format!(
+            "{} is not a member of wavelet",
+            target.address()
+        )));
+    }
+    conversation
+        .wavelet
+        .edit_document(ROLES_DATA_DOC_ID, |doc| {
+            // The last assignment of an address counts; earlier ones go.
+            loop {
+                let view = doc.view();
+                let old = view.child_elements(view.root()).find(|&element| {
+                    view.has_tag(element, "assign")
+                        && view.attribute(element, "address") == Some(target.address())
+                });
+                match old {
+                    Some(element) => doc.delete_node(element)?,
+                    None => break,
+                }
+            }
+            let end = doc.view().size();
+            doc.create_element(
+                end,
+                "assign",
+                &[("address", target.address()), ("role", &role)],
+            )?;
+            Ok(())
+        })
         .map_err(invalid)
 }

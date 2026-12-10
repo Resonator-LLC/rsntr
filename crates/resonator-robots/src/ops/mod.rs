@@ -32,11 +32,17 @@
 //!   response; the original fails.
 //! * Importing deltas and attachments is off unless enabled, see
 //!   [`OperationExecutor::with_import_enabled`].
+//! * `wavelet.modifyTag`, `wavelet.removeSelf`, `wavelet.setDatadoc`,
+//!   `wavelet.appendDatadoc` and `wavelet.modifyParticipantRole`, which the
+//!   original names and has no service for, are executed.
+//! * `blip.setReaction`, and `returnUnread` and `returnReactions` of
+//!   `robot.fetchWave`, are not in the original.
 
 mod blip;
 mod context;
 mod document_modify;
 mod porting;
+mod reaction;
 mod robot;
 mod wavelet;
 
@@ -49,6 +55,7 @@ use resonator_model::id::{IdGeneratorImpl, ParticipantId, TokenGenerator, Wavele
 use resonator_model::operation::WaveletDelta;
 use resonator_server::account::{RobotAccountData, RobotCapabilities};
 use resonator_server::clock::{Clock, SystemClock};
+use resonator_server::reactions::Reactions;
 use resonator_server::waveserver::{SubmitResult, WaveServer};
 
 pub use context::{OpenConversation, OperationContext, RobotWavelet};
@@ -95,6 +102,11 @@ enum Service {
     SetTitle,
     FolderAction,
     FetchProfiles,
+    SetReaction,
+    ModifyTag,
+    RemoveSelf,
+    Datadoc,
+    ParticipantRole,
     ExportSnapshot,
     ExportDeltas,
     ExportAttachment,
@@ -137,6 +149,11 @@ impl Registry {
             | T::DocumentInsertInlineBlipAfterElement => Service::Blip,
             T::DocumentModify => Service::DocumentModify,
             T::WaveletSetTitle => Service::SetTitle,
+            T::BlipSetReaction => Service::SetReaction,
+            T::WaveletModifyTag => Service::ModifyTag,
+            T::WaveletRemoveSelf => Service::RemoveSelf,
+            T::WaveletSetDatadoc | T::WaveletAppendDatadoc => Service::Datadoc,
+            T::WaveletModifyParticipantRole => Service::ParticipantRole,
             T::RobotFolderAction => Service::FolderAction,
             T::WaveletCreate if passive || self == Registry::Agent => Service::CreateWavelet,
             T::RobotCreateWavelet if !passive => Service::CreateWavelet,
@@ -320,7 +337,7 @@ pub struct BoundWavelet {
 }
 
 /// What became of one delta a batch produced.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Submission {
     pub wavelet_name: WaveletName,
     pub author: ParticipantId,
@@ -391,6 +408,9 @@ pub struct AppliedBatch {
     pub responses: Vec<JsonRpcResponse>,
     /// One delta per wavelet and author, in order of first use.
     pub deltas: Vec<PendingDelta>,
+    /// What operations that act on the server directly submitted
+    /// themselves (`blip.setReaction`).
+    pub submitted: Vec<Submission>,
 }
 
 /// Executes batches of operations against a wave server.
@@ -402,6 +422,7 @@ pub struct OperationExecutor {
     pub(crate) attachments: Arc<dyn AttachmentService>,
     pub(crate) capabilities: Arc<dyn CapabilitiesFetcher>,
     pub(crate) import_enabled: bool,
+    pub(crate) reactions: Reactions,
     ids: Mutex<IdGeneratorImpl>,
 }
 
@@ -438,6 +459,7 @@ impl OperationExecutor {
     pub fn new(server: WaveServer) -> Self {
         let ids = IdGeneratorImpl::new(server.domain().to_owned(), random_seed);
         OperationExecutor {
+            reactions: Reactions::new(server.clone()),
             server,
             clock: Arc::new(SystemClock),
             search: Arc::new(NoSearch),
@@ -530,7 +552,7 @@ impl OperationExecutor {
         bound: Option<BoundWavelet>,
     ) -> BatchResult {
         let applied = self.apply(actor, registry, requests, bound).await;
-        let mut submissions = Vec::new();
+        let mut submissions = applied.submitted;
         for pending in applied.deltas {
             let result = self
                 .server
@@ -559,7 +581,7 @@ impl OperationExecutor {
     /// Executes a batch of operations without submitting anything: the
     /// responses, and the deltas that [`OperationExecutor::execute`] would
     /// submit. Operations that act on the server directly (imports,
-    /// `robot.notify`) still do.
+    /// `robot.notify`, `blip.setReaction`) still do.
     pub async fn apply(
         &self,
         actor: &ParticipantId,
@@ -586,7 +608,7 @@ impl OperationExecutor {
                 context.construct_response(operation, BTreeMap::new());
             }
         }
-        let (responses, opened, touches) = context.into_parts();
+        let (responses, opened, touches, submitted) = context.into_parts();
         let mut deltas = Vec::new();
         for mut wavelet in opened {
             let wavelet_name = wavelet.wavelet_name();
@@ -615,6 +637,7 @@ impl OperationExecutor {
                 })
                 .collect(),
             deltas,
+            submitted,
         }
     }
 
@@ -653,6 +676,15 @@ impl OperationExecutor {
             Service::SetTitle => wavelet::set_title(operation, context, &participant).await,
             Service::FolderAction => robot::folder_action(operation, context, &participant).await,
             Service::FetchProfiles => robot::fetch_profiles(operation, context).await,
+            Service::SetReaction => reaction::set(operation, context, &participant).await,
+            Service::ModifyTag => wavelet::modify_tag(operation, context, &participant).await,
+            Service::RemoveSelf => wavelet::remove_self(operation, context, &participant).await,
+            Service::Datadoc => {
+                wavelet::datadoc(operation, operation_type, context, &participant).await
+            }
+            Service::ParticipantRole => {
+                wavelet::participant_role(operation, context, &participant).await
+            }
             Service::ExportSnapshot => {
                 porting::export_snapshot(operation, context, &participant).await
             }

@@ -117,6 +117,8 @@ operation_types! {
     DocumentInlineBlipInsert => "document.inlineBlip.insert",
     DocumentInlineBlipInsertAfterElement => "document.inlineBlip.insertAfterElement",
     RobotNotifyCapabilitiesHash => "robot.notifyCapabilitiesHash",
+    // Not in the original: sets or removes an emoji reaction to a blip.
+    BlipSetReaction => "blip.setReaction",
 }
 
 impl fmt::Display for OperationType {
@@ -250,6 +252,10 @@ params_properties! {
     ImportedFromVersion => ("IMPORTED_FROM_VERSION", "importedFromVersion", Long),
     ReturnUnread => ("RETURN_UNREAD", "returnUnread", Boolean),
     UnreadBlipIds => ("UNREAD_BLIP_IDS", "unreadBlipIds", List),
+    ReturnReactions => ("RETURN_REACTIONS", "returnReactions", Boolean),
+    Reactions => ("REACTIONS", "reactions", Map),
+    Emoji => ("EMOJI", "emoji", String),
+    Remove => ("REMOVE", "remove", Boolean),
 }
 
 impl fmt::Display for ParamsProperty {

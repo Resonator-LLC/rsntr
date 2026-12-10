@@ -670,7 +670,18 @@ fn events_generated_like_the_original() {
         let after = &states[&record[2]];
         let robot = RobotName::from_address(&record[3]).unwrap();
         let version: ProtocolVersion = record[4].parse().unwrap();
-        let capabilities = capabilities(&record[5]);
+        let mut capabilities = capabilities(&record[5]);
+        // The original has these capabilities and never generates their
+        // events; here they are generated (see `EventGenerator`), so the
+        // comparison is of the events the original does generate.
+        for extension in [
+            EventType::WaveletTitleChanged,
+            EventType::WaveletTagsChanged,
+            EventType::BlipContributorsChanged,
+            EventType::BlipSubmitted,
+        ] {
+            capabilities.remove(&extension);
+        }
         i += 1;
         let mut deltas = Vec::new();
         while records[i][0] == "DELTA" {

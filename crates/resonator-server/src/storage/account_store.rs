@@ -60,7 +60,12 @@ fn load_capabilities(
     let mut capabilities = Vec::new();
     for row in rows {
         let (event_type, contexts, filter) = row?;
-        let event_type = event_type.parse().map_err(|e| corrupt(address, e))?;
+        // An event type this version does not know, stored by a newer
+        // one: the robot is not told of those events, and is otherwise
+        // fine.
+        let Ok(event_type) = event_type.parse() else {
+            continue;
+        };
         let contexts = contexts
             .split(',')
             .filter(|name| !name.is_empty())

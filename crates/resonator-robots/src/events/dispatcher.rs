@@ -12,14 +12,15 @@ use resonator_model::id::{ParticipantId, WaveletName};
 use resonator_model::operation::{
     NO_TIMESTAMP, WaveletDelta, WaveletOperation, WaveletOperationContext, WaveletOperationKind,
 };
-use resonator_model::version::HashedVersion;
-use resonator_server::account::{AccountData, RobotCapabilities};
+use resonator_model::version::{HashedVersion, HashedVersionFactory};
+use resonator_server::account::{AccountData, EventType, RobotCapabilities};
+use resonator_server::reactions;
 use resonator_server::storage::{AccountStore, WaveletDeltaRecord};
 use resonator_server::waveserver::{SubscriptionId, WaveBusSubscriber, WaveletProvider};
 use thiserror::Error;
 use tokio::sync::{Notify, mpsc};
 
-use super::generator::{AgentTriggers, EventGenerator};
+use super::generator::{AgentTriggers, EventGenerator, GeneratedEvents};
 use super::wavelet_and_deltas::{EventError, WaveletAndDeltas, rollback};
 use crate::api::{EventMessageBundle, OperationRequest, ProtocolVersion, RobotName};
 use crate::convert::EventDataConverter;
@@ -240,6 +241,18 @@ pub struct DispatcherStats {
     pub deltas_dropped: u64,
 }
 
+/// The most deltas of history read to find the contributors of blips
+/// before a bundle.
+const MAX_CONTRIBUTOR_HISTORY: usize = 10_000;
+
+/// The most (robot, wavelet) pairs whose unfinished edits are kept; past
+/// it they are all forgotten.
+const MAX_EDITED_WAVELETS: usize = 10_000;
+
+/// Blips changed by people who have not said they finished: `(blip id,
+/// author)`.
+type Edits = Vec<(String, ParticipantId)>;
+
 /// Remembers which deltas robots made in reaction to events.
 #[derive(Debug, Default)]
 struct HopTracker {
@@ -334,6 +347,10 @@ struct Inner {
     /// By robot address, proxy part included.
     queues: Mutex<HashMap<String, RobotQueue>>,
     hops: Mutex<HopTracker>,
+    /// By robot address (proxy part included) and wavelet: the blips
+    /// people changed and have not said they finished, for
+    /// `BLIP_SUBMITTED` across bundles.
+    edits: Mutex<HashMap<(String, WaveletName), Edits>>,
     /// Updates received and not yet fully handled, plus running workers.
     busy: AtomicUsize,
     idle: Notify,
@@ -454,6 +471,10 @@ impl Inner {
         self.hops.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn lock_edits(&self) -> std::sync::MutexGuard<'_, HashMap<(String, WaveletName), Edits>> {
+        self.edits.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn lock_queues(&self) -> std::sync::MutexGuard<'_, HashMap<String, RobotQueue>> {
         self.queues.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -539,6 +560,8 @@ impl Inner {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .forget(wavelet_name);
+        self.lock_edits()
+            .retain(|(_, name), _| name != wavelet_name);
         let sinks: Vec<_> = self
             .registered
             .read()
@@ -687,14 +710,116 @@ impl Inner {
             .iter()
             .map(|record| record.transformed.clone())
             .collect();
-        let wavelet_and_deltas = WaveletAndDeltas::create(&after, deltas)?;
+        let mut wavelet_and_deltas = WaveletAndDeltas::create(&after, deltas)?;
+        let mut capabilities = endpoint.capabilities.capabilities.clone();
+        // Who contributed to a blip before the deltas is not found by
+        // undoing them; for a robot that wants to hear of contributors it
+        // is worked out from the wavelet's history (none if the deltas
+        // start at version zero). A history too long to read is not read,
+        // and the robot is not told of contributors in this bundle.
+        if capabilities.contains_key(&EventType::BlipContributorsChanged)
+            && !reactions::is_react_wavelet(&pending.wavelet_name.wavelet_id)
+            && !wavelet_and_deltas.changed_documents().is_empty()
+            && let Some(first) = pending.deltas.first()
+        {
+            let zero = HashedVersionFactory::create_version_zero(&pending.wavelet_name);
+            let start = &first.applied_at_version;
+            let earlier = if start.version() == 0 {
+                Ok(Vec::new())
+            } else {
+                self.executor
+                    .server()
+                    .get_history_limited(
+                        &pending.wavelet_name,
+                        &zero,
+                        start,
+                        MAX_CONTRIBUTOR_HISTORY,
+                    )
+                    .await
+            };
+            match earlier {
+                Ok(earlier)
+                    if earlier
+                        .last()
+                        .is_none_or(|last| last.resulting_version() == start) =>
+                {
+                    wavelet_and_deltas.restore_contributors(&earlier)
+                }
+                Ok(_) => {
+                    tracing::debug!(
+                        wavelet = %pending.wavelet_name,
+                        "history too long to find earlier contributors in"
+                    );
+                    capabilities.remove(&EventType::BlipContributorsChanged);
+                }
+                Err(error) => {
+                    tracing::debug!(
+                        wavelet = %pending.wavelet_name,
+                        %error,
+                        "no history to find earlier contributors in"
+                    );
+                    capabilities.remove(&EventType::BlipContributorsChanged);
+                }
+            }
+        }
         let protocol_version = endpoint.capabilities.protocol_version;
-        let mut generated = EventGenerator::new(robot_name.clone()).generate(
-            wavelet_and_deltas.snapshot_before_deltas(),
-            wavelet_and_deltas.deltas(),
-            &endpoint.capabilities.capabilities,
-            EventDataConverter::for_version(protocol_version),
-        )?;
+        let generator = EventGenerator::new(robot_name.clone());
+        let converter = EventDataConverter::for_version(protocol_version);
+        // Reactions are kept in a wavelet of their own; the robot is told
+        // of them as events of the conversation, and what it replies is
+        // applied to the conversation.
+        let conversation = if reactions::is_react_wavelet(&pending.wavelet_name.wavelet_id) {
+            let Some(name) = reactions::conversation_of(&pending.wavelet_name) else {
+                return Ok(());
+            };
+            let Ok(Some(committed)) = self.executor.server().get_snapshot(&name).await else {
+                return Ok(());
+            };
+            Some((name, committed.snapshot))
+        } else {
+            None
+        };
+        let mut generated = match &conversation {
+            Some((_, snapshot)) => GeneratedEvents {
+                bundle: generator.generate_reactions(
+                    wavelet_and_deltas.snapshot_before_deltas(),
+                    wavelet_and_deltas.deltas(),
+                    snapshot,
+                    &capabilities,
+                    converter,
+                )?,
+                triggers: AgentTriggers::default(),
+            },
+            None if capabilities.contains_key(&EventType::BlipSubmitted) => {
+                // The edits not yet finished, carried from bundle to bundle.
+                let key = (
+                    robot_name.to_participant_address(),
+                    pending.wavelet_name.clone(),
+                );
+                let mut edited = self.lock_edits().remove(&key).unwrap_or_default();
+                let generated = generator.generate_continuing(
+                    wavelet_and_deltas.snapshot_before_deltas(),
+                    wavelet_and_deltas.deltas(),
+                    &capabilities,
+                    converter,
+                    &mut edited,
+                )?;
+                if !edited.is_empty() {
+                    let mut edits = self.lock_edits();
+                    if edits.len() >= MAX_EDITED_WAVELETS {
+                        edits.clear();
+                    }
+                    edits.insert(key, edited);
+                }
+                generated
+            }
+            None => generator.generate(
+                wavelet_and_deltas.snapshot_before_deltas(),
+                wavelet_and_deltas.deltas(),
+                &capabilities,
+                converter,
+            )?,
+        };
         let finished_by = std::mem::take(&mut generated.triggers.finished_by);
         // Agents in this process and external robots are told who finished
         // editing, possibly in a delivery without events. What an external
@@ -742,9 +867,16 @@ impl Inner {
             );
             return Ok(());
         }
+        let (delivered_name, bound_snapshot) = match conversation {
+            Some((name, snapshot)) => (name, snapshot),
+            None => (
+                pending.wavelet_name.clone(),
+                wavelet_and_deltas.snapshot_after_deltas().clone(),
+            ),
+        };
         let delivery = EventDelivery {
             robot: robot_name.clone(),
-            wavelet_name: pending.wavelet_name.clone(),
+            wavelet_name: delivered_name,
             bundle: generated.bundle.for_protocol(protocol_version),
             protocol_version,
             hop_count,
@@ -777,7 +909,7 @@ impl Inner {
         }
         // RobotOperationApplicator.applyOperations
         let bound = BoundWavelet {
-            snapshot: wavelet_and_deltas.snapshot_after_deltas().clone(),
+            snapshot: bound_snapshot,
         };
         self.execute_reaction(
             &account_id,
@@ -896,6 +1028,7 @@ impl RobotDispatcher {
                 directory: RwLock::new(None),
                 queues: Mutex::new(HashMap::new()),
                 hops: Mutex::new(hops),
+                edits: Mutex::new(HashMap::new()),
                 busy: AtomicUsize::new(0),
                 idle: Notify::new(),
                 bundles_delivered: AtomicU64::new(0),

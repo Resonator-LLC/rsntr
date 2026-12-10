@@ -20,6 +20,12 @@ pub enum Occasion {
     Reply { blip: String },
     /// `blip` mentions it (`@name`).
     Mention { blip: String },
+    /// `by` set the reaction `emoji` on `blip`, one of its own blips.
+    Reaction {
+        blip: String,
+        by: String,
+        emoji: String,
+    },
 }
 
 /// Builds the prompt. `budget` is in characters for the outline.
@@ -68,7 +74,7 @@ pub fn build(
         system.push_str(extra);
     }
     let (keep, mark) = match occasion {
-        Occasion::Reply { blip } | Occasion::Mention { blip } => {
+        Occasion::Reply { blip } | Occasion::Mention { blip } | Occasion::Reaction { blip, .. } => {
             (view.ancestry(blip), Some(blip.clone()))
         }
         Occasion::Added { .. } => (Vec::new(), None),
@@ -95,10 +101,15 @@ pub fn build(
             "{by} has just added you to this wave. Write a short, useful contribution to the \
              conversation so far."
         ),
+        Occasion::Reaction { blip, by, emoji } => format!(
+            "{by} reacted with {emoji} to your blip [{blip}], marked \"<== the message you are \
+             answering\". Write a short reply to that reaction, which is posted under your \
+             blip: for example ask what was wrong after a negative one."
+        ),
     };
     if edited {
         task.push_str(match occasion {
-            Occasion::Reply { .. } | Occasion::Mention { .. } => {
+            Occasion::Reply { .. } | Occasion::Mention { .. } | Occasion::Reaction { .. } => {
                 "\n\nThis message was edited after you had answered it. Your earlier answer \
                  is being replaced by this one: answer the message as it reads now."
             }

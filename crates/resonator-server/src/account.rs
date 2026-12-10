@@ -179,6 +179,9 @@ named_enum!(
         GadgetStateChanged => "GADGET_STATE_CHANGED",
         AnnotatedTextChanged => "ANNOTATED_TEXT_CHANGED",
         OperationError => "OPERATION_ERROR",
+        // Not in the original: someone set or removed emoji reactions to
+        // a blip.
+        BlipReactionsChanged => "BLIP_REACTIONS_CHANGED",
         Unknown => "UNKNOWN",
     }
 );

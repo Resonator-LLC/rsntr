@@ -348,7 +348,7 @@ pub(super) async fn set_reaction(
         )
         .await
     {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             let status = match &error {
                 ReactionError::NotEmoji => StatusCode::BAD_REQUEST,

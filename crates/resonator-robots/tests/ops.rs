@@ -1228,7 +1228,7 @@ async fn unknown_operations_and_registries() {
     let wave = new_wave(&executor, &alice(), &[]).await;
     let requests = vec![
         OperationRequest::new("no.such.operation", "unknown"),
-        op(OperationType::WaveletAppendDatadoc, "unsupported", &wave),
+        op(OperationType::BlipSetAuthor, "unsupported", &wave),
         op(OperationType::WaveletCreate, "passive-only", &wave),
     ];
     let responses = executor
@@ -1239,7 +1239,7 @@ async fn unknown_operations_and_registries() {
         error_of(&responses[0])
     );
     assert_eq!(
-        "No OperationService found for WAVELET_APPEND_DATADOC",
+        "No OperationService found for BLIP_SET_AUTHOR",
         error_of(&responses[1])
     );
     assert_eq!(
@@ -1249,14 +1249,14 @@ async fn unknown_operations_and_registries() {
     // What each registry offers.
     let active = Registry::Active.operations();
     assert_eq!(active, Registry::DataApi.operations());
-    assert_eq!(24, active.len());
+    assert_eq!(30, active.len());
     let passive = Registry::Passive.operations();
-    assert_eq!(16, passive.len());
+    assert_eq!(22, passive.len());
     assert!(passive.contains(&OperationType::WaveletCreate));
     assert!(!passive.contains(&OperationType::RobotCreateWavelet));
     assert!(!passive.contains(&OperationType::RobotFetchWave));
     let agent = Registry::Agent.operations();
-    assert_eq!(25, agent.len());
+    assert_eq!(31, agent.len());
     assert!(agent.contains(&OperationType::WaveletCreate));
     assert!(Registry::Agent.supports(OperationType::RobotSearch));
     assert!(!Registry::Passive.supports(OperationType::RobotSearch));
@@ -2161,4 +2161,373 @@ async fn malformed_requests_are_errors_not_panics() {
     assert_eq!(vec![0, 1, 2, 5, 7, 8, 9], errors, "{:?}", result.responses);
     let xml = fixture.doc_xml(&wave.name, root).await;
     assert!(xml.ends_with("<line/>xx</body>"), "{xml}");
+}
+
+// ---- Reactions (not in the original) ----
+
+#[tokio::test]
+async fn reactions_are_set_removed_and_fetched_on_request() {
+    let fixture = Fixture::new();
+    let executor = fixture.executor();
+    let wave = new_wave(&executor, &alice(), &["bob@example.com"]).await;
+    let react = |emoji: &str, remove: bool| {
+        blip_op(
+            OperationType::BlipSetReaction,
+            "react",
+            &wave,
+            &wave.root_blip,
+        )
+        .with(ParamsProperty::Emoji, emoji)
+        .with(ParamsProperty::Remove, remove)
+    };
+    let fetch = || {
+        op(OperationType::RobotFetchWave, "fetch", &wave)
+            .with(ParamsProperty::ReturnReactions, true)
+    };
+    let reactions = |response: &JsonRpcResponse| -> serde_json::Value {
+        response.data().unwrap()[&ParamsProperty::Reactions].clone()
+    };
+    // None yet: an empty map, and only when asked for.
+    let responses = executor
+        .execute(
+            &bob(),
+            Registry::DataApi,
+            vec![fetch(), op(OperationType::RobotFetchWave, "plain", &wave)],
+        )
+        .await;
+    assert_ok(&responses);
+    assert_eq!(serde_json::json!({}), reactions(&responses[0]));
+    assert!(
+        !responses[1]
+            .data()
+            .unwrap()
+            .contains_key(&ParamsProperty::Reactions)
+    );
+    // Setting one is a submission to the reactions wavelet, reported with
+    // the batch's others, in every registry.
+    let result = executor
+        .execute_detailed(&alice(), Registry::Passive, &[react("👍", false)], None)
+        .await;
+    assert_ok(&result.responses);
+    assert_eq!(1, result.submissions.len());
+    assert!(
+        result.submissions[0]
+            .wavelet_name
+            .wavelet_id
+            .id()
+            .starts_with("react+")
+    );
+    assert_eq!(vec![0], result.submissions[0].operation_indices);
+    // Set again: nothing to submit.
+    let result = executor
+        .execute_detailed(&alice(), Registry::DataApi, &[react("👍", false)], None)
+        .await;
+    assert_ok(&result.responses);
+    assert!(result.submissions.is_empty());
+    assert_ok(
+        &executor
+            .execute(
+                &bob(),
+                Registry::DataApi,
+                vec![react("👍", false), react("🎉", false)],
+            )
+            .await,
+    );
+    let responses = executor
+        .execute(&bob(), Registry::DataApi, vec![fetch()])
+        .await;
+    assert_eq!(
+        serde_json::json!({
+            wave.root_blip.clone(): [
+                {"emoji": "👍", "by": ["alice@example.com", "bob@example.com"]},
+                {"emoji": "🎉", "by": ["bob@example.com"]},
+            ]
+        }),
+        reactions(&responses[0])
+    );
+    // Removed.
+    assert_ok(
+        &executor
+            .execute(&alice(), Registry::DataApi, vec![react("👍", true)])
+            .await,
+    );
+    let responses = executor
+        .execute(&alice(), Registry::DataApi, vec![fetch()])
+        .await;
+    assert_eq!(
+        serde_json::json!({
+            wave.root_blip.clone(): [
+                {"emoji": "👍", "by": ["bob@example.com"]},
+                {"emoji": "🎉", "by": ["bob@example.com"]},
+            ]
+        }),
+        reactions(&responses[0])
+    );
+}
+
+#[tokio::test]
+async fn reactions_that_cannot_be_set_are_errors() {
+    let fixture = Fixture::new();
+    let executor = fixture.executor();
+    let wave = new_wave(&executor, &alice(), &[]).await;
+    let react = |blip: &str, emoji: &str| {
+        blip_op(OperationType::BlipSetReaction, "react", &wave, blip)
+            .with(ParamsProperty::Emoji, emoji)
+    };
+    let responses = executor
+        .execute(
+            &alice(),
+            Registry::DataApi,
+            vec![
+                react(&wave.root_blip, "thumbs up"),
+                react("b+nothing", "👍"),
+                blip_op(
+                    OperationType::BlipSetReaction,
+                    "react",
+                    &wave,
+                    &wave.root_blip,
+                ),
+            ],
+        )
+        .await;
+    assert_eq!(
+        "That is not an emoji a reaction can be.",
+        error_of(&responses[0])
+    );
+    assert_eq!("The message is no longer there.", error_of(&responses[1]));
+    assert!(responses[2].is_error());
+    // Someone who is not on the conversation.
+    let responses = executor
+        .execute(
+            &bob(),
+            Registry::DataApi,
+            vec![react(&wave.root_blip, "👍")],
+        )
+        .await;
+    assert_eq!("You are not on this conversation.", error_of(&responses[0]));
+    // Nor do they see the reactions of those who are.
+    assert_ok(
+        &executor
+            .execute(
+                &alice(),
+                Registry::DataApi,
+                vec![react(&wave.root_blip, "👍")],
+            )
+            .await,
+    );
+    let responses = executor
+        .execute(
+            &bob(),
+            Registry::DataApi,
+            vec![
+                op(OperationType::RobotFetchWave, "fetch", &wave)
+                    .with(ParamsProperty::ReturnReactions, true),
+            ],
+        )
+        .await;
+    assert!(responses[0].is_error());
+}
+
+// ---- Operations the original names and has no service for ----
+
+async fn wavelet_data(executor: &OperationExecutor, wave: &Wave) -> WaveletData {
+    let responses = executor
+        .execute(
+            &alice(),
+            Registry::DataApi,
+            vec![op(OperationType::RobotFetchWave, "fetch", wave)],
+        )
+        .await;
+    assert_ok(&responses);
+    responses[0].typed(ParamsProperty::WaveletData).unwrap()
+}
+
+#[tokio::test]
+async fn tags_are_added_and_removed() {
+    let fixture = Fixture::new();
+    let executor = fixture.executor();
+    let wave = new_wave(&executor, &alice(), &[]).await;
+    let tag = |name: &str| {
+        op(OperationType::WaveletModifyTag, "tag", &wave).with(ParamsProperty::Name, name)
+    };
+    let result = executor
+        .execute_detailed(
+            &alice(),
+            Registry::DataApi,
+            &[tag("one"), tag("two"), tag("one")],
+            None,
+        )
+        .await;
+    assert_ok(&result.responses);
+    assert!(result.all_submitted());
+    assert_eq!(
+        vec!["one", "two"],
+        wavelet_data(&executor, &wave).await.tags
+    );
+    let responses = executor
+        .execute(
+            &alice(),
+            Registry::DataApi,
+            vec![
+                tag("one").with(ParamsProperty::ModifyHow, "remove"),
+                tag("never").with(ParamsProperty::ModifyHow, "remove"),
+                tag(""),
+            ],
+        )
+        .await;
+    assert_ok(&responses[..2]);
+    assert_eq!("A tag needs a name", error_of(&responses[2]));
+    assert_eq!(vec!["two"], wavelet_data(&executor, &wave).await.tags);
+}
+
+#[tokio::test]
+async fn a_participant_removes_itself() {
+    let fixture = Fixture::new();
+    let executor = fixture.executor();
+    let wave = new_wave(&executor, &alice(), &["bob@example.com"]).await;
+    let leave = || op(OperationType::WaveletRemoveSelf, "leave", &wave);
+    let result = executor
+        .execute_detailed(&bob(), Registry::DataApi, &[leave()], None)
+        .await;
+    assert_ok(&result.responses);
+    assert!(result.all_submitted());
+    assert_eq!(
+        vec!["alice@example.com"],
+        wavelet_data(&executor, &wave).await.participants
+    );
+    // Gone, Bob has no access to leave again.
+    let responses = executor
+        .execute(&bob(), Registry::DataApi, vec![leave()])
+        .await;
+    assert!(responses[0].is_error());
+}
+
+#[tokio::test]
+async fn data_documents_are_set_and_appended_to() {
+    let fixture = Fixture::new();
+    let executor = fixture.executor();
+    let wave = new_wave(&executor, &alice(), &[]).await;
+    let datadoc = |operation: OperationType, name: &str| {
+        op(operation, "datadoc", &wave).with(ParamsProperty::DatadocName, name)
+    };
+    let set = |name: &str, value: &str| {
+        datadoc(OperationType::WaveletSetDatadoc, name).with(ParamsProperty::DatadocValue, value)
+    };
+    let append = |name: &str, value: &str| {
+        datadoc(OperationType::WaveletAppendDatadoc, name).with(ParamsProperty::DatadocValue, value)
+    };
+    let result = executor
+        .execute_detailed(
+            &alice(),
+            Registry::DataApi,
+            &[
+                set("state", "one"),
+                set("other", "x <y>"),
+                append("state", " two"),
+            ],
+            None,
+        )
+        .await;
+    assert_ok(&result.responses);
+    assert!(result.all_submitted(), "{:?}", result.submissions);
+    let documents = wavelet_data(&executor, &wave).await.data_documents;
+    assert_eq!(Some("one two"), documents.get("state").map(String::as_str));
+    assert_eq!(
+        Some("x &lt;y&gt;"),
+        documents.get("other").map(String::as_str)
+    );
+    // Set again replaces; set without a value empties.
+    let result = executor
+        .execute_detailed(
+            &alice(),
+            Registry::DataApi,
+            &[
+                set("state", "three"),
+                datadoc(OperationType::WaveletSetDatadoc, "other"),
+                datadoc(OperationType::WaveletAppendDatadoc, "other"),
+                set("", "x"),
+            ],
+            None,
+        )
+        .await;
+    assert_ok(&result.responses[..2]);
+    assert_eq!("Nothing to append", error_of(&result.responses[2]));
+    assert_eq!(
+        "A data document needs a name",
+        error_of(&result.responses[3])
+    );
+    assert!(result.all_submitted(), "{:?}", result.submissions);
+    let documents = wavelet_data(&executor, &wave).await.data_documents;
+    assert_eq!(Some("three"), documents.get("state").map(String::as_str));
+    assert_eq!(Some(""), documents.get("other").map(String::as_str));
+}
+
+#[tokio::test]
+async fn participant_roles_are_assigned() {
+    let fixture = Fixture::new();
+    let executor = fixture.executor();
+    let wave = new_wave(&executor, &alice(), &["bob@example.com"]).await;
+    let role = |address: &str, role: &str| {
+        op(OperationType::WaveletModifyParticipantRole, "role", &wave)
+            .with(ParamsProperty::ParticipantId, address)
+            .with(ParamsProperty::ParticipantRole, role)
+    };
+    let result = executor
+        .execute_detailed(
+            &alice(),
+            Registry::DataApi,
+            &[
+                role("bob@example.com", "READ_ONLY"),
+                role("bob@example.com", "OWNER"),
+                role("carol@example.com", "FULL"),
+            ],
+            None,
+        )
+        .await;
+    assert_ok(&result.responses[..1]);
+    assert!(error_of(&result.responses[1]).starts_with("OWNER is not a role"));
+    assert_eq!(
+        "carol@example.com is not a member of wavelet",
+        error_of(&result.responses[2])
+    );
+    assert!(result.all_submitted(), "{:?}", result.submissions);
+    let roles = wavelet_data(&executor, &wave).await.participant_roles;
+    assert_eq!(
+        Some("READ_ONLY"),
+        roles.get("bob@example.com").map(String::as_str)
+    );
+    assert_eq!(
+        Some("FULL"),
+        roles.get("alice@example.com").map(String::as_str)
+    );
+    // Assigned again: the one assignment is replaced.
+    let result = executor
+        .execute_detailed(
+            &alice(),
+            Registry::DataApi,
+            &[role("bob@example.com", "FULL")],
+            None,
+        )
+        .await;
+    assert!(result.all_submitted(), "{:?}", result.submissions);
+    let roles = wavelet_data(&executor, &wave).await.participant_roles;
+    assert_eq!(
+        Some("FULL"),
+        roles.get("bob@example.com").map(String::as_str)
+    );
+    let snapshot = fixture
+        .server
+        .get_snapshot(&wave.name)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        r#"<assign address="bob@example.com" role="FULL"/>"#,
+        snapshot
+            .snapshot
+            .document("roles")
+            .unwrap()
+            .content()
+            .to_xml_string()
+    );
 }

@@ -1,10 +1,10 @@
 // The bar at the top: product, the projection switcher (wide screens),
-// the projection's own controls, saved state, and one button that shows
-// the connection and opens Settings (where the address is), sign out
-// (`TopBar.gxp`, `SavedStateIndicator` and the network status of
+// the projection's own controls, saved state, and one button, a gear, that
+// shows the connection and opens Settings (where the address and Sign out
+// are) (`TopBar.gxp`, `SavedStateIndicator` and the network status of
 // `WebClient` in Apache Wave; Apache License 2.0).
 
-import { SettingsIcon, SignOutIcon, WaveMark } from "../../shared/icons";
+import { SettingsIcon, WaveMark } from "../../shared/icons";
 import type { AppServices } from "../services";
 import { NET_STATUS_TEXT, SAVED_TEXT, UNSAVED_TEXT, netStatus } from "../session";
 import { HostPendingIndicator } from "./HostPendingIndicator";
@@ -22,16 +22,6 @@ export function TopBar({
   const unsaved = session.unsavedShown.value;
   const net = netStatus(session.connection.value);
   const inSettings = nav.inSettings;
-
-  const signOut = (): void => {
-    if (
-      session.hasUnsavedWork() &&
-      !window.confirm("Some changes have not been saved yet. Sign out anyway?")
-    ) {
-      return;
-    }
-    void session.signOut();
-  };
 
   return (
     <header class="topbar">
@@ -63,22 +53,16 @@ export function TopBar({
           class={`topbar-net topbar-settings is-${net}`}
           type="button"
           aria-label={`${NET_STATUS_TEXT[net]}, settings`}
-          title="Settings"
+          title={`Settings (${NET_STATUS_TEXT[net]})`}
           aria-pressed={inSettings}
           onClick={() => (inSettings ? nav.goHome() : nav.openSettings())}
         >
-          <span class="topbar-net-dot" aria-hidden="true" />
-          <span class="topbar-net-text">{NET_STATUS_TEXT[net]}</span>
           <SettingsIcon />
+          <span class="topbar-net-dot" aria-hidden="true" />
+          {/* Shown only while the server is not reached (shell.css). */}
+          <span class="topbar-net-text">{NET_STATUS_TEXT[net]}</span>
         </button>
       </div>
-      {/* Device mode: the app around the node signs in; nothing to sign out of. */}
-      {session.onDevice ? null : (
-        <button class="topbar-signout" type="button" onClick={signOut} aria-label="Sign out" title="Sign out">
-          <SignOutIcon />
-          <span class="topbar-signout-text">Sign out</span>
-        </button>
-      )}
     </header>
   );
 }

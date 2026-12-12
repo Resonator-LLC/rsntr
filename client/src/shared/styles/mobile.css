@@ -104,7 +104,6 @@ button,
   }
 
   /* 44px tap targets (also with large targets on, below). */
-  .topbar-signout,
   button.topbar-net,
   .search-folder,
   .ens-pill,
@@ -143,9 +142,6 @@ button,
   }
   .wave-participant-list {
     gap: 0;
-  }
-  .topbar-signout {
-    border-color: transparent;
   }
 
   /* While typing, the tags bar gives its room to the conversation. */
@@ -230,7 +226,7 @@ button,
 
 /* Large targets (Settings, Accessibility): the touch sizes on every
    pointer, at 48px. */
-:root[data-targets="large"] :is(.topbar-signout, button.topbar-net, .search-folder, .ens-pill, .ens-picker-inbox,
+:root[data-targets="large"] :is(button.topbar-net, .search-folder, .ens-pill, .ens-picker-inbox,
     .wave-tool, .reply-box,
     .blip-menu-btn, .blip-action, .wave-tag-add, .wave-participant, .wave-add-participant, .auth-link, .btn,
     .icon-btn, .digest-more) {

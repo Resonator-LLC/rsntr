@@ -128,6 +128,11 @@ export interface BlipViewOptions {
    * embedder calls `preventDefault` itself if it wants to).
    */
   readonly onKeyDown?: (event: KeyboardEvent) => boolean;
+  /**
+   * Given the files of a paste (an image, a screenshot, copied files): the
+   * embedder uploads and inserts them. Without it such a paste does nothing.
+   */
+  readonly onFiles?: (files: File[]) => void;
   /** Accessible name of the editable region. */
   readonly ariaLabel?: string;
 }
@@ -170,6 +175,8 @@ export type EditorCommand =
   | { readonly type: "removeLink" }
   | { readonly type: "clearFormatting" }
   | { readonly type: "insertText"; readonly text: string }
+  /** Inserts clipboard content read by the embedder, as a paste does. */
+  | { readonly type: "paste"; readonly html: string; readonly text: string }
   /** Inserts `<image attachment=id><caption>…</caption></image>` at the caret. */
   | { readonly type: "insertAttachment"; readonly attachmentId: string; readonly caption: string }
   /** A gadget with a wave app (an atom of size 2). */

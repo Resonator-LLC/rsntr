@@ -329,7 +329,8 @@ test("the switch subscribes; a push reaches the worker; a click opens the wave; 
   await expect.poll(async () => (await notifications(b.page)).map((n) => n.title)).toContain("Resonator");
 
   // Signing out removes the subscription on the server and in the browser.
-  await b.page.locator(".topbar-signout").click();
+  await b.page.locator(".topbar-settings").click();
+  await b.page.locator("[data-action=sign-out]").click();
   await expect(b.page.locator(".auth-form")).toBeVisible();
   expect(await subscriptionKeys(b.page)).toBeNull();
   expect(await b.page.evaluate(() => localStorage.getItem("resonator.push"))).toBeNull();

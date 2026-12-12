@@ -42,7 +42,7 @@ import type {
 } from "./api";
 import { type CoreChange, EditorCore, type Sel, transformSel } from "./core";
 import { lineIndexAt, lineText } from "./model";
-import { blocksToHtml, blocksToText, isPlain, parseHtml } from "./paste";
+import { blocksToHtml, blocksToText, isPlain, parseHtml, pasteAsFiles } from "./paste";
 import { Renderer } from "./render";
 import { diffText } from "./text";
 
@@ -216,6 +216,11 @@ export class EditorView implements BlipView {
     }
     if (!this.hasFocus()) {
       this.element.focus({ preventScroll: true });
+    }
+    if (command.type === "paste") {
+      this.syncFromDom();
+      this.pasteContent(command.html, command.text);
+      return;
     }
     this.runAction(() => this.core.exec(command));
   }
@@ -767,9 +772,18 @@ export class EditorView implements BlipView {
     if (data === null) {
       return;
     }
-    this.syncFromDom();
     const html = plainOnly ? "" : data.getData("text/html");
     const text = data.getData("text/plain");
+    const onFiles = this.options.onFiles;
+    if (!plainOnly && onFiles !== undefined && pasteAsFiles(data.files.length, html)) {
+      onFiles([...data.files]);
+      return;
+    }
+    this.syncFromDom();
+    this.pasteContent(html, text);
+  }
+
+  private pasteContent(html: string, text: string): void {
     if (html !== "") {
       const blocks = parseHtml(html);
       if (blocks.length > 0 && !isPlain(blocks)) {

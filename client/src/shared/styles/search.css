@@ -131,6 +131,22 @@
 
 /* ---- digest ---- */
 
+/* How much room a row takes (Settings, Wave list). Compact, the default:
+   the title and one line of the text. Comfortable: two lines of the text
+   and more air. Rows of one list are the same height either way. */
+.search-list {
+  --digest-pad: 0.375rem;
+  --digest-gap: var(--sp-2);
+  --digest-avatar: 1rem;
+  --digest-lines: 1;
+}
+:root[data-density="comfortable"] .search-list {
+  --digest-pad: var(--sp-2);
+  --digest-gap: var(--sp-3);
+  --digest-avatar: 1.25rem;
+  --digest-lines: 2;
+}
+
 .digest {
   position: relative;
   display: flex;
@@ -145,9 +161,9 @@
   transition: transform var(--t-fast);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: var(--sp-3);
-  align-items: start;
-  padding: var(--sp-3);
+  gap: var(--digest-gap);
+  align-items: center;
+  padding: var(--digest-pad) var(--sp-3);
   color: var(--c-text);
   text-decoration: none;
   border-inline-start: 3px solid transparent;
@@ -173,14 +189,18 @@
 .digest-avatars {
   align-self: center;
   display: grid;
-  grid-template-columns: repeat(2, var(--avatar-sm));
+  grid-template-columns: repeat(2, var(--digest-avatar));
   gap: var(--sp-0);
-  width: calc(2 * var(--avatar-sm) + 2px);
+  width: calc(2 * var(--digest-avatar) + 2px);
+}
+.digest-avatars .avatar {
+  width: var(--digest-avatar);
+  height: var(--digest-avatar);
 }
 .digest-avatars .avatar:only-child {
   grid-column: span 2;
-  width: calc(2 * var(--avatar-sm) + 2px);
-  height: calc(2 * var(--avatar-sm) + 2px);
+  width: calc(2 * var(--digest-avatar) + 2px);
+  height: calc(2 * var(--digest-avatar) + 2px);
 }
 
 .digest-main {
@@ -203,10 +223,10 @@
 .digest-snippet {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  /* Two lines even when shorter or empty: every row is the same height. */
-  min-height: 2lh;
+  -webkit-line-clamp: var(--digest-lines);
+  line-clamp: var(--digest-lines);
+  /* As many lines even when shorter or empty: every row is the same height. */
+  min-height: calc(var(--digest-lines) * 1lh);
   overflow: hidden;
   color: var(--c-text-2);
   font-size: var(--fs-sm);
@@ -216,7 +236,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: var(--sp-1);
+  align-self: start;
+  gap: var(--sp-0);
 }
 
 .digest-time {
@@ -627,8 +648,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-1);
-  padding: 0 var(--sp-3) var(--sp-2) calc(var(--sp-3) * 2 + var(--avatar-sm) * 2);
-  margin-top: calc(var(--sp-2) * -1);
+  /* In line with the title: past the border, the padding and the pictures. */
+  padding: 0 var(--sp-3) var(--digest-pad) calc(var(--sp-3) + var(--digest-avatar) * 2 + var(--digest-gap) + 5px);
+  margin-top: calc(var(--sp-0) * -1);
 }
 .ens-chip {
   display: inline-flex;

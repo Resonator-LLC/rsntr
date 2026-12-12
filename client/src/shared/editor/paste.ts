@@ -265,6 +265,20 @@ export function isPlain(blocks: readonly PasteBlock[]): boolean {
   );
 }
 
+/**
+ * Whether a clipboard that holds files is pasted as files rather than as
+ * text: when its HTML has no text of its own. So a screenshot, an image
+ * copied in a browser (the HTML is a bare `<img>`) and files copied in a
+ * file manager (the plain text is their names) are files, and a copy from
+ * a word processor or a spreadsheet (text, and a picture of it) is text.
+ */
+export function pasteAsFiles(fileCount: number, html: string): boolean {
+  if (fileCount === 0) {
+    return false;
+  }
+  return html === "" || blocksToText(parseHtml(html)).trim() === "";
+}
+
 export function blocksToText(blocks: readonly PasteBlock[]): string {
   return blocks.map((b) => b.runs.map((r) => r.text).join("")).join("\n");
 }

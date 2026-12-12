@@ -216,7 +216,9 @@
 
 .blip-main {
   position: relative;
-  padding: var(--sp-2) var(--sp-3) var(--sp-2) calc(var(--avatar-md) + var(--sp-3) * 2);
+  /* The picture is in the line of the name, and the text has the whole
+     width, as in replies. */
+  padding: var(--sp-2) var(--sp-3);
   border: 2px solid transparent;
   border-radius: var(--radius-2);
   outline: none;
@@ -250,6 +252,77 @@
   box-shadow: var(--shadow-1);
 }
 
+/* A folded message: one line for it and its replies. */
+.blip-fold {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--c-text-2);
+  cursor: pointer;
+}
+.blip-fold:hover {
+  background: var(--c-surface-3);
+  color: var(--c-text);
+}
+.blip-fold .icon {
+  width: 1rem;
+  height: 1rem;
+  transition: transform var(--t-fast);
+}
+.blip-fold[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+/* It keeps its place while the message is edited, when it does nothing. */
+.blip-fold-off {
+  visibility: hidden;
+}
+.blip-main.blip-folded {
+  padding-block: var(--sp-1);
+  cursor: pointer;
+}
+.blip-main.blip-folded.blip-unread::before {
+  top: var(--sp-1);
+  bottom: var(--sp-1);
+}
+.blip-folded .blip-names {
+  flex: none;
+  max-width: 40%;
+}
+.blip-main.blip-folded.blip-unread .blip-names {
+  font-weight: 700;
+}
+.blip-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.blip-fold-count {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-0);
+  color: var(--c-text-2);
+  font-size: var(--fs-xs);
+}
+.blip-fold-count .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.blip-fold-count-unread {
+  color: var(--c-unread);
+  font-weight: 700;
+}
+
 .blip-meta {
   display: flex;
   align-items: center;
@@ -259,9 +332,8 @@
 }
 
 .blip-avatar {
-  position: absolute;
-  inset-inline-start: var(--sp-3);
-  top: var(--sp-2);
+  width: 1.75rem;
+  height: 1.75rem;
 }
 
 .blip-names {
@@ -544,7 +616,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
-  margin: 0 0 var(--sp-1) calc(var(--sp-3) + 2px + var(--avatar-md) / 2 - var(--thread-axis));
+  /* The axis runs under the fold button of the message above. */
+  margin: 0 0 var(--sp-1) calc(var(--sp-3) + 2px + 0.75rem - var(--thread-axis));
 }
 
 .thread-reply {
@@ -557,7 +630,6 @@
   padding-inline-start: var(--sp-2);
 }
 .thread-reply .blip-avatar {
-  position: static;
   width: var(--avatar-sm);
   height: var(--avatar-sm);
 }
@@ -719,7 +791,7 @@
 
 /* The end of a thread. */
 .reply-box {
-  margin: var(--sp-3) 0 0 calc(var(--avatar-md) + var(--sp-3) * 2);
+  margin: var(--sp-3) 0 0;
   min-height: 2.5rem;
   padding: 0 var(--sp-3);
   border: 1px dashed var(--c-border-strong);
@@ -1156,13 +1228,6 @@
 /* Very large text on a phone: the avatar moves into the line with the name,
    so the text gets the whole width. */
 @container app (max-width: 18em) {
-  .blip-main {
-    padding-inline-start: var(--sp-3);
-  }
-  .blip-avatar {
-    position: static;
-    flex: none;
-  }
   .blip-meta {
     flex-wrap: wrap;
   }
@@ -1173,6 +1238,29 @@
    stays the button's name. */
 @container wave (max-width: 46em) {
   .wave-tool-label-wide {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* A narrow wave panel: the line of a folded message gives its room to the
+   text; the time is on the message once it is open. */
+@container wave (max-width: 30em) {
+  .blip-folded .blip-names {
+    max-width: 32%;
+  }
+  .blip-folded .blip-time {
+    display: none;
+  }
+}
+
+/* Fold all is named by its icon until the toolbar has room for every label. */
+@container wave (max-width: 62em) {
+  .wave-tool-label-fold {
     position: absolute;
     width: 1px;
     height: 1px;

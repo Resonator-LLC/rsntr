@@ -58,7 +58,7 @@
     position: relative;
     min-width: 2.25rem;
   }
-  .app:has(.switcher-top) :is(.topbar-signout-text, .topbar-saved.is-saved) {
+  .app:has(.switcher-top) .topbar-saved.is-saved {
     display: none;
   }
   .app:has(.switcher-top) .topbar-status {
@@ -66,15 +66,6 @@
   }
   .app:has(.switcher-top) .topbar-search {
     min-width: 12rem;
-  }
-}
-/* Just above that the names are back and the bar is full: with a wide
-   system font (DejaVu Sans) and "Unsaved..." showing, the search box of
-   six projections was left 3 rem. Sign out keeps its icon alone a little
-   longer, which gives the box that room back. */
-@container app (min-width: 80em) and (max-width: 85.99em) {
-  .app:has(.switcher-top) .topbar-signout-text {
-    display: none;
   }
 }
 /* Files puts three buttons into the bar, which do not shrink as a search

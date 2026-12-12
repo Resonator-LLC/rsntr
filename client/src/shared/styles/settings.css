@@ -510,3 +510,24 @@
 .settings-profile-photo .settings-row-sub {
   white-space: normal;
 }
+
+/* A row whose label starts with an icon (the choices of Accessibility). */
+.settings-row-icon {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.settings-row-icon > .icon,
+.settings-check > .icon {
+  flex: none;
+  color: var(--c-text-2);
+}
+.settings-check {
+  align-items: center;
+}
+.settings-signout {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+}

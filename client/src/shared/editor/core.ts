@@ -1066,6 +1066,9 @@ export class EditorCore {
         return this.redo();
       case "insertText":
         return this.insertText(command.text);
+      case "paste":
+        // The view's: it parses the content as it does for a paste event.
+        return false;
       case "indent":
         return this.indent(1);
       case "outdent":

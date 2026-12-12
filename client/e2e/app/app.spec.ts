@@ -108,8 +108,14 @@ test("registration through the UI, sign out, sign in", async ({ browser }) => {
   // The address is in Settings, behind the connection button.
   await page.locator(".topbar-settings").click();
   await expect(page.locator("[data-testid=my-address]")).toHaveText(new RegExp(`^${name}@`));
-  await page.locator(".settings-back").click();
-  await page.locator(".topbar-signout").click();
+  // "You" is the first section, Notifications the next.
+  expect(
+    await page.locator(".settings-section").evaluateAll((all) => all.slice(0, 2).map((el) => el.getAttribute("data-section"))),
+  ).toEqual(["you", "notifications"]);
+  // Each choice of Accessibility has its icon.
+  await expect(page.locator("[data-section=accessibility] .settings-pref .icon")).toHaveCount(8);
+  // So is Sign out, in the same section.
+  await page.locator('[data-section=you] [data-action=sign-out]').click();
   await expect(page.locator(".auth-form")).toBeVisible();
   await signIn(page, { name, address: `${name}@example.com`, password: "a good password" });
   await expect(page.locator(".topbar-net")).toHaveText(/Online/);
@@ -154,12 +160,11 @@ test("create a wave with formatting; add a participant; it appears for them, unr
   await expect(digest.locator(".badge-unread")).toHaveText(/1/);
   await expect(digest.locator(".digest-title")).toHaveText("Launch plan");
   await shoot(b.page, "05-inbox-unread");
-  // Bob opens it and focuses the blip (read on focus, as the original:
-  // opening alone focuses nothing); the badge goes.
+  // Bob opens it: it opens at its first unread message, which is read by
+  // that (read on focus); the badge goes.
   await digest.locator(".digest-link").click();
   await expect(b.page.locator(".wave-title")).toHaveText("Launch plan");
-  await expect(b.page.locator(".blip-unread")).toHaveCount(1);
-  await blipText(b.page, 0).click();
+  await expect(b.page.locator(".blip-focused")).toHaveCount(1);
   await expect(b.page.locator(".blip-unread")).toHaveCount(0);
   await expect(digest.locator(".badge-unread")).toHaveCount(0, { timeout: 20_000 });
   expect(a.problems).toEqual([]);

@@ -90,7 +90,6 @@ test("the token opens the inbox signed in; a wave with an @mention from the cont
   expect(new URL(page.url()).search).toBe("");
   await expect(page.locator(".auth-form")).toHaveCount(0);
   await expect(page.locator(".topbar-device")).toHaveCount(0);
-  await expect(page.locator(".topbar-signout")).toHaveCount(0);
   await expect(page.locator(".search-empty")).toBeVisible();
   await expect(page.locator(".topbar-net")).toHaveText(/Online/);
   // This device node is not in person mode: Settings has the address, and

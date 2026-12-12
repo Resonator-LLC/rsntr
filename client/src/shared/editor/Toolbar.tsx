@@ -13,6 +13,8 @@ import type { Alignment, BlipView, EditorCommand, EditorState, TextStyle } from 
 export interface EditToolbarProps {
   view: BlipView;
   onInsertAttachment?: () => void;
+  /** Pastes what the system clipboard holds (text, or an image as an attachment). */
+  onPaste?: () => void;
   /** Inserts a wave app (a bundle chosen by the user). */
   onInsertApp?: () => void;
   onInsertInlineReply?: () => void;
@@ -155,6 +157,13 @@ const ICONS: Record<string, () => JSX.Element> = {
       <path d="M16.5 7.5l-7 7a2 2 0 0 0 2.8 2.8l7.5-7.5a4 4 0 0 0-5.7-5.7L6.6 11.6a6 6 0 0 0 8.5 8.5L20 15.2" />
     </Icon>
   ),
+  paste: () => (
+    <Icon>
+      <path d="M9 5H6.5A1.5 1.5 0 0 0 5 6.5v12A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-12A1.5 1.5 0 0 0 17.5 5H15" />
+      <rect x="9" y="3.5" width="6" height="3" rx="1" />
+      <path d="M9 12h6M9 15.5h4" />
+    </Icon>
+  ),
   app: () => (
     <Icon>
       <rect x="4" y="4" width="7" height="7" rx="1.5" />
@@ -222,6 +231,7 @@ type Popover = "link" | "color" | "highlight" | null;
 export function EditToolbar({
   view,
   onInsertAttachment,
+  onPaste,
   onInsertApp,
   onInsertInlineReply,
   onLinkWave,
@@ -360,6 +370,7 @@ export function EditToolbar({
         {onInsertAttachment === undefined ? null : (
           <>
             {button("attach", "Insert attachment", onInsertAttachment, { cls: "edit-wide" })}
+            {onPaste === undefined ? null : button("paste", "Paste from the clipboard", onPaste)}
             {onInsertApp === undefined ? null : button("app", "Insert app", onInsertApp)}
             <span class="edit-sep" aria-hidden="true" />
           </>

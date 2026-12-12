@@ -100,8 +100,7 @@
   color: var(--c-topbar-text-2);
   white-space: nowrap;
 }
-.topbar-brand,
-.topbar-signout {
+.topbar-brand {
   flex: none;
   white-space: nowrap;
 }
@@ -125,7 +124,7 @@
 button.topbar-net {
   gap: var(--sp-2);
   min-height: 2rem;
-  padding: 0 var(--sp-2) 0 var(--sp-3);
+  padding: 0 var(--sp-2);
   border: 1px solid var(--c-topbar-text-2);
   background: var(--c-topbar-control);
   color: var(--c-topbar-text);
@@ -135,6 +134,19 @@ button.topbar-net {
 button.topbar-net:hover,
 button.topbar-net[aria-pressed="true"] {
   background: var(--c-topbar-control-hover);
+}
+
+/* Online is the dot alone; the words show when the server is not reached. */
+.topbar-net.is-online .topbar-net-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+button.topbar-net {
+  position: relative;
 }
 
 .topbar-update {
@@ -163,23 +175,6 @@ button.topbar-net[aria-pressed="true"] {
 }
 .topbar-net.is-connecting .topbar-net-dot {
   background: var(--c-topbar-warn);
-}
-
-.topbar-signout {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  min-height: 2rem;
-  padding: 0 var(--sp-2);
-  border: 1px solid var(--c-topbar-text-2);
-  border-radius: var(--radius-1);
-  background: transparent;
-  color: inherit;
-  font-size: var(--fs-sm);
-  cursor: pointer;
-}
-.topbar-signout:hover {
-  background: var(--c-topbar-control);
 }
 
 .app-problem {
@@ -317,7 +312,6 @@ button.topbar-net[aria-pressed="true"] {
   .app-body-wave .app-search {
     display: none;
   }
-  .topbar-signout-text,
   .topbar-saved.is-saved {
     display: none;
   }
@@ -570,7 +564,7 @@ button.topbar-net[aria-pressed="true"] {
   .topbar-status {
     gap: var(--sp-1);
   }
-  .topbar-net .icon {
+  .topbar-net:not(.is-online) .icon {
     display: none;
   }
 }

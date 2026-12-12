@@ -53,6 +53,16 @@ test.beforeAll(async ({ browser }) => {
   await page.keyboard.press("Shift+Enter");
   await expect(page.locator(".topbar-saved")).toHaveText("Saved", { timeout: 15_000 });
   await page.close();
+  // Anna has read it all: a wave opens at its first unread message and
+  // reads it by that, so each case would else see one unread message fewer.
+  const annas = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  await annas.goto(servers.baseUrl);
+  await signIn(annas, anna);
+  await annas.locator(".digest-link").first().click();
+  await expect(annas.locator(".blip-main")).toHaveCount(3);
+  await annas.locator('[title="Mark the whole wave as read"]').click();
+  await expect(annas.locator(".digest .badge-unread")).toHaveCount(0, { timeout: 20_000 });
+  await annas.close();
 });
 test.afterAll(async () => {
   await servers?.stop();
@@ -131,10 +141,11 @@ for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
         await expect
           .poll(() => page.locator("img.avatar-xl").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
           .toBe(true);
+        // "You" is at the top; the choices of Accessibility are further down.
+        await expect(page).toHaveScreenshot(`${name}-you.png`, await shot(page));
+        await page.locator("[data-section=accessibility]").evaluate((el) => el.scrollIntoView({ block: "start" }));
         await expect(page).toHaveScreenshot(`${name}-settings.png`, await shot(page));
         await noSidewaysScroll(page, "settings");
-        await page.locator("[data-section=you]").scrollIntoViewIfNeeded();
-        await expect(page).toHaveScreenshot(`${name}-you.png`, await shot(page));
         await context.close();
       });
     }
@@ -173,4 +184,43 @@ for (const size of ["phone", "desktop"] as const) {
       await context.close();
     });
   }
+}
+
+// The comfortable wave list (Settings, Wave list) and a wave with its
+// first message folded to a line, at phone and desktop size. Last, and
+// unfolded again at the end: the fold is kept with the user's wave.
+for (const size of ["phone", "desktop"] as const) {
+  const { width, height, mobile } = SIZES[size];
+  const name = `${size}-light-comfortable`;
+  test(name, async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      isMobile: mobile,
+      hasTouch: mobile,
+      colorScheme: "light",
+      reducedMotion: "reduce",
+    });
+    await context.addInitScript(() => localStorage.setItem("resonator.prefs", '{"density":"comfortable"}'));
+    const page = await context.newPage();
+    await page.goto(servers.baseUrl);
+    await signIn(page, anna);
+    await expect(page.locator("html")).toHaveAttribute("data-density", "comfortable");
+    await expect(page.locator(".digest")).toHaveCount(1);
+    await expect(page.locator(".topbar-net")).toHaveText(/Online/);
+    await expect(page).toHaveScreenshot(`${name}-list.png`, await shot(page));
+    await noSidewaysScroll(page, "list");
+
+    await page.locator(".digest-link").first().click();
+    await expect(page.locator(".blip-main")).toHaveCount(3);
+    const first = page.locator(".thread-root > .blip").first().locator(".blip-main").first();
+    await first.hover();
+    await first.locator(".blip-fold").click();
+    await expect(page.locator(".blip-folded")).toHaveCount(1);
+    await expect(page.locator(".blip-main")).toHaveCount(2);
+    await expect(page).toHaveScreenshot(`${name}-folded.png`, await shot(page));
+    await noSidewaysScroll(page, "folded wave");
+    await page.locator(".blip-folded .blip-fold").click();
+    await expect(page.locator(".blip-folded")).toHaveCount(0);
+    await context.close();
+  });
 }

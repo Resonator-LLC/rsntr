@@ -44,7 +44,13 @@ installed client is told about new messages and due reminders while it is
 closed. See [Notifications](#notifications).
 
 Settings has the look (seven of them, each light and dark), text size, high
-contrast and the other accessibility choices.
+contrast and the other accessibility choices, and how dense the wave list
+is. In a long wave, a message folds to one line with its replies (the
+arrow before its author, or Fold all in the toolbar); the folds are your own and
+follow you to your other devices. A wave opens at its first unread message.
+While writing, paste puts in what the clipboard holds: text, or an image, a
+screenshot or copied files as attachments (the Paste button of the toolbar
+takes text and images).
 
 ## Contents
 

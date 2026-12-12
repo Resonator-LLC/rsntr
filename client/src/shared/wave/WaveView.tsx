@@ -506,6 +506,19 @@ export function WaveView(props: WaveViewProps) {
     }
   }, [store, props.blipId, hasConversation]);
 
+  // A wave opens where the user stopped reading: at its first unread
+  // message. Once per wave; a link to a message and a new wave go first.
+  const openedFor = useRef<OpenWave | null>(null);
+  useEffect(() => {
+    if (store === null || !hasConversation || openedFor.current === wave) {
+      return;
+    }
+    openedFor.current = wave;
+    if (props.blipId === null && !props.startEditing) {
+      store.openAtUnread();
+    }
+  }, [store, hasConversation]);
+
   const header = (title: string) => (
     <header class="wave-header">
       <button type="button" class="icon-btn wave-back" aria-label="Back to the list of waves" onClick={props.onClose}>
@@ -574,9 +587,32 @@ export function WaveView(props: WaveViewProps) {
           store.nextUnread();
         }
         break;
+      case "ArrowLeft":
+      case "ArrowRight": {
+        // Left folds the message of the conversation the frame is on,
+        // Right unfolds it.
+        const fold = event.key === "ArrowLeft";
+        if (
+          command ||
+          event.shiftKey ||
+          operable ||
+          focused === null ||
+          ui.zoom.peek() !== null ||
+          !store.canFold(focused) ||
+          (store.blips.get(focused)?.folded.peek() ?? false) === fold
+        ) {
+          return;
+        }
+        store.setFolded(focused, fold);
+        break;
+      }
       case "Enter":
         if (operable || focused === null || event.metaKey) {
           return;
+        }
+        if (!event.shiftKey && store.blips.get(focused)?.folded.peek() === true) {
+          store.setFolded(focused, false);
+          break;
         }
         if (event.shiftKey) {
           const threadId = store.threadOf(focused);

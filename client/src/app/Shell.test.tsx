@@ -71,7 +71,6 @@ describe("the shell with one projection", () => {
       "topbar-brand",
       "topbar-search",
       "topbar-status",
-      "topbar-signout",
     ]);
   });
 });

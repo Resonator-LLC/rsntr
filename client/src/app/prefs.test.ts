@@ -43,6 +43,7 @@ describe("prefs", () => {
       "data-text-size": "system",
       "data-spacing": "normal",
       "data-targets": "normal",
+      "data-density": "compact",
       "data-underline-links": null,
     });
     const chosen = { ...DEFAULT_PREFS, theme: "light", contrast: "normal", underlineLinks: true } as const;

@@ -253,15 +253,17 @@ a reserved id. `#~settings/<segment>` parses and gives
   (`.switcher-top`, wide) and as the last child of `.app`
   (`.switcher-bottom`, phone). CSS shows one. With one projection
   registered neither is drawn. In a window narrower than 80em the top
-  switcher shows icons only, and "Saved" and the words "Sign out" go, so
-  the search box keeps its room; under 60em the mark stands for the
-  product's name and the dot for the state of the connection
-  (`switcher.css`). Only the search box gives way when the bar is full.
+  switcher shows icons only, and "Saved" goes, so the search box keeps
+  its room; under 60em the mark stands for the product's name
+  (`switcher.css`). The one button at the right is a gear with a dot for
+  the connection; its words ("Offline", "Connecting...") show only while
+  the server is not reached. It opens Settings, whose first section,
+  "You", has Sign out; Notifications is the next. Only the search box gives way when the bar is full.
 - A tab of the tab bar is as wide as its name needs. Where the names do
   not fit side by side (under 22em: very large text) the tabs show icons.
 - At phone width the first row of the top bar is always one row.
   "Unsaved..." is a dot on the status button there, not words: words
-  would wrap sign out to a second row and move the page each time a
+  would wrap the bar to a second row and move the page each time a
   change is saved. `e2e/shell/bars.spec.ts` measures all of this at eight
   widths, at 200% text and in high contrast. Run it after adding a
   projection or anything to the top bar.
@@ -776,6 +778,72 @@ editor open in it stays open.
   it moves loses its place in the manifest and is not shown (the same
   happens to a reply added under a message while it is deleted).
 - The wave counts as changed, so it goes up in the lists.
+
+### Folding a message
+
+A message of the conversation itself (the root thread; not a reply, whose
+thread collapses) folds to one line that stands for it and its replies:
+who wrote it, how its text starts, how many replies and how many unread
+(`FoldedBlipItem` in `shared/wave/Conversation.tsx`). The arrow at the
+start of its header (in the same place folded or open), "Fold" in the menu, Left and Right on the selected
+message, and "Fold all" / "Unfold all" in the toolbar (from three
+messages on) do it; a click on the line, or Enter, unfolds. Not in the
+original.
+
+- The fold is the user's own. It is kept where the states of threads are,
+  in the supplement (`m/presentation`), under the blip's id with the state
+  `COLLAPSED`; unfolded is no entry. Blip ids and thread ids do not meet.
+  So it follows the user to their other devices, live, and nobody else
+  sees it. No server change (`ConversationStore.setFolded`, `foldAll`).
+- A folded message has no editor view, and its replies are not rendered:
+  a long wave that is mostly folded is cheap. The browser's find-in-page
+  does not see folded text.
+- It unfolds when something in it must be seen: a link to it or to a
+  reply in it, "Next unread" and "Recent" landing in it, editing it,
+  replying to it. A reply somebody else adds leaves it folded; the line
+  counts it as unread. The selection can rest on a folded message, and
+  Up and Down pass it as one stop.
+- The message being edited, or holding the reply being edited, is not
+  folded. The view rooted on a message ("Continue thread") has no folds.
+
+### Opening at the first unread message
+
+A wave that is opened shows where the reader stopped: `WaveView` calls
+`ConversationStore.openAtUnread` once per opened wave, unless the link
+names a message (it is focused instead) or the wave is new (its first
+message is edited). The focus frame goes to `firstUnread()`, the first
+unread blip in reading order (collapsed threads and folded messages
+included, as for "Next unread"), with a `FocusRequest` of `block: "start"`,
+so it is scrolled to the top of the view, and `dom: false`, so the keyboard
+focus stays where the user was (the list of waves). Having the focus frame,
+that message counts as read; the ones after it stay unread. With nothing
+unread the wave opens at the top with no message focused.
+
+### Pasting images and files
+
+The editor's paste handler (`shared/editor/view.ts`) hands the files of a
+paste to `BlipViewOptions.onFiles` when `pasteAsFiles` (`paste.ts`) says so:
+there are files and the HTML of the clipboard has no text of its own (a
+screenshot, an image copied in a browser, files copied in a file manager;
+not a copy from a word processor, which is text with a picture of it).
+Paste as plain text never takes files. The wave view opens the upload
+dialog with them (`{ kind: "attachment", files }`, the dialog of the
+Attachment button): they are uploaded one after another and inserted at the
+caret, and the dialog stays open only to list the ones that failed.
+
+The toolbar's Paste button (shown where `navigator.clipboard.read` exists)
+reads the clipboard itself (`pasteClipboard` in `chrome.tsx`): an image
+goes the same way, text goes through the editor command `paste`, which
+parses it as a paste event's. Browsers do not give copied files to that
+API, so those need the key.
+
+### The wave list's density
+
+Settings, Wave list: Compact (the default: the title and one line of the
+text, about 58 px a row) or Comfortable (two lines, about 82 px). A
+preference of the device like the others (`density` in `app/prefs.ts`,
+`data-density` on `<html>`); `search.css` sets the row's padding, gap,
+picture size and lines from it. Rows of one list are the same height.
 
 ## Platform
 

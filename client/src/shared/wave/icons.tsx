@@ -100,6 +100,20 @@ export const ChevronIcon = () => (
   </Icon>
 );
 
+/** Fold all: lines drawn together. */
+export const FoldAllIcon = () => (
+  <Icon>
+    <path d="M8 4l4 4 4-4M8 20l4-4 4 4M4 12h16" />
+  </Icon>
+);
+
+/** Unfold all: lines drawn apart. */
+export const UnfoldAllIcon = () => (
+  <Icon>
+    <path d="M8 8l4-4 4 4M8 16l4 4 4-4M4 12h16" />
+  </Icon>
+);
+
 export const AttachIcon = () => (
   <Icon>
     <path d="M19 11l-7.5 7.5a4.2 4.2 0 0 1-6-6L13 5a2.8 2.8 0 0 1 4 4l-7.5 7.5a1.4 1.4 0 0 1-2-2L14 8" />

@@ -89,13 +89,13 @@ function useUi(): WaveUi {
 }
 
 /** Scrolls a blip into view; repeated while the layout around it settles. */
-function scrollIntoView(element: HTMLElement): void {
+function scrollIntoView(element: HTMLElement, block: "start" | "nearest" = "nearest"): void {
   let frames = 0;
   const step = (): void => {
     if (!element.isConnected) {
       return;
     }
-    element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
+    element.scrollIntoView({ block, inline: "nearest", behavior: "auto" });
     if (++frames < 3 && typeof requestAnimationFrame === "function") {
       requestAnimationFrame(step);
     }
@@ -245,7 +245,15 @@ export const BlipItem = memo(function BlipItem({ id, depth, last }: BlipItemProp
       doc: store.documentFor(id),
       anchors,
       ...(ui.apps !== null ? { apps } : {}),
-      ...(ui.attachments !== null ? { attachments: ui.attachments } : {}),
+      ...(ui.attachments !== null
+        ? {
+            attachments: ui.attachments,
+            // A pasted image or file: uploaded and inserted as the chosen ones are.
+            onFiles: (files: File[]) => {
+              ui.dialog.value = { kind: "attachment", files };
+            },
+          }
+        : {}),
       waveLinkHref: ui.waveLinkHref,
       waveRefOf: ui.waveRefOf,
       onWaveLinks: (refs) => {
@@ -317,7 +325,7 @@ export const BlipItem = memo(function BlipItem({ id, depth, last }: BlipItemProp
       }
     }
     if (focusRequest.scroll) {
-      scrollIntoView(main);
+      scrollIntoView(main, focusRequest.block);
     }
   }, [focusRequest]);
 
@@ -350,6 +358,8 @@ export const BlipItem = memo(function BlipItem({ id, depth, last }: BlipItemProp
   const waveLinks = vm.waveLinks.value;
   // Without a focus frame, the root blip is the tab stop of the conversation.
   const tabStop = focused || (store.isRootBlip(id) && store.focusedId.value === null);
+  // A message of the conversation itself can be folded to one line.
+  const foldable = depth === 0 && ui.zoom.value === null && store.canFold(id);
 
   const header = blipHeader(ui, id);
   const now = Date.now();
@@ -418,6 +428,12 @@ export const BlipItem = memo(function BlipItem({ id, depth, last }: BlipItemProp
         aria-current={focused ? "true" : undefined}
       >
         <header class="blip-meta">
+          {/* First, where it is on the line of a folded message too. */}
+          {!foldable ? null : editing ? (
+            <span class="blip-fold blip-fold-off" aria-hidden="true" />
+          ) : (
+            <FoldToggle store={store} id={id} folded={false} focused={focused} />
+          )}
           {header.avatar !== null ? (
             <Avatar profiles={ui.profiles} address={header.avatar} decorative class="blip-avatar" />
           ) : (
@@ -499,6 +515,142 @@ export const BlipItem = memo(function BlipItem({ id, depth, last }: BlipItemProp
   );
 });
 
+/** The button that folds a message of the conversation to one line, or unfolds it. */
+function FoldToggle({ store, id, folded, focused }: { store: ConversationStore; id: string; folded: boolean; focused: boolean }) {
+  return (
+    <button
+      type="button"
+      class="blip-fold"
+      aria-expanded={!folded}
+      aria-label={folded ? "Unfold message" : "Fold message"}
+      title={folded ? "Unfold message" : "Fold message"}
+      data-fold-toggle={id}
+      tabIndex={focused ? 0 : -1}
+      onClick={(event) => {
+        event.stopPropagation();
+        store.toggleFolded(id);
+      }}
+    >
+      <ChevronIcon />
+    </button>
+  );
+}
+
+/**
+ * A folded message: one line with who wrote it, how its text starts, how
+ * many replies it has and how many of them are unread. Its text and its
+ * replies are not rendered until it is unfolded.
+ */
+const FoldedBlipItem = memo(function FoldedBlipItem({ id }: { id: string }) {
+  const ui = useUi();
+  const store = ui.store;
+  const vm = store.blips.get(id);
+  const mainRef = useRef<HTMLElement>(null);
+
+  const focusRequest = vm?.focusRequest.value ?? null;
+  useEffect(() => {
+    const main = mainRef.current;
+    if (vm === undefined || focusRequest === null || main === null) {
+      return;
+    }
+    vm.focusRequest.value = null;
+    if (focusRequest.dom) {
+      const active = document.activeElement;
+      if (active === null || active.closest("[data-blip-id]") !== main) {
+        main.focus({ preventScroll: true });
+      }
+    }
+    if (focusRequest.scroll) {
+      scrollIntoView(main, focusRequest.block);
+    }
+  }, [focusRequest]);
+
+  if (vm === undefined) {
+    return null;
+  }
+  vm.meta.value;
+  const focused = vm.focused.value;
+  const ownUnread = vm.unread.value;
+  const tabStop = focused || (store.isRootBlip(id) && store.focusedId.value === null);
+  const header = blipHeader(ui, id);
+  const now = Date.now();
+  const time = header.time === 0 ? now : header.time;
+  const replies = store.replyCounts(id);
+  const unread = replies.unread + (ownUnread ? 1 : 0);
+  const summary = store.summaryOf(id);
+  const repliesText = replies.total === 0 ? "" : `, ${replies.total} ${replies.total === 1 ? "reply" : "replies"}`;
+  const label = `Folded message: ${header.names}, ${formatFullDate(time)}${repliesText}${unread > 0 ? `, ${unread} unread` : ""}`;
+
+  const classes = ["blip-main", "blip-folded"];
+  if (focused) {
+    classes.push("blip-focused");
+  }
+  if (unread > 0) {
+    classes.push("blip-unread");
+  }
+
+  return (
+    <div class="blip" role="listitem">
+      <article
+        ref={mainRef}
+        class={classes.join(" ")}
+        data-blip-id={id}
+        data-folded="true"
+        tabIndex={tabStop ? 0 : -1}
+        aria-label={label}
+        aria-current={focused ? "true" : undefined}
+        onClick={(event) => {
+          // The line itself unfolds; its buttons do what they say.
+          if ((event.target as HTMLElement).closest("button, a") === null) {
+            store.setFolded(id, false);
+          }
+        }}
+      >
+        <header class="blip-meta">
+          <FoldToggle store={store} id={id} folded focused={focused} />
+          {header.avatar !== null ? (
+            <Avatar profiles={ui.profiles} address={header.avatar} decorative class="blip-avatar" />
+          ) : (
+            <span class="avatar blip-avatar" />
+          )}
+          <span class="blip-names">{header.names}</span>
+          <span class="blip-summary">{summary}</span>
+          {replies.total > 0 || unread > 0 ? (
+            <span class={`blip-fold-count${unread > 0 ? " blip-fold-count-unread" : ""}`} aria-hidden="true">
+              <ReplyIcon />
+              {replies.total}
+              {unread > 0 ? <span class="thread-count-unread">({unread})</span> : null}
+            </span>
+          ) : null}
+          <time class="blip-time" dateTime={new Date(time).toISOString()} title={formatFullDate(time)}>
+            {formatPastDate(time, now)}
+          </time>
+          <button
+            type="button"
+            class="icon-btn blip-menu-btn"
+            aria-label="Message actions"
+            aria-haspopup="menu"
+            tabIndex={focused ? 0 : -1}
+            onClick={(event) => {
+              const anchor = event.currentTarget as HTMLElement;
+              ui.menu.value = ui.menu.peek()?.blipId === id ? null : { blipId: id, anchor };
+            }}
+          >
+            <MoreIcon />
+          </button>
+        </header>
+      </article>
+    </div>
+  );
+});
+
+/** A message of the conversation itself: folded to a line, or in full. */
+const RootBlipItem = memo(function RootBlipItem({ id, last }: { id: string; last: boolean }) {
+  const ui = useUi();
+  const folded = ui.store.blips.get(id)?.folded.value ?? false;
+  return folded ? <FoldedBlipItem id={id} /> : <BlipItem id={id} depth={0} last={last} />;
+});
+
 /** The toggle of a reply thread: its blip count and how many are unread (`CollapsibleBuilder`). */
 function ThreadToggle({ store, id }: { store: ConversationStore; id: string }) {
   const vm = store.threads.get(id);
@@ -527,7 +679,7 @@ function ThreadToggle({ store, id }: { store: ConversationStore; id: string }) {
 }
 
 /**
- * The reply box of the root thread ("Click here to reply") or the
+ * The reply box of the root thread ("New message") or the
  * continuation indicator of a reply thread. Hidden while the last blip of
  * the thread is being edited (`ReplyIndicatorController`).
  */
@@ -546,7 +698,7 @@ function ReplyIndicator({ store, id }: { store: ConversationStore; id: string })
     return (
       <div class="thread-end" role="listitem">
         <button type="button" class="reply-box" onClick={() => store.continueThread(id)}>
-          Click here to reply
+          New message
         </button>
       </div>
     );
@@ -585,9 +737,13 @@ export const ThreadItem = memo(function ThreadItem({ id, placement, depth, flat 
     return null;
   }
   const blipIds = vm.blipIds.value;
-  const blips = blipIds.map((blipId, index) => (
-    <BlipItem key={blipId} id={blipId} depth={depth} last={index === blipIds.length - 1} />
-  ));
+  const blips = blipIds.map((blipId, index) =>
+    placement === "root" ? (
+      <RootBlipItem key={blipId} id={blipId} last={index === blipIds.length - 1} />
+    ) : (
+      <BlipItem key={blipId} id={blipId} depth={depth} last={index === blipIds.length - 1} />
+    ),
+  );
   if (placement === "root") {
     return (
       <div class="thread thread-root" role="list" aria-label="Messages">

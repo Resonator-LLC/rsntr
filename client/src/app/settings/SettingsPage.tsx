@@ -19,6 +19,19 @@ import { codeGroups, codeHint, completeCodeWord, suggestCodeWords } from "../../
 import type { JoinStage, PersonDevice, PersonOverview } from "../../net/person";
 import type { MyProfile, TokensService } from "../../net/http";
 import type { PushStore } from "../../platform/push/pushStore";
+import {
+  ContrastIcon,
+  DensityIcon,
+  KeyboardIcon,
+  LookIcon,
+  MotionIcon,
+  SignOutIcon,
+  SpacingIcon,
+  TargetsIcon,
+  TextSizeIcon,
+  ThemeIcon,
+  UnderlineIcon,
+} from "../../shared/icons";
 import { BackIcon } from "../../shared/wave/icons";
 import { AddressSettings, addressShown, useAddresses } from "./AddressSettings";
 import type { AddressStore } from "./addressStore";
@@ -41,6 +54,8 @@ import {
 export interface SettingsPageProps {
   readonly api: SettingsApi;
   readonly onClose: () => void;
+  /** Ends the session; "Sign out" shows in the section "You" with it. */
+  readonly onSignOut?: () => void;
   /** The signed-in address (`name@<person domain>`), shown whole with Copy. */
   readonly address?: string;
   /** False: an account on a server, not a device node, so there are no
@@ -809,6 +824,7 @@ const PREF_LABELS = {
   motion: { system: "As the system", reduce: "Reduce" },
   spacing: { normal: "Normal", reading: "More, for reading" },
   targets: { normal: "Normal", large: "Large" },
+  density: { compact: "Compact", comfortable: "Comfortable" },
 } as const;
 
 const PREF_NAMES: Record<keyof typeof PREF_LABELS, string> = {
@@ -819,6 +835,18 @@ const PREF_NAMES: Record<keyof typeof PREF_LABELS, string> = {
   motion: "Motion",
   spacing: "Text spacing",
   targets: "Buttons",
+  density: "Wave list",
+};
+
+const PREF_ICONS: Record<keyof typeof PREF_NAMES, () => preact.JSX.Element> = {
+  look: LookIcon,
+  textSize: TextSizeIcon,
+  theme: ThemeIcon,
+  contrast: ContrastIcon,
+  motion: MotionIcon,
+  spacing: SpacingIcon,
+  targets: TargetsIcon,
+  density: DensityIcon,
 };
 
 /** Text size, theme, contrast, motion, spacing, targets and links. */
@@ -826,7 +854,8 @@ function Accessibility({ prefs, onShortcuts }: { readonly prefs: PrefsStore; rea
   const current = prefs.prefs.value;
   const select = <K extends keyof typeof PREF_LABELS>(key: K) => (
     <div class="settings-row settings-pref" key={key}>
-      <label class="settings-row-main" for={`pref-${key}`}>
+      <label class="settings-row-main settings-row-icon" for={`pref-${key}`}>
+        {PREF_ICONS[key]()}
         {PREF_NAMES[key]}
       </label>
       <select
@@ -853,6 +882,7 @@ function Accessibility({ prefs, onShortcuts }: { readonly prefs: PrefsStore; rea
       {select("motion")}
       {select("spacing")}
       {select("targets")}
+      {select("density")}
       <div class="settings-row">
         <label class="settings-check">
           <input
@@ -861,12 +891,16 @@ function Accessibility({ prefs, onShortcuts }: { readonly prefs: PrefsStore; rea
             checked={current.underlineLinks}
             onChange={(e) => prefs.set("underlineLinks", e.currentTarget.checked)}
           />
+          <UnderlineIcon />
           <span>Underline links</span>
         </label>
       </div>
       {onShortcuts !== undefined ? (
         <div class="settings-row">
-          <span class="settings-row-main">Keyboard shortcuts</span>
+          <span class="settings-row-main settings-row-icon">
+            <KeyboardIcon />
+            Keyboard shortcuts
+          </span>
           <button type="button" class="btn" data-action="shortcuts" onClick={onShortcuts}>
             Show
           </button>
@@ -1037,9 +1071,22 @@ export function SettingsPage(props: SettingsPageProps) {
         : null;
   const tabNotifications = props.prefs !== undefined && gate !== null;
 
-  let body;
+  const signOut =
+    props.onSignOut !== undefined ? (
+      <div class="settings-row" data-part="sign-out">
+        <span class="settings-row-main">Sign out of this browser</span>
+        <button type="button" class="btn settings-signout" data-action="sign-out" onClick={props.onSignOut}>
+          <SignOutIcon />
+          Sign out
+        </button>
+      </div>
+    ) : null;
+
+  // `you` goes first on the page, then Notifications; `rest` after the choices.
+  let you;
+  let rest = null;
   if (!device) {
-    body =
+    you =
       props.address !== undefined && props.address !== "" ? (
         <Section title="You" id="you">
           {props.profile !== undefined ? <ProfileEditor api={props.profile} onChanged={props.onProfileChanged} /> : null}
@@ -1047,10 +1094,11 @@ export function SettingsPage(props: SettingsPageProps) {
           {props.password !== undefined ? <PasswordSettings api={props.password} address={props.address} /> : null}
           {props.password !== undefined ? <DeleteAccountSettings api={props.password} address={props.address} /> : null}
           {balance}
+          {signOut}
         </Section>
       ) : null;
   } else if (restart !== null) {
-    body = (
+    you = (
       <div class="settings-restart notice" role="status">
         <p>
           {restart.reason === "paired" ? "This device is now one of yours" : "Your person is back on this device"}. It is
@@ -1062,32 +1110,31 @@ export function SettingsPage(props: SettingsPageProps) {
       </div>
     );
   } else if (overview === undefined) {
-    body = (
+    you = (
       <p class="settings-loading" role="status">
         Loading…
       </p>
     );
   } else if (overview === null) {
-    body = (
-      <>
-        {props.address !== undefined && props.address !== "" ? (
-          <Section title="You" id="you">
-            {props.profile !== undefined ? <ProfileEditor api={props.profile} onChanged={props.onProfileChanged} /> : null}
-            <Address address={props.address} />
-            {balance}
-          </Section>
-        ) : null}
-        <Section title="Contacts" id="contacts">
-          <Contacts store={store} />
+    you =
+      props.address !== undefined && props.address !== "" ? (
+        <Section title="You" id="you">
+          {props.profile !== undefined ? <ProfileEditor api={props.profile} onChanged={props.onProfileChanged} /> : null}
+          <Address address={props.address} />
+          {balance}
+          {signOut}
         </Section>
-      </>
+      ) : null;
+    rest = (
+      <Section title="Contacts" id="contacts">
+        <Contacts store={store} />
+      </Section>
     );
   } else {
     const devices = [...overview.devices].sort(
       (a, b) => Number(b.self) - Number(a.self) || Number(a.revoked) - Number(b.revoked) || deviceLabel(a).localeCompare(deviceLabel(b)),
     );
-    body = (
-      <>
+    you = (
         <Section title="You" id="you">
           {props.profile !== undefined ? <ProfileEditor api={props.profile} onChanged={props.onProfileChanged} /> : null}
           {props.address !== undefined && props.address !== "" ? <Address address={props.address} /> : null}
@@ -1109,7 +1156,11 @@ export function SettingsPage(props: SettingsPageProps) {
               </span>
             </div>
           </div>
+          {signOut}
         </Section>
+    );
+    rest = (
+      <>
         <Section title="Devices" id="devices">
           <ul class="settings-list">
             {devices.map((device) => (
@@ -1165,6 +1216,14 @@ export function SettingsPage(props: SettingsPageProps) {
               </button>
             </div>
           ) : null}
+          {you}
+          {tabNotifications || push || native ? (
+            <Section title="Notifications" id="notifications">
+              {nativeShown(props.native) ? <NativeSettings link={props.native} /> : null}
+              {props.prefs !== undefined && gate !== null ? <Notifications prefs={props.prefs} gate={gate} /> : null}
+              {pushShown(props.push) ? <PushSettings store={props.push} /> : null}
+            </Section>
+          ) : null}
           {props.connection !== undefined || props.app !== undefined ? (
             <Section title="Connection" id="connection">
               {props.app !== undefined ? <AppServer where={props.app.where} /> : null}
@@ -1176,14 +1235,7 @@ export function SettingsPage(props: SettingsPageProps) {
               <Accessibility prefs={props.prefs} onShortcuts={props.onShortcuts} />
             </Section>
           ) : null}
-          {tabNotifications || push || native ? (
-            <Section title="Notifications" id="notifications">
-              {nativeShown(props.native) ? <NativeSettings link={props.native} /> : null}
-              {props.prefs !== undefined && gate !== null ? <Notifications prefs={props.prefs} gate={gate} /> : null}
-              {pushShown(props.push) ? <PushSettings store={props.push} /> : null}
-            </Section>
-          ) : null}
-          {body}
+          {rest}
           {props.ledger !== undefined && props.ledger.settings.value !== null ? (
             <Section title="Ledger" id="ledger">
               <LedgerSwitch store={props.ledger} />

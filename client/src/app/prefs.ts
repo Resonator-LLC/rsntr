@@ -25,6 +25,8 @@ export interface Prefs {
   readonly textSize: "system" | "100" | "125" | "150" | "200";
   readonly spacing: "normal" | "reading";
   readonly targets: "normal" | "large";
+  /** How much room a row of the wave list takes. */
+  readonly density: "compact" | "comfortable";
   readonly underlineLinks: boolean;
   /** Desktop notifications when someone finishes a new message. */
   readonly notifyMessages: boolean;
@@ -42,6 +44,7 @@ export const DEFAULT_PREFS: Prefs = {
   textSize: "system",
   spacing: "normal",
   targets: "normal",
+  density: "compact",
   underlineLinks: false,
   notifyMessages: false,
   notifyAdded: false,
@@ -57,6 +60,7 @@ export const CHOICES = {
   textSize: ["system", "100", "125", "150", "200"],
   spacing: ["normal", "reading"],
   targets: ["normal", "large"],
+  density: ["compact", "comfortable"],
 } as const satisfies { [K in keyof Prefs]?: readonly Prefs[K][] };
 
 const KEY = "resonator.prefs";
@@ -83,6 +87,7 @@ export function parsePrefs(text: string | null): Prefs {
     textSize: pick("textSize"),
     spacing: pick("spacing"),
     targets: pick("targets"),
+    density: pick("density"),
     underlineLinks: r.underlineLinks === true,
     notifyMessages: r.notifyMessages === true,
     notifyAdded: r.notifyAdded === true,
@@ -107,6 +112,7 @@ export function attributes(prefs: Prefs, system: SystemPrefs): Record<string, st
     "data-text-size": prefs.textSize,
     "data-spacing": prefs.spacing,
     "data-targets": prefs.targets,
+    "data-density": prefs.density,
     "data-underline-links": prefs.underlineLinks ? "" : null,
   };
 }

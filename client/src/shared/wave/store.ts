@@ -42,6 +42,8 @@ export interface FocusRequest {
   readonly scroll: boolean;
   /** Give the blip the keyboard focus. */
   readonly dom: boolean;
+  /** Where to scroll it to: the top of the view, or (default) the nearest edge. */
+  readonly block?: "start";
 }
 
 const NO_ANCHORS: ReadonlyMap<string, HTMLElement> = new Map();
@@ -88,6 +90,11 @@ export class BlipVM {
   readonly unread = signal(false);
   readonly focused = signal(false);
   readonly editing = signal(false);
+  /**
+   * The user folded the message: one line stands for it and its replies.
+   * Only a message of the root thread is ever folded.
+   */
+  readonly folded = signal(false);
   /** Bumped when author, contributors or time changed. */
   readonly meta = signal(0);
   /** The containers the editor made for the anchors of inline reply threads. */
@@ -292,6 +299,11 @@ export class ConversationStore implements FlatTree {
           if (thread !== undefined) {
             thread.collapsed.value = this.storedCollapsed(threadId);
           }
+          // A folded message is kept under its blip id (`setFolded`).
+          const blip = this.blips.get(threadId);
+          if (blip !== undefined) {
+            this.applyFolded(blip, this.storedFolded(blip));
+          }
         }
       }),
       s.on("maybeInboxStateChanged", () => this.refreshInbox(true)),
@@ -339,8 +351,17 @@ export class ConversationStore implements FlatTree {
     return replies?.find((reply) => reply.threadId === threadId)?.anchored ?? false;
   }
 
+  /** Whether a thread is not shown: it is collapsed, or it replies to a folded message. */
   isCollapsed(threadId: string): boolean {
-    return this.threads.get(threadId)?.collapsed.peek() ?? false;
+    const thread = this.threads.get(threadId);
+    if (thread === undefined) {
+      return false;
+    }
+    if (thread.collapsed.peek()) {
+      return true;
+    }
+    const parent = thread.parentBlipId === null ? undefined : this.blips.get(thread.parentBlipId);
+    return parent?.folded.peek() ?? false;
   }
 
   /** The first blip of the root thread, or null. */
@@ -387,6 +408,38 @@ export class ConversationStore implements FlatTree {
 
   private storedCollapsed(threadId: string): boolean {
     return this.wave.supplement.threadState(this.waveletId, threadId) === ThreadState.Collapsed;
+  }
+
+  /** Whether the user folded a message; only a message of the root thread can be. */
+  private storedFolded(blip: BlipVM): boolean {
+    return blip.threadId === ROOT_THREAD && this.storedCollapsed(blip.id);
+  }
+
+  /**
+   * Shows a message as folded or not, as the supplement says. The message
+   * being edited stays open, and the focus frame does not stay inside what
+   * a fold hides.
+   */
+  private applyFolded(blip: BlipVM, folded: boolean): void {
+    if (blip.folded.peek() === folded) {
+      return;
+    }
+    if (folded) {
+      const editing = this.editingId.peek();
+      if (editing !== null && (editing === blip.id || this.isBelow(editing, blip.id))) {
+        return;
+      }
+      const focused = this.focusedId.peek();
+      if (focused !== null && this.isBelow(focused, blip.id)) {
+        this.focus(blip.id, { scroll: false, dom: true });
+      }
+    }
+    blip.folded.value = folded;
+  }
+
+  /** Whether a blip is in a reply (of a reply...) to another blip. */
+  private isBelow(blipId: string, ancestorId: string): boolean {
+    return this.replyThreads(ancestorId).some((threadId) => this.isInThread(blipId, threadId));
   }
 
   private scheduleFlush(): void {
@@ -440,9 +493,12 @@ export class ConversationStore implements FlatTree {
         if (blipVm === undefined) {
           blipVm = new BlipVM(blip.id, thread.id);
           blipVm.unread.value = this.reading.isUnread(blip.id);
+          blipVm.folded.value = this.storedFolded(blipVm);
           this.blips.set(blip.id, blipVm);
-        } else {
+        } else if (blipVm.threadId !== thread.id) {
+          // Moved: a message is folded in the root thread only.
           blipVm.threadId = thread.id;
+          blipVm.folded.value = this.storedFolded(blipVm);
         }
         if (isNew || dirty.has(blip.id)) {
           const replies: ReplyRef[] = [];
@@ -543,6 +599,10 @@ export class ConversationStore implements FlatTree {
       for (const listener of [...listeners]) {
         listener({ op, local });
       }
+    }
+    // The line of a folded message shows the start of its text.
+    if (this.blips.get(blipId)?.folded.peek() === true) {
+      this.bumpMeta(blipId);
     }
   }
 
@@ -710,6 +770,7 @@ export class ConversationStore implements FlatTree {
       return;
     }
     blip.needView.value = true;
+    let top = blip;
     let threadId: string | null = blip.threadId;
     for (let guard = 0; threadId !== null && threadId !== ROOT_THREAD && guard < 1000; guard++) {
       const thread = this.threads.get(threadId);
@@ -724,8 +785,20 @@ export class ConversationStore implements FlatTree {
         break;
       }
       parent.needView.value = true;
+      top = parent;
       threadId = parent.threadId;
     }
+    // A reply inside a folded message: the message is unfolded. The folded
+    // message itself can hold the focus frame as it is.
+    if (top !== blip && top.folded.peek()) {
+      this.setFolded(top.id, false);
+    }
+  }
+
+  /** Puts the focus frame on a blip and shows it in full, unfolding it. */
+  private show(blipId: string): void {
+    this.setFolded(blipId, false);
+    this.focus(blipId);
   }
 
   /** `moveUp`: to the previous blip in the order. */
@@ -760,7 +833,7 @@ export class ConversationStore implements FlatTree {
     }
     const next = this.reader.next(focused);
     if (next !== null) {
-      this.focus(next);
+      this.show(next);
     } else {
       this.focusPrevious();
     }
@@ -775,7 +848,7 @@ export class ConversationStore implements FlatTree {
     }
     const previous = this.reader.previous(focused);
     if (previous !== null) {
-      this.focus(previous);
+      this.show(previous);
     }
   }
 
@@ -794,9 +867,35 @@ export class ConversationStore implements FlatTree {
       return;
     }
     const wasRead = this.reader.isRead(root);
-    this.focus(root);
+    this.show(root);
     if (wasRead) {
       this.focusNext();
+    }
+  }
+
+  /** The first unread blip in reading order (collapsed content included), or null. */
+  firstUnread(): string | null {
+    const root = this.rootBlip;
+    if (root === null) {
+      return null;
+    }
+    return this.reader.isRead(root) ? this.reader.next(root) : root;
+  }
+
+  /**
+   * A wave that was just opened shows where the user stopped reading: the
+   * focus frame goes to the first unread blip, at the top of the view. The
+   * keyboard focus stays where it is (the list of waves). Nothing happens
+   * if all is read or a blip already has the focus frame.
+   */
+  openAtUnread(): void {
+    this.flush();
+    if (this.focusedId.peek() !== null || this.editingId.peek() !== null) {
+      return;
+    }
+    const unread = this.firstUnread();
+    if (unread !== null) {
+      this.focus(unread, { scroll: true, dom: false, block: "start" });
     }
   }
 
@@ -814,7 +913,7 @@ export class ConversationStore implements FlatTree {
       }
     }
     if (best !== null) {
-      this.focus(best);
+      this.show(best);
     }
   }
 
@@ -828,6 +927,7 @@ export class ConversationStore implements FlatTree {
       return;
     }
     this.endSession();
+    this.setFolded(blipId, false);
     this.focus(blipId, { scroll: true, dom: false });
     this.sessionChanged = false;
     this.rootLine = this.isRootBlip(blipId) ? this.firstLine() : null;
@@ -1152,7 +1252,7 @@ export class ConversationStore implements FlatTree {
 
   /** `CollapsePresenter.toggle`, remembered in the supplement. */
   toggleCollapsed(threadId: string): void {
-    this.setCollapsed(threadId, !this.isCollapsed(threadId));
+    this.setCollapsed(threadId, !(this.threads.get(threadId)?.collapsed.peek() ?? false));
   }
 
   setCollapsed(threadId: string, collapsed: boolean): void {
@@ -1177,6 +1277,103 @@ export class ConversationStore implements FlatTree {
         ),
       ),
     );
+  }
+
+  // ---- folding ----
+  //
+  // A message of the root thread can be folded to one line that stands for
+  // it and its replies. Not in the original. The fold is the user's own and
+  // is kept where the states of threads are, in the supplement, under the
+  // blip's id (blip ids and thread ids do not meet), so it follows the user
+  // to their other devices.
+
+  /** Whether a message can be folded: it is in the root thread. */
+  canFold(blipId: string): boolean {
+    return this.blips.get(blipId)?.threadId === ROOT_THREAD;
+  }
+
+  toggleFolded(blipId: string): void {
+    this.setFolded(blipId, !(this.blips.get(blipId)?.folded.peek() ?? false));
+  }
+
+  /** Folds or unfolds a message. The message being edited is not folded. */
+  setFolded(blipId: string, folded: boolean): void {
+    this.setFoldedAll([blipId], folded);
+  }
+
+  /** Folds or unfolds every message of the root thread. */
+  foldAll(folded: boolean): void {
+    this.flush();
+    this.setFoldedAll(this.threadBlips(ROOT_THREAD), folded);
+  }
+
+  private setFoldedAll(blipIds: readonly string[], folded: boolean): void {
+    const changed: string[] = [];
+    batch(() => {
+      for (const blipId of blipIds) {
+        const blip = this.blips.get(blipId);
+        if (blip === undefined || blip.threadId !== ROOT_THREAD || blip.folded.peek() === folded) {
+          continue;
+        }
+        this.applyFolded(blip, folded);
+        if (blip.folded.peek() === folded) {
+          changed.push(blipId);
+          // The message is drawn anew: the keyboard focus stays on it.
+          if (blip.focused.peek()) {
+            blip.focusRequest.value = { scroll: true, dom: true };
+          }
+        }
+      }
+    });
+    if (changed.length === 0) {
+      return;
+    }
+    this.guard(() =>
+      this.wave.writeSupplement((s) => {
+        for (const blipId of changed) {
+          // Unfolded is the state of a message nothing is kept for.
+          s.setThreadState(this.waveletId, blipId, folded ? ThreadState.Collapsed : null);
+        }
+      }),
+    );
+  }
+
+  /** How many messages of the root thread there are, and how many are folded. */
+  foldCounts(): { total: number; folded: number } {
+    const ids = this.threads.get(ROOT_THREAD)?.blipIds.value ?? [];
+    let folded = 0;
+    for (const id of ids) {
+      if (this.blips.get(id)?.folded.value === true) {
+        folded++;
+      }
+    }
+    return { total: ids.length, folded };
+  }
+
+  /** The replies to a message, replies to them included, and how many are unread. */
+  replyCounts(blipId: string): { total: number; unread: number } {
+    let total = 0;
+    let unread = 0;
+    for (const reply of this.blips.get(blipId)?.replies.value ?? []) {
+      const thread = this.threads.get(reply.threadId);
+      if (thread !== undefined) {
+        total += thread.total.value;
+        unread += thread.unread.value;
+      }
+    }
+    return { total, unread };
+  }
+
+  /** The start of a message's text, for the line of a folded message. */
+  summaryOf(blipId: string): string {
+    let text: string | null = null;
+    try {
+      text = this.wave.blipText(blipId, this.target);
+    } catch {
+      text = null;
+    }
+    const line = (text ?? "").split("\n").find((l) => l.trim() !== "") ?? "";
+    return line.trim().slice(0, 240);
   }
 
   /** Whether a blip is in a thread or in a reply (of a reply...) to one of its blips. */

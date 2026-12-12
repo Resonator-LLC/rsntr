@@ -18,6 +18,9 @@ import { AppLog } from "../waveapps/AppLog";
 import { ConfirmDialog, Dialog } from "./Dialog";
 import { WaveLinkDialog } from "./WaveLinkDialog";
 import {
+  ChevronIcon,
+  FoldAllIcon,
+  UnfoldAllIcon,
   ArchiveIcon,
   AttachIcon,
   CheckAllIcon,
@@ -53,6 +56,7 @@ import { Popup } from "./Popup";
 import { ROOT_THREAD } from "./traversal";
 import { editorToolbar } from "./viewFactory";
 import { formatBytes } from "../editor/render";
+import { pasteAsFiles } from "../editor/paste";
 
 function useUi(): WaveUi {
   const ui = useContext(WaveUiContext);
@@ -731,6 +735,9 @@ export function TagsBar() {
 
 // ---- toolbars ----
 
+/** Fold all is offered from this many messages in the conversation. */
+const FOLD_ALL_FROM = 3;
+
 /** The read-mode toolbar (`ViewToolbar`: Recent, Next unread, Previous, Next), plus archive and read state. */
 function ViewToolbar({ tools }: { tools?: ComponentChildren }) {
   const ui = useUi();
@@ -739,6 +746,10 @@ function ViewToolbar({ tools }: { tools?: ComponentChildren }) {
   const followed = store.followed.value;
   const trashed = store.trashed.value;
   const unread = store.threads.get(ROOT_THREAD)?.unread.value ?? 0;
+  // Folding all is offered where there is something to gain by it.
+  const folds = store.foldCounts();
+  const canFoldAll = ui.zoom.value === null && folds.total >= FOLD_ALL_FROM;
+  const unfoldAll = folds.folded === folds.total;
   return (
     <div class="wave-toolbar" role="toolbar" aria-label="Wave">
       <button type="button" class="btn btn-ghost wave-tool" onClick={() => store.focusMostRecent()}>
@@ -762,6 +773,19 @@ function ViewToolbar({ tools }: { tools?: ComponentChildren }) {
         <DownIcon />
         <span class="wave-tool-label wave-tool-label-wide">Next</span>
       </button>
+      {canFoldAll ? (
+        <button
+          type="button"
+          class="btn btn-ghost wave-tool"
+          data-action={unfoldAll ? "unfold-all" : "fold-all"}
+          aria-label={unfoldAll ? "Unfold all" : "Fold all"}
+          title={unfoldAll ? "Unfold every message" : "Fold every message to one line"}
+          onClick={() => store.foldAll(!unfoldAll)}
+        >
+          {unfoldAll ? <UnfoldAllIcon /> : <FoldAllIcon />}
+          <span class="wave-tool-label wave-tool-label-fold">{unfoldAll ? "Unfold all" : "Fold all"}</span>
+        </button>
+      ) : null}
       <span class="wave-toolbar-gap" />
       <button
         type="button"
@@ -843,7 +867,7 @@ function EditingToolbar() {
       const file = input.files?.[0];
       input.remove();
       if (file !== undefined) {
-        ui.dialog.value = { kind, file };
+        ui.dialog.value = kind === "attachment" ? { kind, files: [file] } : { kind, file };
       }
     });
     input.addEventListener("cancel", () => input.remove());
@@ -851,6 +875,7 @@ function EditingToolbar() {
     input.click();
   };
   const onInsertAttachment = (): void => chooseFile("attachment");
+  const canPaste = typeof navigator !== "undefined" && typeof navigator.clipboard?.read === "function";
   const onInsertApp = ui.apps !== null && ui.attachments !== null ? (): void => chooseFile("app") : undefined;
   const onInsertInlineReply = (): void => store.inlineReplyAtCaret();
   const onLinkWave =
@@ -867,6 +892,7 @@ function EditingToolbar() {
         <EditorToolbar
           view={view}
           onInsertAttachment={onInsertAttachment}
+          {...(canPaste ? { onPaste: () => void pasteClipboard(ui) } : {})}
           {...(onInsertApp !== undefined ? { onInsertApp } : {})}
           onInsertInlineReply={onInsertInlineReply}
           {...(onLinkWave !== undefined ? { onLinkWave } : {})}
@@ -883,6 +909,18 @@ function EditingToolbar() {
         <AttachIcon />
         <span class="wave-tool-label">Attachment</span>
       </button>
+      {canPaste ? (
+        <button
+          type="button"
+          class="btn btn-ghost wave-tool"
+          data-action="paste-clipboard"
+          title="Paste what is in the clipboard: text, or an image as an attachment"
+          onClick={() => void pasteClipboard(ui)}
+        >
+          <PasteIcon />
+          <span class="wave-tool-label">Paste</span>
+        </button>
+      ) : null}
       <button type="button" class="btn btn-ghost wave-tool" data-action="inline-reply" onClick={onInsertInlineReply}>
         <InlineReplyIcon />
         <span class="wave-tool-label">Inline reply</span>
@@ -960,6 +998,18 @@ export function BlipMenu() {
             <DeleteIcon />
             Delete
           </button>
+          {ui.zoom.value === null && store.canFold(blipId) ? (
+            <button
+              type="button"
+              class="menu-item"
+              role="menuitem"
+              data-action="fold"
+              onClick={act(() => store.toggleFolded(blipId))}
+            >
+              <ChevronIcon />
+              {store.blips.get(blipId)?.folded.value === true ? "Unfold" : "Fold"}
+            </button>
+          ) : null}
           <button
             type="button"
             class="menu-item"
@@ -1162,62 +1212,160 @@ function LinkDialog({ blipId, onClose }: { blipId: string | null; onClose: () =>
 }
 
 /**
- * The upload of a chosen file (after `AttachmentPopupWidget`, without its
- * form: the file comes from the system's chooser): uploads it, inserts it
- * at the caret and closes; stays open only to say why that failed.
+ * The upload of chosen or pasted files (after `AttachmentPopupWidget`,
+ * without its form): uploads them one after another, inserts each at the
+ * caret and closes; stays open only to say which of them failed and why.
  */
-function AttachmentDialog({ file, onClose }: { file: File; onClose: () => void }) {
+function AttachmentDialog({ files, onClose }: { files: readonly File[]; onClose: () => void }) {
   const ui = useUi();
-  const [error, setError] = useState<string | null>(null);
+  const [current, setCurrent] = useState(0);
+  const [errors, setErrors] = useState<readonly string[] | null>(null);
   useEffect(() => {
+    let cancelled = false;
     const attachments = ui.attachments;
     const view = ui.store.editingView.peek();
     if (attachments === null || view === null) {
-      setError("Error! The message is no longer being edited.");
+      setErrors(["Error! The message is no longer being edited."]);
       return;
     }
-    const attachmentId = ui.newAttachmentId();
-    attachments.upload(attachmentId, file, file.name).then(
-      () => {
+    void (async () => {
+      const failed: string[] = [];
+      for (const [index, file] of files.entries()) {
+        if (cancelled) {
+          return;
+        }
+        setCurrent(index);
+        const attachmentId = ui.newAttachmentId();
+        try {
+          await attachments.upload(attachmentId, file, file.name);
+        } catch (failure) {
+          if (failure instanceof Error && (failure as { status?: number }).status === 413) {
+            failed.push(`"${file.name}" (${formatBytes(file.size)}) is too large to attach here.`);
+          } else {
+            const detail = failure instanceof Error && failure.message !== "" ? `: ${failure.message}` : "";
+            failed.push(`Error! The upload of "${file.name}" failed${detail}`);
+          }
+          continue;
+        }
+        if (cancelled) {
+          return;
+        }
         // The session may have ended or moved on while the file went up.
         if (ui.store.editingView.peek() !== view) {
-          setError("The file was uploaded, but the message is no longer being edited.");
-          return;
+          failed.push("The file was uploaded, but the message is no longer being edited.");
+          break;
         }
         view.exec({ type: "insertAttachment", attachmentId, caption: baseFileName(file.name) });
+      }
+      if (cancelled) {
+        return;
+      }
+      if (failed.length === 0) {
         onClose();
-      },
-      (failure: unknown) => {
-        if (failure instanceof Error && (failure as { status?: number }).status === 413) {
-          setError(`"${file.name}" (${formatBytes(file.size)}) is too large to attach here.`);
-          return;
-        }
-        const detail = failure instanceof Error && failure.message !== "" ? `: ${failure.message}` : "";
-        setError(`Error! The upload failed${detail}`);
-      },
-    );
+      } else {
+        setErrors(failed);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
+  const file = files[current];
   return (
     <Dialog title="Upload attachment" onClose={onClose}>
       <div class="dialog-body">
-        {error === null ? (
+        {errors === null ? (
           <div class="wave-upload-status" role="status">
             <span class="wave-spinner" aria-hidden="true" />
-            Uploading {baseFileName(file.name)}...
+            Uploading {files.length > 1 ? `${current + 1} of ${files.length}: ` : ""}
+            {file !== undefined ? baseFileName(file.name) : ""}...
           </div>
         ) : (
           <div class="notice notice-error" role="alert">
-            {error}
+            {errors.map((error) => (
+              <div key={error}>{error}</div>
+            ))}
           </div>
         )}
       </div>
       <div class="dialog-actions">
         <button type="button" class="btn" onClick={onClose}>
-          {error === null ? "Cancel" : "Close"}
+          {errors === null ? "Cancel" : "Close"}
         </button>
       </div>
     </Dialog>
   );
+}
+
+/** Something to tell the user, with a button to close it. */
+function NoteDialog({ title, text, onClose }: { title: string; text: string; onClose: () => void }) {
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <div class="dialog-body">
+        <div class="notice" role="alert">
+          {text}
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** The file name of a pasted image without one: `pasted-image.png`. */
+function pastedName(type: string): string {
+  const ext = /^image\/([a-z0-9]+)/.exec(type)?.[1] ?? "png";
+  return `pasted-image.${ext === "jpeg" ? "jpg" : ext}`;
+}
+
+/**
+ * The "Paste" button: what the system clipboard holds goes into the message
+ * being edited, images as attachments and text as a paste of it. (Browsers
+ * give copied files to a paste by key only, not to this.)
+ */
+async function pasteClipboard(ui: WaveUi): Promise<void> {
+  const view = ui.store.editingView.peek();
+  if (view === null) {
+    return;
+  }
+  const note = (text: string): void => {
+    ui.dialog.value = { kind: "note", title: "Paste", text };
+  };
+  let items: ClipboardItems;
+  try {
+    items = await navigator.clipboard.read();
+  } catch {
+    note("The clipboard could not be read. Allow it for this site, or paste with the keyboard.");
+    return;
+  }
+  const files: File[] = [];
+  let html = "";
+  let text = "";
+  for (const item of items) {
+    const image = item.types.find((type) => type.startsWith("image/"));
+    if (image !== undefined) {
+      files.push(new File([await item.getType(image)], pastedName(image), { type: image }));
+    }
+    if (html === "" && item.types.includes("text/html")) {
+      html = await (await item.getType("text/html")).text();
+    }
+    if (text === "" && item.types.includes("text/plain")) {
+      text = await (await item.getType("text/plain")).text();
+    }
+  }
+  if (ui.store.editingView.peek() !== view) {
+    return;
+  }
+  if (ui.attachments !== null && pasteAsFiles(files.length, html)) {
+    ui.dialog.value = { kind: "attachment", files };
+  } else if (html !== "" || text !== "") {
+    view.exec({ type: "paste", html, text });
+  } else {
+    note("There is nothing in the clipboard that can be pasted here.");
+  }
 }
 
 /** A random gadget id: 12 bytes, base64url. */
@@ -1343,7 +1491,9 @@ export function Dialogs() {
     case "share":
       return <ShareDialog onClose={close} />;
     case "attachment":
-      return <AttachmentDialog file={dialog.file} onClose={close} />;
+      return <AttachmentDialog files={dialog.files} onClose={close} />;
+    case "note":
+      return <NoteDialog title={dialog.title} text={dialog.text} onClose={close} />;
     case "app":
       return <InsertAppDialog file={dialog.file} onClose={close} />;
     case "appLog":

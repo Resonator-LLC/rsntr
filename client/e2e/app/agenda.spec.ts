@@ -232,9 +232,8 @@ test("unread waves: listed in the Agenda, opened beside it as a wave", async ({ 
   await expect(page.locator(".app-main .wave-title")).toHaveText("Lunch plans");
   // No jump to an item on a wave that is none.
   await expect(page.locator("[data-action=open-as-item]")).toHaveCount(0);
-  // Read (a click on the blip): it leaves the section.
-  await expect(page.locator(".blip-unread")).toHaveCount(1);
-  await page.locator(".blip .doc").first().click();
+  // It opens at its unread message, which is read by that: it leaves the section.
+  await expect(page.locator(".blip-focused")).toHaveCount(1);
   await expect(page.locator(".blip-unread")).toHaveCount(0);
   await expect(wave).toHaveCount(0, { timeout: 20_000 });
   await a.context.close();

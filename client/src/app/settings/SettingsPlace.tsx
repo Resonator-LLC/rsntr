@@ -76,6 +76,22 @@ export function SettingsPlace({ services }: { services: AppServices }) {
           services.profiles.put({ address: profile.address, name: profile.name, imageUrl: profile.imageUrl })
         }
         onClose={nav.goHome}
+        // Device mode: the app around the node signs in; nothing to sign out of.
+        onSignOut={
+          session.onDevice
+            ? undefined
+            : () => {
+                if (
+                  session.hasUnsavedWork() &&
+                  !window.confirm("Some changes have not been saved yet. Sign out anyway?")
+                ) {
+                  return;
+                }
+                // Whoever signs in next starts at the waves, not here. After
+                // the session ended, so the list is not asked for in between.
+                void session.signOut().finally(() => nav.goHome());
+              }
+        }
       />
     </main>
   );

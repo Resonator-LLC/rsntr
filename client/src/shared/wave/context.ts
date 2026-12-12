@@ -25,7 +25,8 @@ export type DialogState =
   /** The people of the wave, its link and whether anyone can read it. */
   | { readonly kind: "share" }
   | { readonly kind: "removeSelf"; readonly address: string }
-  | { readonly kind: "attachment"; readonly file: File }
+  | { readonly kind: "attachment"; readonly files: readonly File[] }
+  | { readonly kind: "note"; readonly title: string; readonly text: string }
   | { readonly kind: "app"; readonly file: File }
   | { readonly kind: "appLog"; readonly gadgetId: string; readonly name: string };
 

@@ -315,6 +315,33 @@ describe("opening a wave at the first unread message", () => {
     t.store.openAtUnread();
     expect(t.store.focusedId.value).toBe(bobs);
     expect(folded(t, bobs)).toBe(true);
+    expect(t.store.firstUnread()).toBe(bobs);
+    t.store.focus(t.first);
+    expect(t.store.firstUnread()).toBe(bobs);
+    t.store.focus(bobs);
+    t.store.nextUnread();
+    expect(folded(t, bobs)).toBe(false);
+    expect(t.store.firstUnread()).toBeNull();
+    t.store.setFolded(bobs, true);
+    expect(t.alice.readingBlip()).toBeNull();
+    t.store.toggleFolded(bobs);
+    expect(t.alice.readingBlip()?.blipId).toBe(bobs);
+  });
+
+  test("folding around a focused reply leaves its unseen parent unread", () => {
+    const s = setup(16);
+    const parent = s.bob.appendBlip({ text: "Preview\nMore text" });
+    const child = s.bob.reply(parent, { text: "Reply" }).blipId;
+    s.loop.runFor(2000);
+    s.store.flush();
+    s.store.focus(child);
+    s.store.setFolded(parent, true);
+    expect(s.store.focusedId.value).toBe(parent);
+    expect(s.alice.readingBlip()).toBeNull();
+    expect(s.store.firstUnread()).toBe(parent);
+    s.store.dispose();
+    expect(s.alice.supplement.isUnread(s.store.waveletId, parent)).toBe(true);
+    expect(s.failures()).toEqual([]);
   });
 
   test("a message that already has the focus frame keeps it", () => {

@@ -317,7 +317,7 @@ export class ConversationStore implements FlatTree {
     }
     this.disposed = true;
     const focused = this.focusedId.peek();
-    if (focused !== null && this.blips.has(focused)) {
+    if (focused !== null && this.blips.get(focused)?.folded.peek() === false) {
       // The focus frame goes away with the panel: reading stops.
       this.guard(() => this.reader.onFocusMoved(focused, null));
     }
@@ -431,10 +431,17 @@ export class ConversationStore implements FlatTree {
       }
       const focused = this.focusedId.peek();
       if (focused !== null && this.isBelow(focused, blip.id)) {
+        // Move straight to the preview without briefly reading its parent.
+        blip.folded.value = true;
         this.focus(blip.id, { scroll: false, dom: true });
+        return;
       }
     }
     blip.folded.value = folded;
+    // A one-line preview does not count as reading the message.
+    if (this.focusedId.peek() === blip.id) {
+      this.guard(() => this.reader.onFocusMoved(folded ? blip.id : null, folded ? null : blip.id));
+    }
   }
 
   /** Whether a blip is in a reply (of a reply...) to another blip. */
@@ -760,7 +767,8 @@ export class ConversationStore implements FlatTree {
     if (this.editingId.peek() !== null) {
       this.endSession();
     }
-    this.guard(() => this.reader.onFocusMoved(old, blipId));
+    const leaving = old !== null && this.blips.get(old)?.folded.peek() ? null : old;
+    this.guard(() => this.reader.onFocusMoved(leaving, blip.folded.peek() ? null : blipId));
   }
 
   /** Makes sure a blip is on screen: its ancestors are expanded and rendered. */
@@ -829,6 +837,10 @@ export class ConversationStore implements FlatTree {
     this.flush();
     const focused = this.focusedId.peek();
     if (focused === null) {
+      return;
+    }
+    if (this.blips.get(focused)?.folded.peek() && !this.reader.isRead(focused)) {
+      this.show(focused);
       return;
     }
     const next = this.reader.next(focused);

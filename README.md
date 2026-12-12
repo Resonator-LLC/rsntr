@@ -48,6 +48,8 @@ contrast and the other accessibility choices, and how dense the wave list
 is. In a long wave, a message folds to one line with its replies (the
 arrow before its author, or Fold all in the toolbar); the folds are your own and
 follow you to your other devices. A wave opens at its first unread message.
+A folded preview stays unread until you expand it. Next unread expands
+the focused preview first if it is unread.
 While writing, paste puts in what the clipboard holds: text, or an image, a
 screenshot or copied files as attachments (the Paste button of the toolbar
 takes text and images).

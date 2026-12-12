@@ -1,0 +1,19 @@
+[Unit]
+Description=mailbot, the bridge between e-mail and Resonator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=mailbot
+ExecStart=/usr/local/bin/mailbot --config /etc/mailbot/mailbot.toml
+Environment=RUST_LOG=info
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/mailbot
+
+[Install]
+WantedBy=multi-user.target

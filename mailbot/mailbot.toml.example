@@ -1,0 +1,33 @@
+# mailbot configuration. Passwords and the token are in files of their
+# own (mode 600), named here.
+
+database = "/var/lib/mailbot/mailbot.db"
+# Seconds between the thumbs-up and the sending; removing the thumbs-up in
+# that time cancels.
+undo_seconds = 10
+
+[node]
+url = "https://example.com"
+address = "mail@example.com"
+token_file = "/etc/mailbot/robot.token"
+
+[[mailbox]]
+owner = "alice@example.com"
+address = "alice@mail.example.org"
+name = "Alice Example"
+# "wave-per-thread": a wave per mail thread.
+# "single-wave": one wave, a thread under each first mail.
+mode = "wave-per-thread"
+sent_folder = "Sent"
+imap = { host = "imap.example.org", port = 993, user = "alice", password_file = "/etc/mailbot/alice.password" }
+smtp = { host = "smtp.example.org", port = 465, user = "alice", password_file = "/etc/mailbot/alice.password" }
+
+[[mailbox]]
+owner = "bob@example.com"
+address = "bob@gmail.com"
+mode = "single-wave"
+sent_folder = "[Gmail]/Sent Mail"
+# Gmail keeps the copy of sent mail itself.
+save_sent = false
+imap = { host = "imap.gmail.com", user = "bob@gmail.com", password_file = "/etc/mailbot/bob.password" }
+smtp = { host = "smtp.gmail.com", port = 587, tls = "starttls", user = "bob@gmail.com", password_file = "/etc/mailbot/bob.password" }

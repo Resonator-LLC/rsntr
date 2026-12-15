@@ -1,0 +1,5 @@
+New in this version:
+- Images and videos show inside messages; drop or paste files and images into a message.
+- Long messages fold, and a wave opens at the first unread message.
+- The wave's controls scroll with the messages; "New message" stays in reach.
+- Fixes for reminders, reconnecting, and opening links and notifications.

@@ -241,6 +241,7 @@ jobs:
           (umask 077 && printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/play.json")
           PLAY_SERVICE_ACCOUNT_JSON_FILE="$RUNNER_TEMP/play.json" \
             PLAY_TRACK="${{ vars.PLAY_TRACK || 'alpha' }}" PLAY_STATUS="${{ vars.PLAY_STATUS || 'draft' }}" \
+            PLAY_NOTES="$(cat apps/android/release-notes.txt)" \
             bash deploy/play-upload.sh apps/android/app/build/outputs/bundle/release/app-release.aab \
             "${{ needs.create-release.outputs.version }}"
       - run: rm -f "$RUNNER_TEMP/upload.jks" "$RUNNER_TEMP/play.json"

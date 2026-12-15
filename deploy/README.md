@@ -200,7 +200,8 @@ closed testing track (`alpha`) of `am.resonator.client.android`, next to
 the iOS job's TestFlight upload. The release is left as a draft, which
 Play requires until the app has passed its first review; after that set
 the repository variable `PLAY_STATUS` to `completed`. The variable
-`PLAY_TRACK` names another track. It uses `deploy/play-upload.sh` (the Play
+`PLAY_TRACK` names another track. What is new, as testers see it, is the
+text of `apps/android/release-notes.txt`: update it before tagging. It uses `deploy/play-upload.sh` (the Play
 Developer API with curl, openssl and jq). The step is skipped unless the
 Android signing secrets and `PLAY_SERVICE_ACCOUNT_JSON` are set.
 

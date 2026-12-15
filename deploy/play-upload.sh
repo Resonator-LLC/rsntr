@@ -9,6 +9,8 @@
 # PLAY_TRACK     default internal
 # PLAY_STATUS    default completed; Play wants draft while the app itself
 #                is still a draft (never published on any track)
+# PLAY_NOTES     what is new, in English, shown to testers (500 characters
+#                at most); none when empty
 # NAME is the release name shown in the console (e.g. the version).
 # A bundle whose versionCode Play already has is reported and skipped, so
 # a release can be built again.
@@ -72,7 +74,10 @@ fi
 version_code=$(jq -er .versionCode <<<"$out")
 
 release=$(jq -cn --arg track "$track" --arg code "$version_code" --arg status "$status" --arg name "$name" \
-  '{track: $track, releases: [{versionCodes: [$code], status: $status} + (if $name == "" then {} else {name: $name} end)]}')
+  --arg notes "${PLAY_NOTES:-}" \
+  '{track: $track, releases: [{versionCodes: [$code], status: $status}
+    + (if $name == "" then {} else {name: $name} end)
+    + (if $notes == "" then {} else {releaseNotes: [{language: "en-US", text: $notes}]} end)]}')
 call PUT "$base/edits/$edit/tracks/$track" -H 'Content-Type: application/json' -d "$release" >/dev/null || { abort; exit 1; }
 call POST "$base/edits/$edit:commit" >/dev/null || { abort; exit 1; }
 echo "uploaded versionCode $version_code of $package to the $track track ($status)"

@@ -16,7 +16,7 @@ RELAY_HOST=${RELAY_HOST:-rly.rsntr.net}
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq caddy ufw unattended-upgrades sqlite3 rsync >/dev/null
+apt-get install -y -qq caddy ufw unattended-upgrades sqlite3 rsync python3 >/dev/null
 
 for user in resonator resonator-push iroh-relay; do
   id "$user" >/dev/null 2>&1 || useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin "$user"

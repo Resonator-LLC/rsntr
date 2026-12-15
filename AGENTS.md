@@ -67,6 +67,9 @@ cd client && npx playwright install chromium webkit && \
   many widths. Run it after adding a projection or anything to the top
   bar.
 
+- The deploy and backup scripts have tests with mock commands (CI runs
+  them): `bash deploy/tests/run.sh`. Run them after changing `deploy/`.
+
 - Build `client/dist` before building the binary or the apps; it is
   embedded at compile time (without it a placeholder page is served).
 - Run a local server: `cargo run -p resonator -- --domain localhost

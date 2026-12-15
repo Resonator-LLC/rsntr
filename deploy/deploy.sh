@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Builds the binaries here and installs them on the host of the official
-# servers: tests first, the old binaries kept as .prev, a health check
-# after the restart, and the old binaries back if it fails.
+# servers: tests first, then host-deploy.sh on the host. There the new
+# binaries are checked before anything stops, each database is copied, the
+# old binaries are kept as .prev, and a failed stop, copy, install, start
+# or health check puts the old version back (and, where the old binary
+# cannot open a migrated database, the copy of the database).
+# Exit status: 1 failed and the old version runs again, 2 failed and the
+# services need a person.
 #
 #   deploy/deploy.sh root@rsntr.net            # resonator and resonator-push
 #   SKIP_TESTS=1 deploy/deploy.sh root@host    # when the tests just passed
@@ -21,33 +26,9 @@ if [[ "${SKIP_TESTS:-0}" != 1 ]]; then
   CARGO_INCREMENTAL=0 cargo test --workspace --quiet
 fi
 CARGO_INCREMENTAL=0 cargo build --release -p resonator -p resonator-push
-scp -q target/release/resonator target/release/resonator-push "$host:/tmp/"
+(cd target/release && sha256sum resonator resonator-push >SHA256SUMS)
 
-ssh "$host" INSTANCES="'$INSTANCES'" bash -s <<'SH'
-set -euo pipefail
-units="resonator-push"
-for i in $INSTANCES; do units+=" resonator@${i%%:*}"; done
-for bin in resonator resonator-push; do
-  [ -f /usr/local/bin/$bin ] && cp -p /usr/local/bin/$bin /usr/local/bin/$bin.prev
-  install -m 755 /tmp/$bin /usr/local/bin/$bin.new && mv /usr/local/bin/$bin.new /usr/local/bin/$bin
-  rm -f /tmp/$bin
-done
-systemctl restart $units
-
-healthy() {
-  for i in $INSTANCES; do
-    curl -fs "http://127.0.0.1:${i##*:}/healthz" >/dev/null || return 1
-  done
-  curl -fs http://127.0.0.1:9900/health >/dev/null
-}
-for _ in $(seq 20); do
-  if healthy; then echo "deployed: $(/usr/local/bin/resonator --version)"; exit 0; fi
-  sleep 0.5
-done
-echo "health check failed; rolling back" >&2
-for bin in resonator resonator-push; do
-  [ -f /usr/local/bin/$bin.prev ] && mv /usr/local/bin/$bin.prev /usr/local/bin/$bin
-done
-systemctl restart $units
-exit 1
-SH
+stage=$(ssh "$host" mktemp -d /var/tmp/resonator-deploy.XXXXXX)
+[[ "$stage" == /var/tmp/resonator-deploy.* ]] || { echo "no staging directory on $host" >&2; exit 1; }
+scp -q target/release/resonator target/release/resonator-push target/release/SHA256SUMS "$host:$stage/"
+ssh "$host" STAGE="'$stage'" INSTANCES="'$INSTANCES'" bash -s <"$root/deploy/host-deploy.sh"

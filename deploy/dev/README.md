@@ -56,17 +56,26 @@ The server uses the same systemd unit as the official servers
 On the host the deploy key can only run `resonator-dev-deploy`
 (`host/deploy-binary.sh`). It:
 
-1. checks the checksum and that the binary runs,
+1. checks the checksum and that the binary runs, and copies it next to
+   the installed one; a failure up to here changes nothing,
 2. stops the server and writes a snapshot of the database with the old
    binary (`resonator backup`, which is `VACUUM INTO`) to
    `/var/backups/resonator/1.rsntr.net/predeploy-<time>.db.gz`; the newest
    20 are kept,
 3. installs the new binary (the old one is kept as `resonator.prev`),
    starts the server and waits up to 30 s for `/healthz`,
-4. on failure puts the old binary back. If the old binary is not healthy
-   either (the new one may have migrated the schema, and an older build
-   does not open a newer schema), the database goes back to the snapshot,
-   and the failed database is kept in `failed-<time>/` next to it.
+4. on a failure of anything from step 2 on (the stop, the snapshot, the
+   install, the start, the health check) puts the old binary back and
+   starts the server again. If the old binary is not healthy either (the
+   new one may have migrated the schema, and an older build does not open
+   a newer schema), the database goes back to the snapshot, and the
+   failed database is kept in `failed-<time>/` next to it.
+
+The exit status is 1 when the old version runs again (`recovered: ...`)
+and 2 when the server needs a person (`NOT RECOVERED`). The script on
+the host is the copy `setup.sh` installed: after a change to
+`host/deploy-binary.sh`, copy `deploy/` to the host and run `setup.sh`
+again. Its tests run without a host: `bash deploy/tests/run.sh`.
 
 Data written by a failed build before the restore is lost. That is the
 price of keeping the server up.

@@ -1,5 +1,7 @@
 # The daily backup of resonator@<domain>: a consistent copy of the database
-# and the attachment files, each kept 14 days (deploy/resonator-backup.sh).
+# and the attachment files it names, 14 generations kept
+# (deploy/resonator-backup.sh). Exit status 3: the backup is there, but
+# some attachment rows do not match their live files.
 [Unit]
 Description=Back up the database and attachments of resonator@%i
 

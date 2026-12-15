@@ -44,7 +44,12 @@ export interface FilesStoreOptions {
   readonly report: (text: string) => void;
   /** Reads a file that is on the server; the default asks the attachment's address. */
   readonly fetchBlob?: (url: string) => Promise<Blob>;
+  /** The waits before asking the server again to let deleted files go. */
+  readonly retryDelaysMs?: readonly number[];
 }
+
+/** The waits between tries of a cleanup on the server. */
+const RETRY_DELAYS_MS: readonly number[] = [500, 2000];
 
 /** A name no file of the folder has: `a.txt`, `a (2).txt`, ... */
 export function freeFileName(taken: readonly string[], wanted: string): string {
@@ -191,9 +196,26 @@ export class FilesStore {
     } catch {
       return;
     }
-    if (item.waveId !== undefined) {
+    const waveId = item.waveId;
+    if (waveId !== undefined) {
       // Nobody is left on the wave: this takes its files off the server.
-      await this.options.client.api.deleteWave(item.waveId).catch(() => undefined);
+      const gone = await this.cleanup(() => this.options.client.api.deleteWave(waveId));
+      if (!gone) this.options.report("The folder is gone, but its files are still on the server.");
+    }
+  }
+
+  /** Tries a cleanup on the server a few times; false when it never worked. */
+  private async cleanup(work: () => Promise<void>): Promise<boolean> {
+    const delays = this.options.retryDelaysMs ?? RETRY_DELAYS_MS;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await work();
+        return true;
+      } catch {
+        const delay = delays[attempt];
+        if (delay === undefined || this.disposed) return false;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
     }
   }
 
@@ -307,7 +329,12 @@ export class FilesStore {
       return;
     }
     // The wave shows them no more: now the server lets them go.
-    await Promise.all(ids.map((id) => this.options.client.api.files.remove(id).catch(() => undefined)));
+    const gone = await Promise.all(ids.map((id) => this.cleanup(() => this.options.client.api.files.remove(id))));
+    if (gone.includes(false)) {
+      this.options.report(
+        ids.length === 1 ? "The file is still on the server." : "Some of the files are still on the server.",
+      );
+    }
   }
 
   private async blobOf(file: FileView): Promise<Blob> {

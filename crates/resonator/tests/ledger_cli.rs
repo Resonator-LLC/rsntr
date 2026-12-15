@@ -167,3 +167,75 @@ fn with_the_ledger_off_nothing_is_credited() {
         "the ledger is sound: 0 accounts, 0 entries\n"
     );
 }
+
+#[test]
+fn the_operator_lists_and_drops_outstanding_settlements() {
+    use resonator_server::storage::{AgentSettlement, SettlementEnding};
+    let dir = tempfile::tempdir().unwrap();
+    let config = set_up(
+        dir.path(),
+        "enabled = true\nunit_name = \"Credits\"\nunit_decimals = 2",
+    );
+    assert_eq!(
+        ok(&config, &["ledger", "settlements"]),
+        "no settlements are outstanding\n"
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let db =
+            Database::open(dir.path().join("resonator.db"), DatabaseOptions::default()).unwrap();
+        let store = db.robot_store();
+        for (reference, amount) in [("answer:aa:1", 250), ("answer:bb:1", -40)] {
+            store
+                .put_settlement(AgentSettlement {
+                    reference: reference.to_owned(),
+                    agent: "helper@example.com".to_owned(),
+                    owner: "gone@example.com".to_owned(),
+                    ending: SettlementEnding::Finished,
+                    prompt_tokens: 10,
+                    completion_tokens: 20,
+                    amount,
+                    created_at: 1,
+                    attempts: 0,
+                    last_error: None,
+                })
+                .await
+                .unwrap();
+        }
+        store
+            .fail_settlement("answer:aa:1", "no account gone@example.com")
+            .await
+            .unwrap();
+        db.close().await;
+    });
+    let out = ok(&config, &["ledger", "settlements"]);
+    assert!(out.starts_with("2 outstanding:\n"), "{out}");
+    assert!(
+        out.contains("answer:aa:1\n  owner gone@example.com"),
+        "{out}"
+    );
+    assert!(out.contains("give back 2.50 Credits"), "{out}");
+    assert!(out.contains("1 failed attempts"), "{out}");
+    assert!(
+        out.contains("last error: no account gone@example.com"),
+        "{out}"
+    );
+    assert!(out.contains("take 0.40 Credits"), "{out}");
+
+    assert!(
+        fails(&config, &["ledger", "drop-settlement", "answer:cc:1"])
+            .contains("no outstanding settlement")
+    );
+    assert!(ok(&config, &["ledger", "drop-settlement", "answer:aa:1"]).contains("dropped"));
+    let out = ok(&config, &["ledger", "settlements"]);
+    assert!(out.starts_with("1 outstanding:\n"), "{out}");
+    assert!(!out.contains("answer:aa:1"), "{out}");
+    // Dropping makes no entry.
+    assert_eq!(
+        ok(&config, &["ledger", "verify"]),
+        "the ledger is sound: 0 accounts, 0 entries\n"
+    );
+}

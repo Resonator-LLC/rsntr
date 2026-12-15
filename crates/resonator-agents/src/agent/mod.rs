@@ -228,6 +228,13 @@ struct Armed {
     wake: Arc<Notify>,
 }
 
+/// How often outstanding settlements are tried again while the server
+/// runs (see `charge`).
+const SETTLEMENT_RETRY_EVERY: Duration = Duration::from_secs(60);
+
+/// After this many failures a settlement waits for the next start.
+const SETTLEMENT_RETRY_ATTEMPTS: u32 = 30;
+
 /// State shared by all agents.
 struct Shared {
     config: AiConfig,
@@ -1406,6 +1413,7 @@ impl Agent {
             )
             .await;
         shared.metrics.active.fetch_sub(1, Ordering::Relaxed);
+        let mut settled = true;
         if let Some(charged) = &charged {
             let ending = match &outcome {
                 Outcome::Done => charge::Ending::Finished,
@@ -1414,7 +1422,15 @@ impl Agent {
                     charge::Ending::Nothing
                 }
             };
-            charge::settle(&shared.ledger, charged, ending, usage).await;
+            settled = charge::settle(
+                &shared.ledger,
+                &shared.store,
+                charged,
+                ending,
+                usage,
+                shared.now(),
+            )
+            .await;
         }
         let cancelled = matches!(outcome, Outcome::Cancelled);
         match outcome {
@@ -1431,6 +1447,13 @@ impl Agent {
         if !cancelled {
             // The answer is finished: notifications may go out.
             reactor.done_editing(&job.wave, &job.wavelet).await;
+        }
+        if !settled {
+            // Neither settled nor written down to be: the trigger stays
+            // unfinished, and the next start gives the answer back.
+            tracing::error!(agent = %self.address, wave = %job.wave,
+                            "an answer is not settled; its trigger stays open for the next start");
+            return;
         }
         self.finish_trigger(&job, TriggerState::Answering, Some(&blip))
             .await;
@@ -1854,6 +1877,7 @@ impl AgentRuntime {
         }
         let runtime = AgentRuntime { shared, agents };
         runtime.resume().await;
+        runtime.retry_settlements();
         Ok(runtime)
     }
 
@@ -1878,13 +1902,19 @@ impl AgentRuntime {
                 match trigger.state {
                     TriggerState::Pending => agent.enqueue(job),
                     TriggerState::Answering => {
-                        charge::refund_interrupted(
+                        let given_back = charge::refund_interrupted(
                             &self.shared.ledger,
+                            &self.shared.store,
                             agent.address.address(),
                             &agent.charge_prefix(&job),
                             trigger.updated_at,
+                            self.shared.now(),
                         )
                         .await;
+                        if !given_back {
+                            // Left as it is: the next start tries again.
+                            continue;
+                        }
                         if let Some(blip) = &trigger.response_blip_id {
                             let reactor = agent.reactor(0);
                             let _ = append(
@@ -1907,6 +1937,32 @@ impl AgentRuntime {
                 }
             }
         }
+        // After the triggers, which look at the newest ledger entry of an
+        // answer: what could not be settled when an answer ended.
+        charge::retry_outstanding(&self.shared.ledger, &self.shared.store, None).await;
+    }
+
+    /// While the server runs, tries from time to time to settle the
+    /// answers whose ledger entries could not be made.
+    fn retry_settlements(&self) {
+        if !self.shared.ledger.available() {
+            return;
+        }
+        let shared = Arc::clone(&self.shared);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = tokio::time::sleep(SETTLEMENT_RETRY_EVERY) => {}
+                    () = shared.shutdown.cancelled() => return,
+                }
+                charge::retry_outstanding(
+                    &shared.ledger,
+                    &shared.store,
+                    Some(SETTLEMENT_RETRY_ATTEMPTS),
+                )
+                .await;
+            }
+        });
     }
 
     pub fn metrics(&self) -> Arc<AgentMetrics> {

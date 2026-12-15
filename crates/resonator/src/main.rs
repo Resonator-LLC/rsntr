@@ -106,6 +106,17 @@ enum LedgerCommand {
     /// Check that for every account the entries add up to the balance.
     /// Fails, listing what is wrong, if they do not.
     Verify,
+    /// List the ledger entries still owed for agents' answers: the ones
+    /// that could not be made when an answer ended and are tried again.
+    Settlements,
+    /// Give up on one outstanding settlement: its entry will not be made.
+    /// For one the ledger refuses for good (see its error in
+    /// `ledger settlements`). Make the entry by hand with `ledger credit`
+    /// if the owner is owed.
+    DropSettlement {
+        /// The reference, as `ledger settlements` prints it.
+        reference: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -426,6 +437,52 @@ async fn ledger(
                     )
                     .into())
                 }
+            }
+            LedgerCommand::Settlements => {
+                let waiting = db.robot_store().settlements().await?;
+                if waiting.is_empty() {
+                    return Ok("no settlements are outstanding\n".to_owned());
+                }
+                let mut out = format!("{} outstanding:\n", waiting.len());
+                for s in waiting {
+                    // Above zero is owed to the owner, below is still to take.
+                    let what = if s.amount >= 0 {
+                        format!("give back {}", display_amount(s.amount, &config.ledger))
+                    } else {
+                        format!(
+                            "take {}",
+                            display_amount(s.amount.saturating_neg(), &config.ledger)
+                        )
+                    };
+                    out.push_str(&format!(
+                        "{}\n  owner {}, agent {}, {} ({}), since {}, {} failed attempts\n  \
+                         last error: {}\n",
+                        s.reference,
+                        s.owner,
+                        s.agent,
+                        what,
+                        s.ending.as_str(),
+                        s.created_at,
+                        s.attempts,
+                        s.last_error.as_deref().unwrap_or("none")
+                    ));
+                }
+                Ok(out)
+            }
+            LedgerCommand::DropSettlement { reference } => {
+                let store = db.robot_store();
+                if !store
+                    .settlements()
+                    .await?
+                    .iter()
+                    .any(|s| s.reference == reference)
+                {
+                    return Err(format!("no outstanding settlement '{reference}'").into());
+                }
+                store.remove_settlement(&reference).await?;
+                Ok(format!(
+                    "dropped the settlement '{reference}': its entry will not be made\n"
+                ))
             }
         }
     }

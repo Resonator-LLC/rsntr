@@ -275,6 +275,16 @@ plus `:refund` (or `:settle` for settling by tokens). If the server dies
 while an answer is being written, the next start finds the unsettled
 debit and credits it back.
 
+A settling entry that cannot be made when an answer ends (the database
+is busy, the account is gone) is not lost. What is owed is written to
+the table `agent_settlements` first: the debit's reference, how the
+answer ended, the tokens it used and the amount. The row is removed once
+the entry is made. Rows that stay are tried again at every start and
+once a minute while the server runs (after 30 failures only at a
+start); `last_error` says why the last attempt failed. The references
+make a repeated attempt change nothing. The operator lists the rows and
+gives up on one with the commands below.
+
 The debit's counterparty is the agent (`assistant@example.com`). The
 amount is not credited to anyone: it leaves the ledger.
 
@@ -292,6 +302,12 @@ resonator ledger balance alice
 
 # Check that for every account the entries add up to the balance.
 resonator ledger verify
+
+# List the entries still owed for agents' answers.
+resonator ledger settlements
+
+# Give up on one of them: its entry will not be made.
+resonator ledger drop-settlement answer:0123abcd:1
 ```
 
 - `credit` with a `--reference` is safe to run again: the second time
@@ -300,6 +316,13 @@ resonator ledger verify
   recorded balance, every balance row, and that the two entries of each
   transfer cancel out. It exits with a failure and lists what is wrong if
   anything is.
+- `settlements` prints, for each row of `agent_settlements`, the debit's
+  reference, the owner, the agent, what is owed (to give back or still to
+  take), how many attempts failed and the last error. It works with the
+  ledger off.
+- `drop-settlement` is for a row the ledger refuses for good, for example
+  when the owner's account is gone. Nothing is credited or taken. If the
+  owner is owed, make the entry by hand with `credit`.
 
 ## Backups
 

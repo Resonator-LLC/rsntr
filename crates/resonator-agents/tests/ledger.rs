@@ -377,6 +377,108 @@ async fn an_answer_cut_by_a_shutdown_is_given_back_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_settlement_the_ledger_refuses_is_made_once_after_a_restart() {
+    use resonator_model::id::ParticipantId;
+    // The fake reports 10 prompt and 5 completion tokens: a price of 20.
+    let price = || by_tokens(1_000_000, 2_000_000, 50);
+    let fake = FakeProvider::start().await;
+    let server = start_priced(&fake, price()).await;
+    let token = server.token("alice", &["read", "write"]).await;
+    credit(&server, ALICE, 100).await;
+    fake.push(Reply::Text {
+        pieces: vec!["Slow ".into(), "answer ".into(), "done.".into()],
+        delay: Duration::from_millis(400),
+    });
+    let wave = ask(&server, &token, "How much?").await;
+    wait_balance(&server, ALICE, 50).await;
+    // While the answer is written the asker's account goes: the ledger
+    // refuses to give the rest of the hold back.
+    let db = server
+        .app
+        .as_ref()
+        .unwrap()
+        .state()
+        .server
+        .database()
+        .clone();
+    let alice = ParticipantId::of(ALICE).unwrap();
+    let account = db
+        .account_store()
+        .get_account(&alice)
+        .await
+        .unwrap()
+        .unwrap();
+    db.account_store().remove_account(&alice).await.unwrap();
+    server
+        .wait_until("the settlement is on record", || async {
+            db.robot_store().settlements().await.unwrap().len() == 1
+        })
+        .await;
+    // The trigger is answered all the same: the settlement waits.
+    let helper = ParticipantId::of(HELPER).unwrap();
+    server
+        .wait_until("the trigger is answered", || async {
+            db.robot_store()
+                .unfinished_triggers(&helper)
+                .await
+                .unwrap()
+                .is_empty()
+        })
+        .await;
+    let waiting = db.robot_store().settlements().await.unwrap();
+    assert_eq!(waiting[0].owner, ALICE);
+    assert_eq!(waiting[0].amount, 30);
+    assert_eq!(
+        (waiting[0].prompt_tokens, waiting[0].completion_tokens),
+        (10, 5)
+    );
+    db.account_store().create_account(account).await.unwrap();
+    assert_eq!(amounts(&server, ALICE).await, [100, -50]);
+    drop(db);
+    let mut dir = server.stop().await;
+
+    // Two restarts: the first settles, the second finds nothing to do.
+    // The answer is neither given back in full nor asked for again.
+    for _ in 0..2 {
+        let configure = with_agent(&fake);
+        let server = Server::start_in(dir, move |config: &mut Config| {
+            configure(config);
+            config.ledger.enabled = true;
+            config.ledger.agents.insert("helper".to_owned(), price());
+        })
+        .await;
+        wait_balance(&server, ALICE, 80).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let entries = entries(&server, ALICE).await;
+        assert_eq!(
+            entries.iter().map(|e| e.amount).collect::<Vec<_>>(),
+            [100, -50, 30]
+        );
+        assert_eq!(
+            entries[2].reference,
+            format!("{}:settle", entries[1].reference)
+        );
+        let db = server
+            .app
+            .as_ref()
+            .unwrap()
+            .state()
+            .server
+            .database()
+            .clone();
+        assert!(db.robot_store().settlements().await.unwrap().is_empty());
+        drop(db);
+        let token = server.token("alice", &["read", "write"]).await;
+        let text = said(&server, &token, &wave).await;
+        assert!(text.contains("Slow answer done."), "{text}");
+        assert!(!text.contains("interrupted"), "{text}");
+        assert_eq!(fake.request_count(), 1);
+        assert_sound(&server).await;
+        dir = server.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_ledger_replaces_the_daily_budgets() {
     // One answer a day per user, and a fixed price.
     let fake = FakeProvider::start().await;

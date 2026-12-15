@@ -13,6 +13,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 
 use crate::config::{Imap, Mailbox, Tls, secret};
+use crate::mime::NotAMail;
+use crate::node::Refused;
 use crate::store::Store;
 
 trait Stream: AsyncRead + AsyncWrite + Unpin + Send + Debug {}
@@ -143,6 +145,65 @@ fn search(
     }))
 }
 
+/// How often a mail whose delivery the server refuses is tried before
+/// it is set aside.
+const MAX_ATTEMPTS: u32 = 5;
+
+/// Fetches one mail and hands it over. `Ok` lets the folder go on: the
+/// mail was delivered, is gone from the folder, or was set aside
+/// (quarantined). `Err` means it is tried again later and nothing after
+/// it is read before that.
+///
+/// A mail that cannot be read as one is set aside at once. A mail the
+/// server refuses (its wave is gone, say) is set aside after
+/// `MAX_ATTEMPTS` tries; they are counted in the store, so across
+/// restarts too. Everything else (no connection, a server error) is
+/// retried for good: then no other mail would get through either.
+async fn hand_over<F, Fut>(
+    session: &mut Session,
+    store: &Store,
+    mailbox: &Mailbox,
+    folder: &str,
+    validity: u32,
+    uid: u32,
+    deliver: &F,
+) -> Result<()>
+where
+    F: Fn(Vec<u8>) -> Fut,
+    Fut: Future<Output = Result<()>>,
+{
+    let address = &mailbox.address;
+    let fetched: Vec<_> = session
+        .uid_fetch(uid.to_string(), "BODY.PEEK[]")
+        .await?
+        .try_collect()
+        .await?;
+    let Some(raw) = fetched.iter().find_map(|f| f.body()) else {
+        return store.clear_failure(address, folder, validity, uid);
+    };
+    let error = match deliver(raw.to_vec()).await {
+        Ok(()) => return store.clear_failure(address, folder, validity, uid),
+        Err(error) => error,
+    };
+    let text = format!("{error:#}");
+    let give_up = if error.downcast_ref::<NotAMail>().is_some() {
+        true
+    } else if error.downcast_ref::<Refused>().is_some() {
+        store.count_failure(address, folder, validity, uid, &text)? >= MAX_ATTEMPTS
+    } else {
+        false
+    };
+    if !give_up {
+        return Err(error.context(format!("mail {uid} of {folder}")));
+    }
+    store.quarantine(address, folder, validity, uid, &text)?;
+    tracing::error!(
+        mailbox = %address, folder, uid,
+        "a mail is set aside, the mail after it is read (see `mailbot failed`): {text}"
+    );
+    Ok(())
+}
+
 /// Hands over the mail of a folder that was not seen yet.
 async fn read_folder<F, Fut>(
     session: &mut Session,
@@ -171,6 +232,15 @@ where
             .max()
             .unwrap_or(0),
     };
+    let address = &mailbox.address;
+    let stale = store.drop_stale_failures(address, folder, validity)?;
+    if stale > 0 {
+        tracing::warn!(mailbox = %address, folder, "the folder was numbered anew: {stale} failed mail(s) are forgotten");
+    }
+    // Mail the operator asked for again (`mailbot retry`).
+    for uid in store.requeued(address, folder, validity)? {
+        hand_over(session, store, mailbox, folder, validity, uid, deliver).await?;
+    }
     loop {
         let Some(Search {
             query,
@@ -195,16 +265,7 @@ where
             .collect();
         uids.sort_unstable();
         for uid in uids {
-            let fetched: Vec<_> = session
-                .uid_fetch(uid.to_string(), "BODY.PEEK[]")
-                .await?
-                .try_collect()
-                .await?;
-            if let Some(raw) = fetched.iter().find_map(|f| f.body()) {
-                deliver(raw.to_vec())
-                    .await
-                    .with_context(|| format!("mail {uid} of {folder}"))?;
-            }
+            hand_over(session, store, mailbox, folder, validity, uid, deliver).await?;
             store.set_cursor(&mailbox.address, folder, validity, uid)?;
         }
         let Some(end) = through else {
@@ -274,7 +335,8 @@ where
 }
 
 /// Watches a mailbox for good and hands every new mail to `deliver`. A
-/// mail whose delivery fails is tried again later.
+/// mail whose delivery fails is tried again later, or set aside so the
+/// mail after it is read (see `hand_over`).
 pub async fn watch<F, Fut>(mailbox: Mailbox, store: Arc<Store>, deliver: F)
 where
     F: Fn(Vec<u8>) -> Fut,
@@ -454,6 +516,218 @@ mod tests {
             Some((7, 51))
         );
         assert_eq!(store.backfill(&mailbox.address, "INBOX", 7).unwrap(), None);
+    }
+
+    /// A signed-in session with a mail server that expects these
+    /// commands (after LOGIN), in this order, and answers each as given.
+    async fn scripted(
+        steps: Vec<(&'static str, String)>,
+    ) -> (Session, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let (client, peer) = tokio::io::duplex(4096);
+        let server = tokio::spawn(async move {
+            let mut socket = BufReader::new(peer);
+            let login = ("LOGIN ", String::new());
+            for (command, reply) in std::iter::once(login).chain(steps) {
+                let mut line = String::new();
+                socket.read_line(&mut line).await.unwrap();
+                let (tag, request) = line.trim_end().split_once(' ').unwrap();
+                assert!(request.starts_with(command), "{request}, not {command}");
+                socket
+                    .get_mut()
+                    .write_all(format!("{reply}{tag} OK done\r\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        });
+        let stream: Box<dyn Stream> = Box::new(client);
+        let session = async_imap::Client::new(stream)
+            .login("user", "test")
+            .await
+            .unwrap();
+        (session, server)
+    }
+
+    fn examine(next: u32) -> (&'static str, String) {
+        (
+            "EXAMINE ",
+            format!("* 3 EXISTS\r\n* OK [UIDVALIDITY 7] valid\r\n* OK [UIDNEXT {next}] next\r\n"),
+        )
+    }
+
+    fn found(command: &'static str, uids: &str) -> (&'static str, String) {
+        (command, format!("* SEARCH {uids}\r\n"))
+    }
+
+    fn fetched(command: &'static str, uid: u32, raw: &str) -> (&'static str, String) {
+        (
+            command,
+            format!(
+                "* 1 FETCH (UID {uid} BODY[] {{{}}}\r\n{raw})\r\n",
+                raw.len()
+            ),
+        )
+    }
+
+    fn example_mailbox() -> Mailbox {
+        let config: crate::config::Config =
+            toml::from_str(include_str!("../mailbot.toml.example")).unwrap();
+        config.mailboxes[0].clone()
+    }
+
+    /// What the parser does not take for a mail: nothing at all.
+    const BAD: &str = "";
+
+    fn good(id: u32) -> String {
+        format!("Message-ID: <m{id}@x.org>\r\nFrom: c@x.org\r\nSubject: Hi\r\n\r\nHello {id}\r\n")
+    }
+
+    #[tokio::test]
+    async fn a_bad_mail_between_two_good_ones_is_set_aside_across_a_restart() {
+        let mailbox = example_mailbox();
+        let address = mailbox.address.as_str();
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("mail.db");
+        let received = std::cell::RefCell::new(Vec::new());
+        let deliver = |raw: Vec<u8>| {
+            let parsed = crate::mime::parse(&raw).map(|mail| mail.message_id);
+            if let Ok(id) = &parsed {
+                received.borrow_mut().push(id.clone());
+            }
+            async { parsed.map(|_| ()) }
+        };
+
+        let store = Store::open(&db).unwrap();
+        store.set_cursor(address, "INBOX", 7, 0).unwrap();
+        let (mut session, server) = scripted(vec![
+            examine(4),
+            found("UID SEARCH UID 1:*", "1 2 3"),
+            fetched("UID FETCH 1 ", 1, &good(1)),
+            fetched("UID FETCH 2 ", 2, BAD),
+            fetched("UID FETCH 3 ", 3, &good(3)),
+        ])
+        .await;
+        read_folder(&mut session, &store, &mailbox, "INBOX", &deliver)
+            .await
+            .unwrap();
+        server.await.unwrap();
+        assert_eq!(*received.borrow(), ["m1@x.org", "m3@x.org"]);
+        assert_eq!(store.cursor(address, "INBOX").unwrap(), Some((7, 3)));
+
+        // A restart: the bad mail is not asked for again, later mail is.
+        drop(store);
+        let store = Store::open(&db).unwrap();
+        let (mut session, server) = scripted(vec![
+            examine(5),
+            found("UID SEARCH UID 4:*", "4"),
+            fetched("UID FETCH 4 ", 4, &good(4)),
+        ])
+        .await;
+        read_folder(&mut session, &store, &mailbox, "INBOX", &deliver)
+            .await
+            .unwrap();
+        server.await.unwrap();
+        assert_eq!(*received.borrow(), ["m1@x.org", "m3@x.org", "m4@x.org"]);
+        let failures = store.failures().unwrap();
+        assert_eq!(failures.len(), 1);
+        assert_eq!((failures[0].folder.as_str(), failures[0].uid), ("INBOX", 2));
+        assert_eq!(failures[0].uid_validity, 7);
+        assert!(failures[0].quarantined);
+        assert!(failures[0].error.contains("not a mail"));
+
+        // The operator asks for it again: it is read once more, and
+        // forgotten when it is fine by then.
+        assert_eq!(store.retry_failures(Some(address), Some(2)).unwrap(), 1);
+        let (mut session, server) = scripted(vec![
+            examine(5),
+            fetched("UID FETCH 2 ", 2, &good(2)),
+            found("UID SEARCH UID 5:*", "4"),
+        ])
+        .await;
+        read_folder(&mut session, &store, &mailbox, "INBOX", &deliver)
+            .await
+            .unwrap();
+        server.await.unwrap();
+        assert_eq!(received.borrow().last().unwrap(), "m2@x.org");
+        assert!(store.failures().unwrap().is_empty());
+        assert_eq!(store.cursor(address, "INBOX").unwrap(), Some((7, 4)));
+    }
+
+    #[tokio::test]
+    async fn a_refused_mail_is_set_aside_after_some_tries_and_an_outage_never() {
+        let mailbox = example_mailbox();
+        let address = mailbox.address.as_str();
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("mail.db");
+        let mut store = Store::open(&db).unwrap();
+        store.set_cursor(address, "INBOX", 7, 0).unwrap();
+        let refused = |_| async { Err(Refused("the wave is gone".to_owned()).into()) };
+        // A server that cannot be reached is not held against the mail.
+        for _ in 0..MAX_ATTEMPTS + 2 {
+            let (mut session, server) = scripted(vec![
+                examine(3),
+                found("UID SEARCH UID 1:*", "1 2"),
+                fetched("UID FETCH 1 ", 1, &good(1)),
+            ])
+            .await;
+            read_folder(&mut session, &store, &mailbox, "INBOX", &|_| async {
+                Err(anyhow!("cannot reach the server"))
+            })
+            .await
+            .unwrap_err();
+            server.await.unwrap();
+        }
+        assert!(store.failures().unwrap().is_empty());
+        for attempt in 1..MAX_ATTEMPTS {
+            let (mut session, server) = scripted(vec![
+                examine(3),
+                found("UID SEARCH UID 1:*", "1 2"),
+                fetched("UID FETCH 1 ", 1, &good(1)),
+            ])
+            .await;
+            let error = read_folder(&mut session, &store, &mailbox, "INBOX", &refused)
+                .await
+                .unwrap_err();
+            server.await.unwrap();
+            assert!(format!("{error:#}").contains("mail 1 of INBOX"));
+            let failures = store.failures().unwrap();
+            assert_eq!(failures[0].attempts, attempt);
+            assert!(!failures[0].quarantined);
+            assert_eq!(store.cursor(address, "INBOX").unwrap(), Some((7, 0)));
+            // The tries are counted across restarts.
+            drop(store);
+            store = Store::open(&db).unwrap();
+        }
+        let delivered = std::cell::Cell::new(0);
+        let (mut session, server) = scripted(vec![
+            examine(3),
+            found("UID SEARCH UID 1:*", "1 2"),
+            fetched("UID FETCH 1 ", 1, &good(1)),
+            fetched("UID FETCH 2 ", 2, &good(2)),
+        ])
+        .await;
+        read_folder(&mut session, &store, &mailbox, "INBOX", &|raw: Vec<u8>| {
+            let first = raw == good(1).as_bytes();
+            if !first {
+                delivered.set(delivered.get() + 1);
+            }
+            async move {
+                if first {
+                    Err(Refused("the wave is gone".to_owned()).into())
+                } else {
+                    Ok(())
+                }
+            }
+        })
+        .await
+        .unwrap();
+        server.await.unwrap();
+        assert_eq!(delivered.get(), 1);
+        let failures = store.failures().unwrap();
+        assert_eq!(failures.len(), 1);
+        assert_eq!((failures[0].uid, failures[0].attempts), (1, MAX_ATTEMPTS));
+        assert!(failures[0].quarantined);
+        assert_eq!(store.cursor(address, "INBOX").unwrap(), Some((7, 2)));
     }
 
     #[test]

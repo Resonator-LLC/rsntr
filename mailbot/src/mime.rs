@@ -84,11 +84,21 @@ fn made_up_id(raw: &[u8]) -> String {
     format!("{hash:016x}.{}@mailbot.invalid", raw.len())
 }
 
+/// The bytes are not a mail. Reading them again gives the same.
+#[derive(Debug)]
+pub struct NotAMail;
+
+impl std::fmt::Display for NotAMail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("not a mail")
+    }
+}
+
+impl std::error::Error for NotAMail {}
+
 /// Reads a mail (RFC 5322 bytes).
 pub fn parse(raw: &[u8]) -> Result<Incoming> {
-    let message = MessageParser::default()
-        .parse(raw)
-        .ok_or_else(|| anyhow!("not a mail"))?;
+    let message = MessageParser::default().parse(raw).ok_or(NotAMail)?;
     let mut references = ids(message.references());
     for id in ids(message.in_reply_to()) {
         if !references.contains(&id) {

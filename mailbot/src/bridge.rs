@@ -780,6 +780,51 @@ impl Bridge {
     }
 }
 
+/// The workers of the mailboxes: each takes its events from a backlog of
+/// its own, in the order they were heard. Putting an event into a
+/// backlog never waits, so a mailbox that is busy (a long delivery, a
+/// big file) does not hold up the events of the others, and no event is
+/// dropped: a thumbs-up taken off always reaches its mailbox after the
+/// thumbs-up.
+///
+/// The backlogs are in memory. What is in them is lost at a stop, like
+/// everything the event stream said while the robot was away, and
+/// `Bridge::catch_up` makes up for both.
+#[derive(Default)]
+pub struct Workers(HashMap<String, tokio::sync::mpsc::UnboundedSender<Heard>>);
+
+impl Workers {
+    /// Starts the worker of a mailbox.
+    pub fn add(&mut self, bridge: Arc<Bridge>) {
+        let (backlog, mut events) = tokio::sync::mpsc::unbounded_channel();
+        self.0.insert(bridge.mailbox.address.clone(), backlog);
+        tokio::spawn(async move {
+            while let Some(event) = events.recv().await {
+                bridge.heard(event).await;
+            }
+        });
+    }
+
+    /// Hands an event to the worker of a mailbox, without waiting for
+    /// it. An address that is no mailbox is ignored.
+    pub fn send(&self, address: &str, heard: Heard) -> Result<()> {
+        match self.0.get(address) {
+            Some(backlog) => backlog
+                .send(heard)
+                .map_err(|_| anyhow::anyhow!("the worker of {address} is gone")),
+            None => Ok(()),
+        }
+    }
+
+    /// Tells every worker that the event stream is open (again).
+    pub fn connected(&self) -> Result<()> {
+        for address in self.0.keys() {
+            self.send(address, Heard::Connected)?;
+        }
+        Ok(())
+    }
+}
+
 /// What is wrong with a draft that only its owner can put right, each
 /// with what to do about it.
 fn problems(text: &str, parsed: &draft::Draft, files: usize) -> Vec<String> {
@@ -826,6 +871,95 @@ mod tests {
         let mut parsed = draft::parse(text);
         parsed.subject = "Re: Hi".into();
         assert!(!problems(text, &parsed, 0).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_full_backlog_of_one_mailbox_does_not_hold_up_another() {
+        let config: crate::config::Config =
+            toml::from_str(include_str!("../mailbot.toml.example")).unwrap();
+        let store = Arc::new(Store::in_memory().unwrap());
+        // Nothing listens there: catching up fails at once.
+        let node = Node::new("http://127.0.0.1:1", "mail@example.com", "").unwrap();
+        let worker = |index: usize| {
+            Bridge::new(
+                node.clone(),
+                store.clone(),
+                config.mailboxes[index].clone(),
+                Duration::from_secs(60),
+                Duration::ZERO,
+                1024,
+            )
+        };
+        let first = worker(0);
+        let second = worker(1);
+        let (busy_address, address) = (&first.mailbox.address, &second.mailbox.address);
+        store.add_wave("busy", busy_address, KIND_THREAD).unwrap();
+        store.add_wave("w", address, KIND_THREAD).unwrap();
+        store
+            .add_draft(&DraftRow {
+                wave: "w".into(),
+                blip: "b".into(),
+                mailbox: address.clone(),
+                answers: None,
+                state: DraftState::Open,
+                told: false,
+            })
+            .unwrap();
+        let mut workers = Workers::default();
+        workers.add(first.clone());
+        workers.add(second.clone());
+        // The first mailbox is in the middle of a long delivery: its
+        // worker stops at the first event and the rest pile up.
+        let busy = first.turn.lock().await;
+        let created = || {
+            Heard::Bundle(json!({
+                "wavelet":{"waveId":"busy", "waveletId":"example.com/conv+root"},
+                "blips":{},
+                "events":[{"modifiedBy":"somebody@example.com","type":"WAVELET_BLIP_CREATED",
+                    "properties":{"newBlipId":"b"}}]
+            }))
+        };
+        let reaction = |on: bool| {
+            Heard::Bundle(json!({
+                "wavelet":{"waveId":"w", "waveletId":"example.com/conv+root"},
+                "blips":{"b":{"content":"draft", "version":3, "lastModifiedTime":1}},
+                "events":[{"modifiedBy":second.mailbox.owner,"type":"BLIP_REACTIONS_CHANGED",
+                    "timestamp":2, "properties":{"blipId":"b",
+                    "reactionsAdded":if on {vec!["👍"]} else {vec![]},
+                    "reactionsRemoved":if on {vec![]} else {vec!["👍"]}}}]
+            }))
+        };
+        let waiting = |count: usize| {
+            let second = second.clone();
+            async move {
+                while second.waiting.lock().unwrap().len() != count {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            }
+        };
+        // Nothing here waits for a worker: the dispatcher goes on.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            for _ in 0..200 {
+                workers.send(busy_address, created()).unwrap();
+            }
+            workers.connected().unwrap();
+            workers.send(address, reaction(true)).unwrap();
+            waiting(1).await;
+            for _ in 0..200 {
+                workers.send(busy_address, created()).unwrap();
+            }
+            workers.send(address, reaction(false)).unwrap();
+            waiting(0).await;
+            // An approval and its undo in one go keep their order.
+            workers.send(address, reaction(true)).unwrap();
+            workers.send(address, reaction(false)).unwrap();
+            workers.send(address, reaction(true)).unwrap();
+            waiting(1).await;
+            workers.send("nobody@example.com", created()).unwrap();
+        })
+        .await
+        .unwrap();
+        drop(busy);
     }
 
     #[tokio::test]

@@ -1,6 +1,5 @@
 //! `mailbot`: the robot that bridges e-mail and Resonator.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -9,7 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use resonator_mailbot::accounts::{AccountStore, ConfigAccounts};
-use resonator_mailbot::bridge::Bridge;
+use resonator_mailbot::bridge::{Bridge, Workers};
 use resonator_mailbot::config::{Config, secret};
 use resonator_mailbot::imap;
 use resonator_mailbot::node::{self, Heard, Node};
@@ -41,6 +40,19 @@ enum Command {
         #[arg(long)]
         person_token_file: PathBuf,
     },
+    /// Lists the mail that could not be delivered. Stop the robot
+    /// first: the database is its alone while it runs.
+    Failed,
+    /// Has mail that was set aside tried again at the next start: all
+    /// of it, or what the options name. Stop the robot first.
+    Retry {
+        /// Only mail of this mailbox (its address).
+        #[arg(long)]
+        mailbox: Option<String>,
+        /// Only the mail with this UID.
+        #[arg(long)]
+        uid: Option<u32>,
+    },
 }
 
 /// How long a draft is left alone after a change before the robot puts
@@ -59,6 +71,8 @@ async fn main() -> ExitCode {
     let result = match cli.command.unwrap_or(Command::Run) {
         Command::Run => run(&cli.config).await,
         Command::Register { person_token_file } => register(&cli.config, &person_token_file).await,
+        Command::Failed => failed(&cli.config),
+        Command::Retry { mailbox, uid } => retry(&cli.config, mailbox.as_deref(), uid),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -105,6 +119,39 @@ fn write_secret(path: &std::path::Path, secret: &str) -> Result<()> {
     Ok(())
 }
 
+fn failed(config: &std::path::Path) -> Result<()> {
+    let store = Store::open(&Config::load(config)?.database)?;
+    let failures = store.failures()?;
+    if failures.is_empty() {
+        println!("no mail failed");
+    }
+    for one in failures {
+        println!(
+            "{} {} uid {} (uidvalidity {}): {}, {} tries, last at {} (Unix time): {}",
+            one.mailbox,
+            one.folder,
+            one.uid,
+            one.uid_validity,
+            if one.quarantined {
+                "set aside"
+            } else {
+                "being tried"
+            },
+            one.attempts,
+            one.at,
+            one.error
+        );
+    }
+    Ok(())
+}
+
+fn retry(config: &std::path::Path, mailbox: Option<&str>, uid: Option<u32>) -> Result<()> {
+    let store = Store::open(&Config::load(config)?.database)?;
+    let count = store.retry_failures(mailbox, uid)?;
+    println!("{count} mail(s) are tried again at the next start");
+    Ok(())
+}
+
 async fn run(config: &std::path::Path) -> Result<()> {
     let config = Config::load(config)?;
     if config.mailboxes.is_empty() {
@@ -114,9 +161,13 @@ async fn run(config: &std::path::Path) -> Result<()> {
     let node = Node::new(&config.node.url, &config.node.address, &token)?;
     let store = Arc::new(Store::open(&config.database)?);
     let accounts = ConfigAccounts(config.mailboxes.clone());
-    // Each mailbox has its own queue so a slow delivery or upload
-    // does not hold up the event stream for the other mailboxes.
-    let mut workers = HashMap::new();
+    let aside = store.failures()?.iter().filter(|f| f.quarantined).count();
+    if aside > 0 {
+        tracing::warn!("{aside} mail(s) are set aside; see `mailbot failed`");
+    }
+    // Each mailbox has its own worker and backlog so a slow delivery or
+    // upload does not hold up the event stream for the other mailboxes.
+    let mut workers = Workers::default();
     for mailbox in accounts.mailboxes() {
         let bridge = Bridge::new(
             node.clone(),
@@ -126,14 +177,7 @@ async fn run(config: &std::path::Path) -> Result<()> {
             SETTLE,
             config.max_attachment_bytes,
         );
-        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
-        workers.insert(mailbox.address.clone(), tx);
-        let listener = bridge.clone();
-        tokio::spawn(async move {
-            while let Some(event) = rx.recv().await {
-                listener.heard(event).await;
-            }
-        });
+        workers.add(bridge.clone());
         if mailbox.imap.is_some() {
             tokio::spawn(imap::watch(mailbox, store.clone(), move |raw: Vec<u8>| {
                 let bridge = bridge.clone();
@@ -147,16 +191,11 @@ async fn run(config: &std::path::Path) -> Result<()> {
     loop {
         tokio::select! {
             heard = hears.recv() => match heard {
-                Some(Heard::Connected) => {
-                    for worker in workers.values() {
-                        worker.send(Heard::Connected).await?;
-                    }
-                }
+                // Handing over never waits for a worker.
+                Some(Heard::Connected) => workers.connected()?,
                 Some(Heard::Bundle(bundle)) => {
-                    if let Some(address) = destination(&store, &accounts, &bundle)?
-                        && let Some(worker) = workers.get(&address)
-                    {
-                        worker.send(Heard::Bundle(bundle)).await?;
+                    if let Some(address) = destination(&store, &accounts, &bundle)? {
+                        workers.send(&address, Heard::Bundle(bundle))?;
                     }
                 }
                 None => bail!("the event stream is gone"),

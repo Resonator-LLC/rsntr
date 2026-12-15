@@ -100,8 +100,39 @@ which mail is which message, and the drafts. An interrupted backfill
 resumes with its original date and upper UID, then reads newer arrivals.
 Older databases may have a zero cursor without a saved date. In that case
 the first poll after upgrade uses the configured backfill period again.
-Each mailbox has a separate worker and queue. Mailbox addresses must be
-unique.
+Each mailbox has a separate worker and a backlog of its own for events.
+Handing an event over never waits, so a mailbox that is busy does not
+hold up the others. The backlogs are in memory; what a stop loses of
+them is made up for like a break of the event stream (see Limits).
+Mailbox addresses must be unique.
+
+### Mail that cannot be delivered
+
+Mail of a folder is delivered in order. A mail that fails must not stop
+the mail after it for good:
+
+- A mail that cannot be read as a mail is set aside at once.
+- A mail the server refuses (its wave is gone, the robot is not on it)
+  is tried 5 times, then set aside. The tries are counted in the
+  database, so across restarts too.
+- While the server or the mail server cannot be reached, or the server
+  answers with an error of its own, nothing is set aside. The mail is
+  tried again, with longer and longer waits, up to 5 minutes.
+
+A mail that is set aside is logged as an error, with its mailbox, folder
+and UID, and the next start warns how many there are. It stays in the
+mail folder; the robot only passes it over. To see and recover them,
+stop the robot (the database is its alone while it runs), then:
+
+```sh
+mailbot --config mailbot.toml failed
+mailbot --config mailbot.toml retry            # all, or:
+mailbot --config mailbot.toml retry --mailbox alice@example.org --uid 4711
+```
+
+`retry` has them read again at the next start, with new tries. If the
+mail server numbers a folder anew (UIDVALIDITY changes), its failures
+are forgotten: their UIDs name nothing any more.
 
 Mail providers: Gmail and others need an app password, and keep a copy of
 sent mail themselves (`save_sent = false`, and the name of their folder,

@@ -17,6 +17,16 @@ CREATE TABLE IF NOT EXISTS backfills (
     uid_validity INTEGER NOT NULL, since_date TEXT NOT NULL,
     through_uid INTEGER NOT NULL,
     PRIMARY KEY (mailbox, folder));
+-- Mail that could not be handed over. A quarantined mail is passed
+-- over until the operator asks for it again (`mailbot retry`).
+CREATE TABLE IF NOT EXISTS failures (
+    mailbox TEXT NOT NULL, folder TEXT NOT NULL,
+    uid_validity INTEGER NOT NULL, uid INTEGER NOT NULL,
+    attempts INTEGER NOT NULL, quarantined INTEGER NOT NULL,
+    error TEXT NOT NULL,
+    -- Seconds since 1970 of the last failure.
+    at INTEGER NOT NULL,
+    PRIMARY KEY (mailbox, folder, uid_validity, uid));
 CREATE TABLE IF NOT EXISTS waves (
     wave TEXT PRIMARY KEY, mailbox TEXT NOT NULL,
     -- 'mailbox': the one wave of a single-wave mailbox; 'thread': the
@@ -115,6 +125,31 @@ pub struct DraftRow {
     pub answers: Option<String>,
     pub state: DraftState,
     pub told: bool,
+}
+
+/// A mail that could not be handed over (`failures`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub mailbox: String,
+    pub folder: String,
+    pub uid_validity: u32,
+    pub uid: u32,
+    pub attempts: u32,
+    /// Passed over until the operator asks for it again.
+    pub quarantined: bool,
+    pub error: String,
+    /// Seconds since 1970 of the last failure.
+    pub at: i64,
+}
+
+/// The longest error text kept with a failure, in characters.
+const MAX_ERROR_CHARS: usize = 500;
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 pub struct Store(Mutex<Connection>);
@@ -240,6 +275,136 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Counts one more failed try of a mail and gives back how many
+    /// there were. The cursor stays before the mail.
+    pub fn count_failure(
+        &self,
+        mailbox: &str,
+        folder: &str,
+        validity: u32,
+        uid: u32,
+        error: &str,
+    ) -> Result<u32> {
+        let error: String = error.chars().take(MAX_ERROR_CHARS).collect();
+        Ok(self.db().query_row(
+            "INSERT INTO failures VALUES (?1, ?2, ?3, ?4, 1, 0, ?5, ?6)
+             ON CONFLICT (mailbox, folder, uid_validity, uid)
+             DO UPDATE SET attempts = attempts + 1, error = ?5, at = ?6
+             RETURNING attempts",
+            params![mailbox, folder, validity, uid, error, now()],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Sets a mail aside and moves the cursor past it, in one commit, so
+    /// the mail after it is read next.
+    pub fn quarantine(
+        &self,
+        mailbox: &str,
+        folder: &str,
+        validity: u32,
+        uid: u32,
+        error: &str,
+    ) -> Result<()> {
+        let error: String = error.chars().take(MAX_ERROR_CHARS).collect();
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute(
+            "INSERT INTO failures VALUES (?1, ?2, ?3, ?4, 1, 1, ?5, ?6)
+             ON CONFLICT (mailbox, folder, uid_validity, uid)
+             DO UPDATE SET quarantined = 1, attempts = MAX(attempts, 1),
+                           error = ?5, at = ?6",
+            params![mailbox, folder, validity, uid, error, now()],
+        )?;
+        tx.execute(
+            "UPDATE cursors SET last_uid = MAX(last_uid, ?4)
+             WHERE mailbox = ?1 AND folder = ?2 AND uid_validity = ?3",
+            params![mailbox, folder, validity, uid],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Forgets the failures of a mail that was handed over after all.
+    pub fn clear_failure(
+        &self,
+        mailbox: &str,
+        folder: &str,
+        validity: u32,
+        uid: u32,
+    ) -> Result<()> {
+        self.db().execute(
+            "DELETE FROM failures
+             WHERE mailbox = ?1 AND folder = ?2 AND uid_validity = ?3 AND uid = ?4",
+            params![mailbox, folder, validity, uid],
+        )?;
+        Ok(())
+    }
+
+    /// The mail behind the cursor that the operator asked for again,
+    /// oldest first.
+    pub(crate) fn requeued(&self, mailbox: &str, folder: &str, validity: u32) -> Result<Vec<u32>> {
+        let db = self.db();
+        let mut statement = db.prepare(
+            "SELECT f.uid FROM failures f JOIN cursors c
+               ON c.mailbox = f.mailbox AND c.folder = f.folder
+              AND c.uid_validity = f.uid_validity
+             WHERE f.mailbox = ?1 AND f.folder = ?2 AND f.uid_validity = ?3
+               AND f.quarantined = 0 AND f.uid <= c.last_uid
+             ORDER BY f.uid",
+        )?;
+        let rows = statement.query_map(params![mailbox, folder, validity], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Drops the failures of a folder that the server numbered anew:
+    /// their UIDs name nothing any more. Gives back how many.
+    pub(crate) fn drop_stale_failures(
+        &self,
+        mailbox: &str,
+        folder: &str,
+        validity: u32,
+    ) -> Result<usize> {
+        Ok(self.db().execute(
+            "DELETE FROM failures
+             WHERE mailbox = ?1 AND folder = ?2 AND uid_validity <> ?3",
+            params![mailbox, folder, validity],
+        )?)
+    }
+
+    /// Every mail that failed and is not handed over yet.
+    pub fn failures(&self) -> Result<Vec<Failure>> {
+        let db = self.db();
+        let mut statement = db.prepare(
+            "SELECT mailbox, folder, uid_validity, uid, attempts, quarantined, error, at
+             FROM failures ORDER BY mailbox, folder, uid_validity, uid",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(Failure {
+                mailbox: row.get(0)?,
+                folder: row.get(1)?,
+                uid_validity: row.get(2)?,
+                uid: row.get(3)?,
+                attempts: row.get(4)?,
+                quarantined: row.get(5)?,
+                error: row.get(6)?,
+                at: row.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Asks for quarantined mail again: all of it, of one mailbox, or
+    /// one mail (by UID). Gives back how many are tried again.
+    pub fn retry_failures(&self, mailbox: Option<&str>, uid: Option<u32>) -> Result<usize> {
+        Ok(self.db().execute(
+            "UPDATE failures SET quarantined = 0, attempts = 0
+             WHERE quarantined = 1 AND (?1 IS NULL OR mailbox = ?1)
+               AND (?2 IS NULL OR uid = ?2)",
+            params![mailbox, uid],
+        )?)
     }
 
     pub fn add_wave(&self, wave: &str, mailbox: &str, kind: &str) -> Result<()> {
@@ -586,6 +751,36 @@ mod tests {
         assert_eq!(store.thread("a@x", "id").unwrap().unwrap().root_blip, "b");
         assert_eq!(store.mail_at("w", "b").unwrap(), Some(mail));
         assert_eq!(store.quote("a@x", "id").unwrap().unwrap().2, "body");
+    }
+
+    #[test]
+    fn a_quarantined_mail_is_passed_over_until_asked_for() {
+        let store = Store::in_memory().unwrap();
+        store.set_cursor("a@x", "INBOX", 7, 4).unwrap();
+        assert_eq!(store.count_failure("a@x", "INBOX", 7, 5, "no").unwrap(), 1);
+        assert_eq!(store.count_failure("a@x", "INBOX", 7, 5, "no").unwrap(), 2);
+        assert_eq!(store.cursor("a@x", "INBOX").unwrap(), Some((7, 4)));
+        assert!(!store.failures().unwrap()[0].quarantined);
+        store.quarantine("a@x", "INBOX", 7, 5, "never").unwrap();
+        assert_eq!(store.cursor("a@x", "INBOX").unwrap(), Some((7, 5)));
+        let kept = store.failures().unwrap();
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].quarantined);
+        assert_eq!((kept[0].uid, kept[0].attempts), (5, 2));
+        assert_eq!(kept[0].error, "never");
+        // Set aside: not tried by itself.
+        assert!(store.requeued("a@x", "INBOX", 7).unwrap().is_empty());
+        assert_eq!(store.retry_failures(Some("b@x"), None).unwrap(), 0);
+        assert_eq!(store.retry_failures(Some("a@x"), Some(5)).unwrap(), 1);
+        assert_eq!(store.requeued("a@x", "INBOX", 7).unwrap(), [5]);
+        // An older quarantine does not move the cursor back.
+        store.set_cursor("a@x", "INBOX", 7, 9).unwrap();
+        store.quarantine("a@x", "INBOX", 7, 5, "again").unwrap();
+        assert_eq!(store.cursor("a@x", "INBOX").unwrap(), Some((7, 9)));
+        store.clear_failure("a@x", "INBOX", 7, 5).unwrap();
+        assert!(store.failures().unwrap().is_empty());
+        store.quarantine("a@x", "INBOX", 7, 6, "old").unwrap();
+        assert_eq!(store.drop_stale_failures("a@x", "INBOX", 8).unwrap(), 1);
     }
 
     #[test]

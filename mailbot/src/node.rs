@@ -25,6 +25,20 @@ pub enum Heard {
     Bundle(Value),
 }
 
+/// The server answered, and refused an operation: the wave is gone, the
+/// robot is not on it, the request is not allowed. Unlike a server that
+/// cannot be reached, asking again mostly gives the same.
+#[derive(Debug)]
+pub struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 #[derive(Clone)]
 pub struct Node {
     http: reqwest::Client,
@@ -317,7 +331,9 @@ impl Node {
         for answer in &answers {
             if let Some(error) = answer.get("error") {
                 let message = error["message"].as_str().unwrap_or("unknown error");
-                bail!("the server refused {}: {message}", answer["id"]);
+                return Err(
+                    Refused(format!("the server refused {}: {message}", answer["id"])).into(),
+                );
             }
         }
         Ok(answers.into_iter().map(|a| a["data"].clone()).collect())

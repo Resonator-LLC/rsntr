@@ -91,10 +91,15 @@ for (const engine of ["chromium", "webkit"]) {
     await expect(page.locator(".blip-replies .blip-content").first()).toHaveText("Via the button");
     await first.locator(".blip-actions [data-action=edit]").click();
     await expect(editing(page)).toBeFocused();
+    const hint = first.locator(".blip-done-hint");
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveText(/^Shift\+(Enter|Return)$/);
+    await expect(first.locator(".blip-done")).toHaveAttribute("aria-keyshortcuts", "Shift+Enter");
     await expect(first.locator(".blip-actions")).toHaveCount(0);
     await page.keyboard.press("End");
     await page.keyboard.type(" edited");
     await page.keyboard.press("Escape");
+    await expect(hint).toHaveCount(0);
     await expect(page.locator(".wave-title")).toHaveText("Actions edited");
     await page.close();
   });

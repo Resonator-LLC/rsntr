@@ -204,6 +204,8 @@ test("390x844: writing mode: with the keyboard up only the toolbar and the text 
   const body = page.locator(".blip-editing .doc[contenteditable=true]");
   await body.tap();
   await page.keyboard.type("Notes for the trip");
+  await expect(page.locator(".blip-done-hint")).toHaveCount(0);
+  await expect(page.locator(".edit-done")).toHaveAttribute("title", "Done");
   // WebKit here has no on-screen keyboard: mark it open as viewport.ts
   // does when the visual viewport shrinks.
   await page.evaluate(() => document.documentElement.classList.add("keyboard-open"));

@@ -39,6 +39,7 @@ test("a wave opens at its first unread message", async ({ browser }) => {
   await link.click();
   await expect(page.locator(".wave-title")).toContainText("A long wave");
   await expect(page.locator(".reply-box")).toHaveText("New message");
+  await expect(page.locator(".reply-box")).toBeInViewport({ ratio: 1 });
   // All of it is new to Bob: it opens at the top.
   await expect(page.locator(".blip-focused").first()).toContainText("A long wave");
   await page.locator('[title="Mark the whole wave as read"]').click();
@@ -84,7 +85,117 @@ test("a wave opens at its first unread message", async ({ browser }) => {
   await page.goto(`${servers.baseUrl}/#${waveId}/~/conv+root/${ids[4]}`);
   await expect(blip(page, ids[4]!)).toHaveClass(/blip-focused/);
   await expect(blip(page, ids[4]!)).toBeInViewport();
-  expect(b.problems).toEqual([]);
+  await expect(page.locator(".wave-title")).toBeInViewport();
+  // Start a message without scrolling through the remaining messages.
+  await expect(page.locator(".reply-box")).toBeInViewport({ ratio: 1 });
+  await page.locator(".reply-box").click();
+  const editor = page.locator(".thread-root > .blip:last-child .doc-editable");
+  await expect(editor).toBeFocused();
+  await expect(editor).toBeInViewport();
+  await page.keyboard.type("From the middle");
+  await page.keyboard.press("Shift+Enter");
+  await expect(page.locator(".reply-box")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".thread-root > .blip").last()).toContainText("From the middle");
+  // WebKit reports the unsupported viewport setting as a console error.
+  expect(b.problems.filter((p) => !p.includes('"interactive-widget" not recognized'))).toEqual([]);
   client.dispose();
   await b.context.close();
+});
+
+test("the wave controls follow scroll direction while reading", async ({ browser }) => {
+  const user = await createUser(servers, "reader");
+  const client = new WaveClient({ baseUrl: servers.backendUrl, fetch: withCookieJar(fetch) });
+  await client.signIn(user.address, user.password);
+  await client.whenConnected();
+  const { wave } = await client.createWave({ text: "Long conversation" });
+  for (let i = 1; i <= 40; i++) wave.appendBlip({ text: `Message ${i}` });
+  await wave.whenSaved();
+  client.dispose();
+  const { page, context } = await signedInPage(browser, servers, user);
+  await page.locator(".digest-link").first().click();
+  const scroll = page.locator(".wave-scroll");
+  const title = page.locator(".wave-title");
+  const tool = page.locator("[data-action=view-as]");
+  await expect(title).toHaveText("Long conversation");
+  for (const width of [1280, 390]) {
+    await page.emulateMedia({ reducedMotion: width === 390 ? "reduce" : "no-preference" });
+    await page.setViewportSize({ width, height: 800 });
+    await scroll.evaluate((el) => { el.scrollTop = 0; });
+    await expect(title).toBeInViewport();
+    await scroll.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => {}));
+    const height = await scroll.evaluate((el) => el.clientHeight);
+    await scroll.hover();
+    const toolbar = page.locator(".wave-toolbar");
+    const message = scroll.locator(".blip-main").first();
+    const barTop = (await toolbar.boundingBox())!.y;
+    const textTop = (await message.boundingBox())!.y;
+    for (const distance of [32, 64]) {
+      await page.mouse.wheel(0, 32);
+      await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBe(distance);
+      // Holding still partway through must not finish hiding the controls.
+      await page.waitForTimeout(230);
+      expect((await toolbar.boundingBox())!.y).toBeCloseTo(barTop - distance, 0);
+      expect((await message.boundingBox())!.y).toBeCloseTo(textTop - distance, 0);
+    }
+    // A small upward scroll brings back the whole group even mid-hide.
+    await page.mouse.wheel(0, -16);
+    await expect.poll(() => scroll.evaluate((el) => el.clientHeight)).toBe(height);
+    expect((await message.boundingBox())!.y).toBeCloseTo(textTop - 48, 0);
+    await page.mouse.wheel(0, 312);
+    await expect(title).not.toBeInViewport();
+    await expect(page.locator(".wave-participants")).not.toBeInViewport();
+    await expect.poll(() => scroll.evaluate((el) => el.clientHeight)).toBeGreaterThan(height + 80);
+    await expect(page.locator(".topbar")).toBeInViewport();
+    await expect(page.locator(".reply-box")).toBeInViewport({ ratio: 1 });
+    await page.mouse.wheel(0, -60);
+    await expect(title).toBeInViewport({ ratio: 1 });
+    expect(await scroll.evaluate((el) => el.scrollTop)).toBe(300);
+    await page.mouse.wheel(0, 10000);
+    await expect(title).not.toBeInViewport();
+    await expect(page.locator(".wave-controls")).toHaveCSS("height", "0px");
+    await tool.focus();
+    await expect(title).toBeInViewport({ ratio: 1 });
+    await tool.press("Enter");
+    await expect(page.getByRole("menu", { name: "View as" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await tool.blur();
+  }
+  await page.locator(".reply-box").click();
+  await expect(page.locator(".doc-editable")).toBeFocused();
+  await scroll.hover();
+  await page.mouse.wheel(0, -350);
+  const fromBottom = () => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await expect.poll(fromBottom).toBeGreaterThan(100);
+  await page.mouse.wheel(0, 250);
+  await expect.poll(fromBottom).toBeLessThan(150);
+  await expect(page.locator(".edit-toolbar")).toBeInViewport({ ratio: 1 });
+  await expect(title).toBeInViewport();
+  await context.close();
+});
+
+test("tags stay beside the title and the new message button stays at the bottom", async ({ browser }) => {
+  const { page, context } = await signedInPage(browser, servers, await createUser(servers, "tags"));
+  await page.locator("[data-action=new-wave]").click();
+  await page.keyboard.type("Planning the next team trip");
+  await page.locator(".blip-done").click();
+  const header = page.locator(".wave-header");
+  await header.getByRole("button", { name: "Add tag" }).click();
+  const input = header.getByLabel("New tag");
+  await input.fill("summer, travel, a long tag for the trip");
+  await input.press("Enter");
+  await expect(header.locator(".wave-tag")).toHaveCount(3);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    const title = (await header.locator(".wave-title").boundingBox())!;
+    const tags = (await header.locator(".wave-tags").boundingBox())!;
+    expect(tags.x).toBeGreaterThanOrEqual(title.x + title.width);
+    expect(Math.abs(tags.y + tags.height / 2 - title.y - title.height / 2)).toBeLessThan(1);
+    await expect(header.locator(".wave-tag-add")).toBeInViewport({ ratio: 1 });
+    const panel = (await page.locator(".wave-panel").boundingBox())!;
+    const box = (await page.locator(".reply-box").boundingBox())!;
+    expect(panel.y + panel.height - box.y - box.height).toBeLessThan(20);
+  }
+  await header.getByRole("button", { name: "Remove tag summer" }).click();
+  await expect(header.locator(".wave-tag")).toHaveCount(2);
+  await context.close();
 });

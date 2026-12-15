@@ -9,6 +9,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import type { Alignment, BlipView, EditorCommand, EditorState, TextStyle } from "./api";
+import { doneShortcut, shortcut } from "./shortcuts";
 
 export interface EditToolbarProps {
   view: BlipView;
@@ -204,11 +205,6 @@ const FAMILIES: readonly (readonly [string, string])[] = [
   ["Serif", "serif"],
   ["Monospace", "monospace"],
 ];
-
-function shortcut(key: string): string {
-  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-  return mac ? key.replace("Ctrl+", "⌘").replace("Alt+", "⌥").replace("Shift+", "⇧") : key;
-}
 
 const STYLE_BUTTONS: readonly (readonly [TextStyle, string, string])[] = [
   ["bold", "Bold", "Ctrl+B"],
@@ -484,7 +480,7 @@ export function EditToolbar({
         <span class="edit-gap" />
         {onDone === undefined
           ? null
-          : button("done", "Done", onDone, { cls: "edit-done", text: "Done" })}
+          : button("done", "Done", onDone, { cls: "edit-done", text: "Done", keys: doneShortcut() })}
       </div>
       {popover === "link" ? (
         <form class="edit-popover edit-link-form" onSubmit={applyLink}>

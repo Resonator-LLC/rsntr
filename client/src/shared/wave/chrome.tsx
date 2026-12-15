@@ -676,7 +676,7 @@ export function TagsBar() {
       <ul class="wave-tag-list">
         {tags.map((tag) => (
           <li key={tag} class="wave-tag">
-            <span class="wave-tag-name">{tag}</span>
+            <span class="wave-tag-name" title={tag}>{tag}</span>
             <button
               type="button"
               class="wave-tag-remove"
@@ -1212,7 +1212,7 @@ function LinkDialog({ blipId, onClose }: { blipId: string | null; onClose: () =>
 }
 
 /**
- * The upload of chosen or pasted files (after `AttachmentPopupWidget`,
+ * The upload of chosen, pasted or dropped files (after `AttachmentPopupWidget`,
  * without its form): uploads them one after another, inserts each at the
  * caret and closes; stays open only to say which of them failed and why.
  */

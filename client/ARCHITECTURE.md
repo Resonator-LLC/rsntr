@@ -820,6 +820,11 @@ focus stays where the user was (the list of waves). Having the focus frame,
 that message counts as read; the ones after it stay unread. With nothing
 unread the wave opens at the top with no message focused.
 
+The title, participants and toolbar move up with the messages while
+scrolling down. Stopping partway leaves the remaining controls in place.
+Scrolling up brings back the whole group. Editing keeps the toolbar
+visible. The app bar and New message stay outside this group.
+
 ### Pasting images and files
 
 The editor's paste handler (`shared/editor/view.ts`) hands the files of a

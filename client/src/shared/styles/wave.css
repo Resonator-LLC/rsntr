@@ -8,6 +8,25 @@
   position: relative;
 }
 
+/* Exchange the hidden part of the header for the same amount of space
+   inside the scroller. Each pixel of scrolling moves the messages once. */
+.wave-controls {
+  display: flow-root;
+  flex: none;
+  overflow: clip;
+}
+.wave-controls-inner {
+  margin-top: calc(-1 * var(--wave-hidden, 0px));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wave-controls:not([data-hiding], :focus-within, :has(.edit-toolbar)) .wave-controls-inner {
+    transition: margin-top 180ms ease-out;
+  }
+  .wave-controls:not([data-hiding], :focus-within, :has(.edit-toolbar)) ~ .wave-scroll {
+    transition: padding-top 180ms ease-out;
+  }
+}
+
 .wave-header {
   display: flex;
   align-items: center;
@@ -200,7 +219,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--sp-3) var(--sp-4) var(--sp-5);
+  padding: calc(var(--sp-3) + var(--wave-hidden, 0px)) var(--sp-4) var(--sp-5);
   scroll-padding: var(--sp-5);
 }
 
@@ -224,11 +243,10 @@
   outline: none;
   transition: border-color var(--t-fast), background var(--t-fast);
 }
-.thread-root > .blip + .blip > .blip-main,
-.thread-root > .blip + .thread-end > .reply-box {
+.thread-root > .blip + .blip > .blip-main {
   margin-top: var(--sp-1);
 }
-/* The list item around the reply box and the continuation: no box. */
+/* The list item around the continuation: no box. */
 .thread-end {
   display: contents;
 }
@@ -376,6 +394,16 @@
   margin-inline-start: auto;
   color: var(--c-text-3);
   font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.blip-done-hint {
+  padding: 0 var(--sp-1);
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--radius-1);
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+  font: var(--fs-xs) var(--font-ui);
   white-space: nowrap;
 }
 
@@ -791,7 +819,8 @@
 
 /* The end of a thread. */
 .reply-box {
-  margin: var(--sp-3) 0 0;
+  flex: none;
+  margin: var(--sp-2) var(--sp-4) var(--sp-3);
   min-height: 2.5rem;
   padding: 0 var(--sp-3);
   border: 1px dashed var(--c-border-strong);
@@ -839,22 +868,32 @@
 .wave-tags {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 50%;
+  min-width: 0;
   gap: var(--sp-1);
-  padding: var(--sp-2) var(--sp-4);
-  border-top: 1px solid var(--c-border);
-  background: var(--c-surface-2);
   font-size: var(--fs-sm);
 }
 .wave-tags-label {
   color: var(--c-text-3);
 }
 .wave-tag-list {
-  display: contents;
+  display: flex;
+  gap: var(--sp-1);
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-1) 0;
   list-style: none;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.wave-tag-list:empty {
+  display: none;
 }
 .wave-tag {
   display: inline-flex;
+  flex: none;
+  max-width: 100%;
   align-items: center;
   gap: var(--sp-0);
   padding: 0 var(--sp-0) 0 var(--sp-2);
@@ -862,8 +901,14 @@
   background: var(--c-surface-3);
   color: var(--c-text);
 }
+.wave-tag-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .wave-tag-remove {
   display: inline-flex;
+  flex: none;
   padding: var(--sp-0);
   border: 0;
   border-radius: var(--radius-round);
@@ -879,12 +924,16 @@
   height: 0.875rem;
 }
 .wave-tag-add {
+  flex: none;
   width: 1.75rem;
   height: 1.75rem;
 }
+.wave-tag-form {
+  min-width: 0;
+  flex: 0 0 10rem;
+}
 .wave-tag-input {
   min-height: 1.75rem;
-  width: 10rem;
 }
 
 /* ---- popups, dialogs ---- */
@@ -1048,18 +1097,17 @@
   .wave-header {
     padding: var(--sp-2) var(--sp-2) 0;
   }
-  .wave-participants,
-  .wave-tags {
+  .wave-participants {
     padding-inline: var(--sp-3);
   }
   .wave-scroll {
-    padding: var(--sp-2) var(--sp-2) var(--sp-5);
+    padding: calc(var(--sp-2) + var(--wave-hidden, 0px)) var(--sp-2) var(--sp-5);
   }
   .thread-below > .thread-body {
     padding-inline-start: var(--sp-0);
   }
   .reply-box {
-    margin-inline-start: 0;
+    margin-inline: var(--sp-2);
   }
 }
 
@@ -1225,9 +1273,15 @@
   color: var(--c-text-2);
 }
 
-/* Very large text on a phone: the avatar moves into the line with the name,
-   so the text gets the whole width. */
+/* Very large text on a phone: leave the title room between the controls. */
 @container app (max-width: 18em) {
+  .wave-header {
+    gap: var(--sp-1);
+    padding-inline: 0;
+  }
+  .wave-title {
+    font-size: var(--fs-md);
+  }
   .blip-meta {
     flex-wrap: wrap;
   }
@@ -1247,9 +1301,16 @@
     white-space: nowrap;
   }
 }
-/* A narrow wave panel: the line of a folded message gives its room to the
-   text; the time is on the message once it is open. */
+/* Keep room for the title and author in a narrow wave panel. */
 @container wave (max-width: 30em) {
+  .blip-done-hint,
+  .wave-tags:has(.wave-tag, .wave-tag-form) .wave-tags-label,
+  .wave-tags:has(.wave-tag-form) .wave-tag-list {
+    display: none;
+  }
+  .wave-tag-form {
+    flex-shrink: 1;
+  }
   .blip-folded .blip-names {
     max-width: 32%;
   }

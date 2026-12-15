@@ -29,9 +29,10 @@ import type {
 import { noteAllowed, type WaveAppsUi } from "../waveapps/AppView";
 import type { WaveTarget } from "./target";
 import type { ProfileStore } from "../profiles/profileStore";
+import { shiftEnterEndsEdit } from "../editor/shortcuts";
 import { AttachmentIdGenerator, WaveAttachments } from "./attachments";
 import { BlipMenu, Dialogs, HeldBar, ParticipantCard, ParticipantsBar, ReactionPicker, TagsBar, Toolbar } from "./chrome";
-import { ConversationView } from "./Conversation";
+import { ConversationView, NewMessage } from "./Conversation";
 import { type WaveUi, WaveUiContext } from "./context";
 import { BackIcon } from "./icons";
 import { LazyActivator } from "./lazyViews";
@@ -166,12 +167,6 @@ function routeOfWaveLink(value: string): WaveTarget | null {
   } catch {
     return null;
   }
-}
-
-/** Whether a key event belongs to something the user types into or operates. */
-/** A touch screen is the main pointer: typing is on an on-screen keyboard. */
-function touchFirst(): boolean {
-  return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 }
 
 /** The live region of messages others add (its own component: an announcement re-renders only it). */
@@ -384,7 +379,7 @@ export function WaveView(props: WaveViewProps) {
         // rule: on-screen keyboards shift a new line's first key (iOS sends
         // the Enter after an Enter as Shift+Enter), so there Enter only
         // ever makes lines and Done ends the edit.
-        const shiftEnterEnds = event.key === "Enter" && event.shiftKey && !touchFirst();
+        const shiftEnterEnds = event.key === "Enter" && event.shiftKey && shiftEnterEndsEdit();
         if (shiftEnterEnds || event.key === "Escape") {
           if (event.isComposing) {
             return false;
@@ -462,8 +457,83 @@ export function WaveView(props: WaveViewProps) {
     });
   }, [ui]);
 
-  // The narrower the conversation, the fewer levels of replies it shows.
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const controlsRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    const controls = controlsRef.current;
+    const clip = controls?.parentElement;
+    const panel = scroll?.parentElement;
+    if (!ui || !scroll || !controls || !clip || !panel) return;
+
+    // Opening a wave can scroll to an unread message or a deep link.
+    // Wait for input in the conversation before hiding its controls.
+    let reading = false;
+    let pinned = false;
+    let last = scroll.scrollTop;
+    let hidden = 0;
+    const reveal = () => {
+      if (hidden === 0) return;
+      hidden = 0;
+      clip.removeAttribute("data-hiding");
+      panel.style.removeProperty("--wave-hidden");
+    };
+    const begin = () => {
+      reading = !pinned;
+    };
+    const reset = () => {
+      reading = false;
+      last = scroll.scrollTop;
+      reveal();
+    };
+    const stop = effect(() => {
+      pinned = ui.store.editingId.value !== null || ui.dialog.value !== null || ui.participantCard.value !== null ||
+        ui.menu.value !== null || ui.reactionPicker.value !== null;
+      if (pinned) reset();
+    });
+    const onScroll = () => {
+      const max = scroll.scrollHeight - scroll.clientHeight;
+      const top = Math.max(0, Math.min(scroll.scrollTop, max));
+      const down = top - Math.min(last, max);
+      if (!reading || top === 0 || controls.matches(":focus-within")) {
+        reveal();
+      } else if (down > 0) {
+        // If a downward gesture interrupts a reveal, start from the
+        // visible part of the header, wherever the animation got to.
+        const height = controls.getBoundingClientRect().height;
+        const from = hidden || height - clip.getBoundingClientRect().height;
+        const next = Math.min(height, top, from + down);
+        if (next !== hidden) {
+          hidden = next;
+          clip.setAttribute("data-hiding", "");
+          panel.style.setProperty("--wave-hidden", `${hidden}px`);
+        }
+      } else if (hidden > 0) {
+        if (down > -8) return;
+        reveal();
+      }
+      last = top;
+    };
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(reset) : null;
+    resize?.observe(controls);
+    scroll.addEventListener("wheel", begin, { passive: true });
+    scroll.addEventListener("pointerdown", begin);
+    scroll.addEventListener("keydown", reset);
+    scroll.addEventListener("scroll", onScroll);
+    controls.addEventListener("focusin", reset);
+    return () => {
+      stop();
+      resize?.disconnect();
+      reset();
+      scroll.removeEventListener("wheel", begin);
+      scroll.removeEventListener("pointerdown", begin);
+      scroll.removeEventListener("keydown", reset);
+      scroll.removeEventListener("scroll", onScroll);
+      controls.removeEventListener("focusin", reset);
+    };
+  }, [ui, hasConversation]);
+
+  // The narrower the conversation, the fewer levels of replies it shows.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (ui === null || el === null || typeof ResizeObserver !== "function") {
@@ -519,12 +589,13 @@ export function WaveView(props: WaveViewProps) {
     }
   }, [store, hasConversation]);
 
-  const header = (title: string) => (
+  const header = (title: string, tags?: ComponentChildren) => (
     <header class="wave-header">
       <button type="button" class="icon-btn wave-back" aria-label="Back to the list of waves" onClick={props.onClose}>
         <BackIcon />
       </button>
       <h2 class={`wave-title${title === "" ? " wave-title-empty" : ""}`}>{title === "" ? "Untitled wave" : title}</h2>
+      {tags}
     </header>
   );
 
@@ -704,9 +775,13 @@ export function WaveView(props: WaveViewProps) {
   return (
     <WaveUiContext.Provider value={ui}>
       <section class="wave-panel" aria-label="Wave">
-        {header(store.title.value)}
-        <ParticipantsBar />
-        <Toolbar tools={props.tools} />
+        <div class="wave-controls">
+          <div class="wave-controls-inner" ref={controlsRef}>
+            {header(store.title.value, <TagsBar />)}
+            <ParticipantsBar />
+            <Toolbar tools={props.tools} />
+          </div>
+        </div>
         {props.notice ?? null}
         {error !== null ? (
           <div class="notice notice-error wave-error" role="alert">
@@ -738,7 +813,7 @@ export function WaveView(props: WaveViewProps) {
         >
           <ConversationView />
         </div>
-        <TagsBar />
+        <NewMessage />
         <BlipMenu />
         <ReactionPicker />
         <ParticipantCard />

@@ -144,18 +144,13 @@ button,
     gap: 0;
   }
 
-  /* While typing, the tags bar gives its room to the conversation. */
-  .keyboard-open .wave-tags {
-    display: none;
-  }
-
   /*
    * Writing mode: a blip is edited with the keyboard up. Everything but the
    * edit toolbar and the conversation goes, so the text gets the screen;
    * Done stays pinned at the end of the toolbar (the blip header and its
    * own Done go too).
    */
-  .keyboard-open .app:has(.blip-editing) :is(.topbar, .wave-header, .wave-participants, .wave-tags) {
+  .keyboard-open .app:has(.blip-editing) :is(.topbar, .wave-header:not(:focus-within), .wave-participants, .reply-box) {
     display: none;
   }
   /* The top bar kept the status bar's room; without it the app does, or

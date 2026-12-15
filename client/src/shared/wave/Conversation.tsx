@@ -21,6 +21,7 @@ import { useContext, useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { Avatar } from "../profiles/Avatar";
 import { firstName } from "../profiles/profileStore";
 import type { AnchorHost, AppHost, BlipView } from "../editor/api";
+import { doneShortcut } from "../editor/shortcuts";
 import { AppView } from "../waveapps/AppView";
 import { type WaveUi, WaveUiContext } from "./context";
 import { formatFullDate, formatPastDate } from "./dates";
@@ -248,7 +249,7 @@ export const BlipItem = memo(function BlipItem({ id, depth, last }: BlipItemProp
       ...(ui.attachments !== null
         ? {
             attachments: ui.attachments,
-            // A pasted image or file: uploaded and inserted as the chosen ones are.
+            // Pasted and dropped files go through the same dialog as chosen files.
             onFiles: (files: File[]) => {
               ui.dialog.value = { kind: "attachment", files };
             },
@@ -330,6 +331,7 @@ export const BlipItem = memo(function BlipItem({ id, depth, last }: BlipItemProp
   }, [focusRequest]);
 
   const editing = vm?.editing.value ?? false;
+  const doneKeys = editing ? doneShortcut() : undefined;
   useLayoutEffect(() => {
     const view = viewRef.current;
     if (view === null) {
@@ -449,8 +451,14 @@ export const BlipItem = memo(function BlipItem({ id, depth, last }: BlipItemProp
           <time class="blip-time" dateTime={new Date(time).toISOString()} title={formatFullDate(time)}>
             {timeText}
           </time>
+          {doneKeys && <kbd class="blip-done-hint">{doneKeys}</kbd>}
           {editing ? (
-            <button type="button" class="btn btn-primary blip-done" onClick={() => store.stopEditing()}>
+            <button
+              type="button"
+              class="btn btn-primary blip-done"
+              aria-keyshortcuts={doneKeys && "Shift+Enter"}
+              onClick={() => store.stopEditing()}
+            >
               Done
             </button>
           ) : null}
@@ -678,30 +686,33 @@ function ThreadToggle({ store, id }: { store: ConversationStore; id: string }) {
   );
 }
 
-/**
- * The reply box of the root thread ("New message") or the
- * continuation indicator of a reply thread. Hidden while the last blip of
- * the thread is being edited (`ReplyIndicatorController`).
- */
-function ReplyIndicator({ store, id }: { store: ConversationStore; id: string }) {
+/** Hide the continuation while the thread's last message is being edited. */
+function canContinue(store: ConversationStore, id: string): boolean {
   const vm = store.threads.get(id);
   if (vm === undefined) {
-    return null;
+    return false;
   }
   const blips = vm.blipIds.value;
   const editing = store.editingId.value;
-  if (editing !== null && blips[blips.length - 1] === editing) {
+  return editing === null || blips[blips.length - 1] !== editing;
+}
+
+/** Below the scroll area so a new message is always within reach. */
+export function NewMessage() {
+  const { store, zoom } = useUi();
+  if (zoom.value !== null || !canContinue(store, ROOT_THREAD)) {
     return null;
   }
-  // A list item of its own, as a list holds only list items (WCAG 1.3.1).
-  if (id === ROOT_THREAD) {
-    return (
-      <div class="thread-end" role="listitem">
-        <button type="button" class="reply-box" onClick={() => store.continueThread(id)}>
-          New message
-        </button>
-      </div>
-    );
+  return (
+    <button type="button" class="reply-box" onClick={() => store.continueThread(ROOT_THREAD)}>
+      New message
+    </button>
+  );
+}
+
+function ReplyIndicator({ store, id }: { store: ConversationStore; id: string }) {
+  if (!canContinue(store, id)) {
+    return null;
   }
   return (
     <div class="thread-end" role="listitem">
@@ -748,7 +759,6 @@ export const ThreadItem = memo(function ThreadItem({ id, placement, depth, flat 
     return (
       <div class="thread thread-root" role="list" aria-label="Messages">
         {blips}
-        <ReplyIndicator store={store} id={id} />
       </div>
     );
   }

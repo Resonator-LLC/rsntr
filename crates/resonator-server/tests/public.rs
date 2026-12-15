@@ -484,12 +484,19 @@ async fn the_page_shows_names_and_no_addresses() {
     // The file of this wave by its place; the other wave's by nothing.
     assert!(
         page.contains(&format!(
-            "<a class=\"file picture\" href=\"{0}/a/0\"><img src=\"{0}/t/0\" alt=\"Holiday\"",
+            "<a class=\"picture\" href=\"{0}/a/0\"><img src=\"{0}/a/0\" alt=\"Holiday\"",
             page_path("w+1")
         )),
         "{page}"
     );
     assert!(!page.contains("/a/1"), "{page}");
+    assert!(page.contains("class=\"media-info\" download"));
+    assert!(
+        headers["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("media-src 'self'")
+    );
     assert!(!page.contains("pic1") && !page.contains("pic2"), "{page}");
     assert!(
         page.contains("<span class=\"note\">Holiday</span>"),

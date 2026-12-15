@@ -128,19 +128,72 @@ a {
   border: 1px solid var(--border);
   border-radius: 0.25rem;
 }
-.file.picture {
-  padding: 0.25rem;
-  text-align: center;
+.media {
+  display: inline-block;
+  vertical-align: bottom;
+  position: relative;
+  max-width: 100%;
 }
-.file.picture img {
+.picture, .picture img, .media video {
   display: block;
   max-width: 100%;
-  max-height: 20rem;
-  border-radius: 0.25rem;
+  height: auto;
 }
-.file.picture span {
-  font-size: 0.85rem;
+.picture { cursor: zoom-in; }
+.media:is(:hover, :focus-within) { outline: 1px solid var(--accent); }
+.media-info {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  font: 0.85rem/1.5 system-ui, sans-serif;
+  color: white;
+  background: rgb(0 0 0 / 75%);
+  white-space: nowrap;
+  text-decoration: none;
 }
+.media > .media-info {
+  position: absolute;
+  inset: 0 0 auto;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.media:is(:hover, :focus-within) .media-info { opacity: 1; }
+.media:is(:hover, :focus-within) .media-info strong,
+.media.small:is(:hover, :focus-within) .media-info {
+  pointer-events: auto;
+}
+.content :is(p, li, h2, h3, h4, h5) { position: relative; }
+.media.small { position: static; }
+.media.small > .media-info { top: auto; z-index: 1; }
+.media-info span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.media-info strong { text-decoration: underline; }
+.viewer {
+  max-width: 95vw;
+  padding: 0;
+  border: none;
+  background: var(--surface);
+  color: var(--text);
+}
+.viewer::backdrop { background: rgb(0 0 0 / 80%); }
+.viewer img {
+  display: block;
+  max-width: 90vw;
+  max-height: 75vh;
+  margin: auto;
+  cursor: zoom-in;
+}
+.viewer img.zoomed {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}
+.viewer button { float: right; padding: 0.5rem; }
 .reactions {
   display: flex;
   flex-wrap: wrap;

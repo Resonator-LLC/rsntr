@@ -148,8 +148,22 @@ export function ItemText({ open, client, blank, onProblem }: ItemTextProps) {
       <div
         class="pl-text-page"
         onPasteCapture={(event) => takeFiles(event, [...(event.clipboardData?.files ?? [])])}
-        onDropCapture={(event) => takeFiles(event, [...(event.dataTransfer?.files ?? [])])}
-        onDragOver={(event) => event.preventDefault()}
+        onDropCapture={(event) => {
+          event.currentTarget.classList.remove("doc-drop-target");
+          takeFiles(event, [...(event.dataTransfer?.files ?? [])]);
+        }}
+        onDragOver={(event) => {
+          if (view && event.dataTransfer?.types.includes("Files")) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+            event.currentTarget.classList.add("doc-drop-target");
+          }
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            event.currentTarget.classList.remove("doc-drop-target");
+          }
+        }}
         onClick={(event) => {
           // A click under the last line puts the caret at the end.
           if (event.target === event.currentTarget) {

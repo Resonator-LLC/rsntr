@@ -825,17 +825,28 @@ scrolling down. Stopping partway leaves the remaining controls in place.
 Scrolling up brings back the whole group. Editing keeps the toolbar
 visible. The app bar and New message stay outside this group.
 
-### Pasting images and files
+### Pasting and dropping images and files
 
 The editor's paste handler (`shared/editor/view.ts`) hands the files of a
 paste to `BlipViewOptions.onFiles` when `pasteAsFiles` (`paste.ts`) says so:
 there are files and the HTML of the clipboard has no text of its own (a
 screenshot, an image copied in a browser, files copied in a file manager;
 not a copy from a word processor, which is text with a picture of it).
-Paste as plain text never takes files. The wave view opens the upload
-dialog with them (`{ kind: "attachment", files }`, the dialog of the
-Attachment button): they are uploaded one after another and inserted at the
-caret, and the dialog stays open only to list the ones that failed.
+Paste as plain text never takes files.
+
+The editor highlights the message while files are dragged over it.
+Dropping files on a message being edited calls the same `onFiles` handler.
+The editor places the caret at the drop point when the browser can find
+it. Dragged text and HTML are ignored.
+
+Pasted and dropped files open the same dialog as the Attachment button
+(`{ kind: "attachment", files }`). It uploads files one after another and
+inserts them at the caret. It stays open only to list the ones that failed.
+
+The renderer shows original images and videos at their natural size up
+to the width of the line. Hover or focus reveals the caption, size and
+download link. Videos use the browser's controls. Files the browser
+cannot decode stay available as links.
 
 The toolbar's Paste button (shown where `navigator.clipboard.read` exists)
 reads the clipboard itself (`pasteClipboard` in `chrome.tsx`): an image

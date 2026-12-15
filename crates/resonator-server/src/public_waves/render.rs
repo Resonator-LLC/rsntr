@@ -22,8 +22,10 @@ pub struct ShownFile {
     pub attachment: String,
     /// The name it was uploaded with.
     pub name: String,
-    /// Whether it is a picture a browser can show (there is a thumbnail).
+    /// Media served with a browser display type.
     pub image: bool,
+    pub video: bool,
+    pub size: u64,
 }
 
 /// What the page needs besides the conversation.
@@ -522,13 +524,28 @@ impl Html<'_> {
                     caption
                 };
                 let href = format!("{}/a/{n}", self.shown.path);
-                if file.image {
+                if file.image || file.video {
+                    let name = escape(name);
+                    let size = match file.size {
+                        n @ 0..1024 => format!("{n} B"),
+                        n @ 1024..1048576 => format!("{:.1} KB", n as f64 / 1024.0),
+                        n => format!("{:.1} MB", n as f64 / 1048576.0),
+                    };
+                    self.out.push_str("<span class=\"media\">");
+                    if file.video {
+                        let _ = write!(
+                            self.out,
+                            "<video controls playsinline preload=\"metadata\" src=\"{href}\" aria-label=\"{name}\"></video>"
+                        );
+                    } else {
+                        let _ = write!(
+                            self.out,
+                            "<a class=\"picture\" href=\"{href}\"><img src=\"{href}\" alt=\"{name}\" loading=\"lazy\"></a>"
+                        );
+                    }
                     let _ = write!(
                         self.out,
-                        "<a class=\"file picture\" href=\"{href}\"><img src=\"{}/t/{n}\" alt=\"{}\" loading=\"lazy\"><span>{}</span></a>",
-                        self.shown.path,
-                        escape(name),
-                        escape(name)
+                        "<a class=\"media-info\" download href=\"{href}\"><span>{name}</span> {size} <strong>Download</strong></a></span>"
                     );
                 } else {
                     let _ = write!(
@@ -726,7 +743,7 @@ pub fn html(conversation: &Conversation<'_>, shown: &Shown) -> String {
             .push_str("<meta name=\"robots\" content=\"noindex, nofollow\">");
     }
     page.out
-        .push_str("<link rel=\"stylesheet\" href=\"/p/page.css\"><script src=\"/p/page.js\" defer></script></head>\n<body>");
+        .push_str("<link rel=\"stylesheet\" href=\"/p/page.css?v=2\"><script src=\"/p/page.js?v=2\" defer></script></head>\n<body>");
     let _ = write!(
         page.out,
         "<main data-path=\"{}\" data-version=\"{}\"><header class=\"wave\"><h1>{}</h1>",

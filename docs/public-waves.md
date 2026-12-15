@@ -66,6 +66,10 @@ replies in order, the names of those who wrote them, the names of the
 participants, the pictures and files placed in the messages, and for each
 emoji how many reacted.
 
+Images and videos fit the width of the message. Hover or focus shows
+the caption and a download link. Click an image to open the viewer.
+Videos play on the page using the browser's controls.
+
 Never shown:
 
 - Addresses (`name@domain`) of participants, authors, people mentioned or

@@ -129,8 +129,8 @@ export interface BlipViewOptions {
    */
   readonly onKeyDown?: (event: KeyboardEvent) => boolean;
   /**
-   * Given the files of a paste (an image, a screenshot, copied files): the
-   * embedder uploads and inserts them. Without it such a paste does nothing.
+   * Given pasted or dropped files, the embedder uploads and inserts them
+   * at the caret. Without it the editor ignores files.
    */
   readonly onFiles?: (files: File[]) => void;
   /** Accessible name of the editable region. */

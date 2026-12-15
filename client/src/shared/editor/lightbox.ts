@@ -1,4 +1,4 @@
-// A full-screen viewer for an image attachment (a "lightbox"), over the
+// A full-screen viewer for an image or video attachment (a "lightbox"), over the
 // page instead of navigating to the image, so there is always a way back:
 //
 // - the close button (top right), Escape, or a click/tap on the dark area
@@ -11,8 +11,9 @@
 // and back to the thumbnail when it closes. Built with DOM calls only (the
 // page's CSP allows no inline markup or style attributes).
 
-export interface LightboxImage {
-  /** The full image. */
+export interface LightboxMedia {
+  readonly kind?: "image" | "video";
+  /** The original file. */
   readonly src: string;
   /** Shown while the full image loads (the thumbnail, usually cached). */
   readonly placeholder?: string;
@@ -59,8 +60,8 @@ export function closeLightbox(): void {
   open?.close();
 }
 
-/** Shows `image` over the page; returns a function that closes it. */
-export function openLightbox(doc: Document, image: LightboxImage): () => void {
+/** Shows the attachment over the page; returns a function that closes it. */
+export function openLightbox(doc: Document, image: LightboxMedia): () => void {
   open?.close();
   const view = doc.defaultView;
   const returnFocus = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
@@ -79,10 +80,11 @@ export function openLightbox(doc: Document, image: LightboxImage): () => void {
   title.className = "lightbox-title";
   title.textContent = image.fileName;
   titles.appendChild(title);
-  if (image.meta !== undefined && image.meta !== "") {
+  const description = [image.alt !== image.fileName ? image.alt : "", image.meta].filter(Boolean).join(" · ");
+  if (description) {
     const meta = doc.createElement("span");
     meta.className = "lightbox-meta";
-    meta.textContent = image.meta;
+    meta.textContent = description;
     titles.appendChild(meta);
   }
   const download = doc.createElement("a");
@@ -102,32 +104,50 @@ export function openLightbox(doc: Document, image: LightboxImage): () => void {
 
   const stage = doc.createElement("div");
   stage.className = "lightbox-stage";
-  const img = doc.createElement("img");
-  img.className = "lightbox-img";
-  img.alt = image.alt;
-  img.draggable = false;
-  img.src = image.placeholder ?? image.src;
-  if (image.placeholder !== undefined && image.placeholder !== image.src) {
-    root.classList.add("is-loading");
-    const full = new (view?.Image ?? Image)();
-    full.onload = () => {
-      img.src = image.src;
-      root.classList.remove("is-loading");
-    };
-    full.onerror = () => root.classList.remove("is-loading");
-    full.src = image.src;
-  }
   const hint = doc.createElement("span");
   hint.className = "lightbox-hint";
   hint.textContent = "Tap outside the image, press Esc or swipe down to close";
-  stage.append(img);
   root.append(bar, stage, hint);
+  const player = image.kind === "video" ? doc.createElement("video") : null;
+  const img = player ? null : doc.createElement("img");
+  if (player) {
+    hint.textContent = "Press Esc or tap outside the video to close";
+    player.controls = true;
+    player.playsInline = true;
+    player.preload = "metadata";
+    player.setAttribute("aria-label", image.alt);
+    player.addEventListener("error", () => {
+      player.replaceWith("Unable to play this video. Use Download to open it elsewhere.");
+    });
+    player.src = image.src;
+    stage.append(player);
+  } else if (img) {
+    img.className = "lightbox-img";
+    img.alt = image.alt;
+    img.draggable = false;
+    img.src = image.placeholder ?? image.src;
+    if (image.placeholder !== undefined && image.placeholder !== image.src) {
+      root.classList.add("is-loading");
+      const full = new (view?.Image ?? Image)();
+      full.onload = () => {
+        img.src = image.src;
+        root.classList.remove("is-loading");
+      };
+      full.onerror = () => root.classList.remove("is-loading");
+      full.src = image.src;
+    }
+    img.addEventListener("click", () => {
+      if (!moved) root.classList.toggle("is-zoomed");
+    });
+    stage.append(img);
+  }
 
   const close = (): void => {
     if (open?.close !== close) {
       return;
     }
     open = null;
+    player?.pause();
     doc.removeEventListener("keydown", onKey, true);
     doc.documentElement.classList.remove("lightbox-shown");
     root.remove();
@@ -141,8 +161,9 @@ export function openLightbox(doc: Document, image: LightboxImage): () => void {
       close();
     } else if (event.key === "Tab") {
       // Keep focus inside the viewer.
-      const stops = [download, closeButton];
-      const at = stops.indexOf(doc.activeElement as HTMLAnchorElement & HTMLButtonElement);
+      const stops: HTMLElement[] = [download, closeButton];
+      if (player?.isConnected) stops.push(player);
+      const at = stops.indexOf(doc.activeElement as HTMLElement);
       event.preventDefault();
       const next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
       stops[next]!.focus();
@@ -156,12 +177,6 @@ export function openLightbox(doc: Document, image: LightboxImage): () => void {
       close();
     }
   });
-  img.addEventListener("click", (event) => {
-    event.stopPropagation();
-    if (!moved) {
-      root.classList.toggle("is-zoomed");
-    }
-  });
 
   // Swipe to close (touch): the image follows the finger vertically and
   // the backdrop fades; far enough and it closes, else it springs back.
@@ -171,7 +186,7 @@ export function openLightbox(doc: Document, image: LightboxImage): () => void {
   let moved = false;
   stage.addEventListener("pointerdown", (event) => {
     moved = false;
-    if (event.pointerType === "mouse" || root.classList.contains("is-zoomed")) {
+    if (player || event.pointerType === "mouse" || root.classList.contains("is-zoomed")) {
       return;
     }
     dragging = true;
@@ -186,7 +201,7 @@ export function openLightbox(doc: Document, image: LightboxImage): () => void {
     if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(event.clientX - startX)) {
       moved = true;
       root.classList.add("is-dragging");
-      img.style.setProperty("transform", `translateY(${dy}px)`);
+      img?.style.setProperty("transform", `translateY(${dy}px)`);
       root.style.setProperty("--lightbox-fade", String(Math.max(0.35, 1 - Math.abs(dy) / 400)));
     }
   });
@@ -201,7 +216,7 @@ export function openLightbox(doc: Document, image: LightboxImage): () => void {
       close();
       return;
     }
-    img.style.removeProperty("transform");
+    img?.style.removeProperty("transform");
     root.style.removeProperty("--lightbox-fade");
   };
   stage.addEventListener("pointerup", endDrag);

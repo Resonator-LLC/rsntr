@@ -35,6 +35,7 @@ use super::{
     AppState, Context, RequestContext, attachment_handlers, calendar_handlers, failure, header_str,
     internal_error, json, secret_address,
 };
+use crate::attachment::mime::served_content_type;
 use crate::files;
 use crate::public_waves::render::{self, Shown, ShownFile};
 use crate::public_waves::{Mode, PublicError, PublicSnapshot, PublicWaves, public_path, root_name};
@@ -48,9 +49,9 @@ pub(super) const REQUESTS_PER_TEN_MINUTES: u32 = 3000;
 const SITEMAP_WAVES: usize = 50_000;
 const LLMS_WAVES: usize = 500;
 
-/// The policy of a public page: its own stylesheet, script and pictures,
+/// The policy of a public page: its own stylesheet, script and media,
 /// and nothing else.
-const PAGE_POLICY: &str = "default-src 'none'; img-src 'self'; style-src 'self'; \
+const PAGE_POLICY: &str = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; \
      script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; \
      frame-ancestors 'none'";
 
@@ -249,7 +250,7 @@ async fn page(
         "\"{}{}{}\"",
         snapshot.version,
         if snapshot.row.indexed { "i" } else { "l" },
-        if markdown { "m" } else { "h" }
+        if markdown { "m" } else { "h2" }
     );
     let mut headers = HeaderMap::new();
     set(&mut headers, header::ETAG, &etag);
@@ -294,7 +295,9 @@ async fn page(
             .map(|file| ShownFile {
                 attachment: file.id.serialise(),
                 name: file.name,
-                image: file.image,
+                image: file.image || served_content_type(&file.mime_type).starts_with("image/"),
+                video: served_content_type(&file.mime_type).starts_with("video/"),
+                size: file.size,
             })
             .collect(),
         reactions: snapshot.reactions.clone(),

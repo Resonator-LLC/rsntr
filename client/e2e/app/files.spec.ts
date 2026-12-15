@@ -2,6 +2,7 @@
 // folders, files uploaded, renamed, moved and deleted, the automatic
 // folders of the inbox, and that folders stay out of Notes and the inbox.
 
+import { readFileSync } from "node:fs";
 import { type Locator, type Page, expect, test } from "@playwright/test";
 
 import { type User, createUser, shoot, signIn, watchProblems } from "./support/app";
@@ -311,6 +312,34 @@ test("Settings has the mount: a password made there signs in, and revoking it sh
   await page.locator(".topbar-settings:visible").click();
   await expect(page.locator("[data-section=integrations] [data-mount=password]")).toHaveCount(0);
   expect(realProblems(problems)).toEqual([]);
+});
+
+test("a video in a note plays in the editor and opens from Files", async ({ page }) => {
+  await page.goto(servers.baseUrl);
+  await signIn(page, await createUser(servers, "film"));
+  await switchTo(page, "notes");
+  await page.locator("[data-action=new-item]:visible").click();
+  await itemText(page).click();
+  await page.keyboard.type("Screening");
+  await page.keyboard.press("Enter");
+  await itemText(page).drop({ files: {
+    name: "sample.webm",
+    mimeType: "video/webm",
+    buffer: readFileSync(new URL("./support/sample.webm", import.meta.url)),
+  } });
+  const player = page.locator(".pl-text video");
+  await expect(player).toBeVisible();
+  await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(320);
+  await page.locator("[data-action=done]").click();
+  await expect(page.locator(".topbar-saved.is-saved")).toBeVisible();
+  await switchTo(page, "files");
+  await node(page, "Notes").click();
+  await entry(page, "Screening").dblclick();
+  await entry(page, "sample.webm").dblclick();
+  await expect(page.locator(".lightbox video[controls]")).toBeVisible();
+  await expect(page.locator(".lightbox a[download]")).toHaveAttribute("download", "sample.webm");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".lightbox")).toHaveCount(0);
 });
 
 test("a note with a file shows under Notes", async ({ page }) => {

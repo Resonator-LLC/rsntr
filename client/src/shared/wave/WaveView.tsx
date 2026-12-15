@@ -185,7 +185,7 @@ function Announcements() {
 function isTyping(target: Element): boolean {
   return (
     target.closest(
-      "input, textarea, select, [contenteditable='true'], [contenteditable=''], [role='textbox'], [role='menu'], dialog",
+      "input, textarea, select, video, [contenteditable='true'], [contenteditable=''], [role='textbox'], [role='menu'], dialog",
     ) !== null
   );
 }

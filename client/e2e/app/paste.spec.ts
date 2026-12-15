@@ -1,5 +1,4 @@
-// Pasting what the clipboard holds into a message: images and files become
-// attachments, text stays text; by key and by the toolbar's button.
+// Pasting and dropping files into a message, and pasting text.
 
 import { type Page, expect, test } from "@playwright/test";
 
@@ -88,6 +87,35 @@ test("a pasted image, and pasted files, become attachments; text stays text", as
   await expect(page.locator(".topbar-saved")).toHaveText("Saved", { timeout: 15_000 });
   await page.reload();
   await expect(page.locator(".doc-image")).toHaveCount(4, { timeout: 15_000 });
+  expect(problems).toEqual([]);
+});
+
+test("dropping files into an existing message inserts them at the drop point", async ({ page }) => {
+  const problems = watchProblems(page);
+  await newWave(page, "dropper");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("After");
+  await page.locator(".blip-done").click();
+  await page.locator(".blip-actions [data-action=edit]").click();
+  await expect(editing(page)).toBeFocused();
+
+  // The caret starts at the end. Drop after the text of the first line.
+  await editing(page).locator(".doc-line").first().drop({
+    files: [
+      { name: "photo.png", mimeType: "image/png", buffer: Buffer.from(PNG, "base64") },
+      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") },
+    ],
+    data: { "text/plain": "dragged text" },
+  });
+  const first = page.locator(".blip-content .doc-line").first();
+  await expect(first.locator(".doc-image-caption")).toHaveText(["photo.png", "notes.txt"]);
+  await expect(first).toHaveText(/^Pictures /);
+  await expect(editing(page)).not.toContainText("dragged text");
+  await page.locator(".blip-done").click();
+  await expect(page.locator(".topbar-saved")).toHaveText("Saved", { timeout: 15_000 });
+  await page.reload();
+  await expect(first.locator(".doc-image-caption")).toHaveText(["photo.png", "notes.txt"]);
+  await expect(page.locator(".blip-content .doc-line").last()).toHaveText("After");
   expect(problems).toEqual([]);
 });
 

@@ -21,6 +21,25 @@
   caret-color: var(--c-accent);
 }
 
+/* Keep the hint outside the editable DOM and transparent to hit testing. */
+.doc-drop-target {
+  position: relative;
+}
+.doc-drop-target::after {
+  content: "Drop files here";
+  position: absolute;
+  inset: -2px;
+  z-index: 1;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  outline: 2px dashed var(--c-accent);
+  border-radius: var(--radius-1);
+  background: color-mix(in srgb, var(--c-accent-soft) 90%, transparent);
+  color: var(--c-accent);
+  font: 600 var(--fs-sm) var(--font-ui);
+}
+
 .doc-line {
   min-height: 1.45em;
   position: relative;
@@ -168,14 +187,6 @@
   color: inherit;
   text-decoration: none;
 }
-.doc-image-thumb {
-  display: block;
-  max-width: min(100%, 240px);
-  height: auto;
-  border-radius: var(--radius-1);
-  background: var(--c-surface-3);
-}
-.doc-image-full .doc-image-thumb { max-width: 100%; }
 .doc-image-caption {
   font-size: var(--fs-sm);
   color: var(--c-text);
@@ -190,6 +201,51 @@
 .doc-image-unavailable { border-style: dashed; opacity: 0.8; }
 .doc-image-unavailable .doc-image-meta { color: var(--c-text-2); }
 .doc-file .doc-image-caption::before { content: "📎 "; }
+
+.doc-media {
+  position: relative;
+  display: inline-block;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+.doc-media .doc-image-link { display: block; cursor: zoom-in; }
+.doc-media img, .doc-media video {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.doc-media:is(:hover, :focus-within) {
+  outline: 1px solid var(--c-accent-border);
+}
+.doc-media-info {
+  position: absolute;
+  inset: 0 0 auto;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  background: rgb(0 0 0 / 75%);
+  color: white;
+  font: 400 var(--fs-sm)/1.5 var(--font-ui);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.doc-media-info .doc-image-caption { flex: 1; max-width: none; color: inherit; }
+.doc-media-info .doc-image-meta, .doc-media-info a { color: inherit; }
+.doc-media:is(:hover, :focus-within) .doc-media-info { opacity: 1; }
+.doc-media:is(:hover, :focus-within) .doc-media-info a { pointer-events: auto; }
+/* Use the line's width just below a small attachment. */
+.doc-media-small { position: static; }
+.doc-media-small .doc-media-info {
+  top: auto;
+  z-index: 1;
+}
+.doc-media-small:is(:hover, :focus-within) .doc-media-info { pointer-events: auto; }
 
 /* ---- edit toolbar ---- */
 
@@ -370,6 +426,11 @@ html.lightbox-shown body {
     calc(var(--sp-3) + env(safe-area-inset-left));
   overflow: hidden;
   cursor: zoom-out;
+}
+.lightbox-stage video {
+  max-width: 100%;
+  max-height: 100%;
+  cursor: auto;
 }
 .lightbox-img {
   max-width: 100%;

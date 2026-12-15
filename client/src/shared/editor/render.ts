@@ -541,42 +541,83 @@ export class Renderer {
       if (info.fileName !== "" && item.caption === "") {
         caption.textContent = info.fileName;
       }
-      link.setAttribute("title", info.fileName);
       meta.textContent = formatBytes(info.size);
-      if (info.mimeType.startsWith("image/") || info.thumbnail !== undefined) {
+      const video = info.mimeType.startsWith("video/");
+      if (!video && !info.mimeType.startsWith("image/") && info.thumbnail === undefined) {
+        link.title = info.fileName;
+        el.classList.add("doc-file");
+        return;
+      }
+
+      const src = source.attachmentUrl(item.attachment);
+      const name = info.fileName || item.caption;
+      const label = item.caption || name;
+      const details = this.doc.createElement("span");
+      details.className = "doc-media-info";
+      const download = this.doc.createElement("a");
+      download.href = src;
+      download.download = name;
+      download.textContent = "Download";
+      download.setAttribute("aria-label", `Download ${name}`);
+      download.draggable = false;
+      details.append(caption, meta, download);
+      el.classList.add("doc-media");
+      // Short clips need room for controls. Tiny images need room for the label.
+      const placeDetails = () => {
+        el.classList.toggle("doc-media-small", el.offsetWidth < 240 || el.offsetHeight < 90);
+      };
+      el.addEventListener("pointerenter", placeDetails);
+      el.addEventListener("focusin", placeDetails);
+      // Keep the original file accessible when the browser lacks a decoder.
+      const fallback = () => {
+        el.classList.remove("doc-media", "doc-media-small");
+        el.removeEventListener("pointerenter", placeDetails);
+        el.removeEventListener("focusin", placeDetails);
+        el.classList.add("doc-file");
+        link.download = name;
+        link.replaceChildren(caption);
+        el.replaceChildren(link, meta);
+      };
+      if (video) {
+        const player = this.doc.createElement("video");
+        player.controls = true;
+        player.playsInline = true;
+        player.preload = "metadata";
+        player.setAttribute("aria-label", label);
+        player.addEventListener("error", fallback);
+        player.src = src;
+        el.replaceChildren(player, details);
+      } else {
         const img = this.doc.createElement("img");
         img.className = "doc-image-thumb";
-        img.setAttribute("alt", item.caption === "" ? info.fileName : item.caption);
+        img.alt = label;
         img.setAttribute("loading", "lazy");
         img.setAttribute("draggable", "false");
-        const dims = item.full ? (info.image ?? info.thumbnail) : (info.thumbnail ?? undefined);
+        const dims = info.image;
         if (dims !== undefined && dims.width > 0 && dims.height > 0) {
           img.setAttribute("width", String(dims.width));
           img.setAttribute("height", String(dims.height));
         }
-        img.setAttribute(
-          "src",
-          item.full ? source.attachmentUrl(item.attachment) : source.thumbnailUrl(item.attachment),
-        );
-        link.insertBefore(img, caption);
+        img.addEventListener("error", fallback);
+        img.src = src;
+        link.append(img);
+        el.append(details);
         // A plain click shows the image in the viewer, over the page; with
         // a modifier (new tab, save) the browser does what it usually does.
         link.addEventListener("click", (event) => {
+          if (!el.classList.contains("doc-media")) return;
           if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
             return;
           }
           event.preventDefault();
           openLightbox(this.doc, {
-            src: source.attachmentUrl(item.attachment),
-            placeholder: img.currentSrc !== "" ? img.currentSrc : img.src,
-            alt: img.alt,
-            fileName: info.fileName !== "" ? info.fileName : item.caption,
+            src,
+            alt: label,
+            fileName: name,
             meta: formatBytes(info.size),
-            downloadHref: source.attachmentUrl(item.attachment),
+            downloadHref: src,
           });
         });
-      } else {
-        el.classList.add("doc-file");
       }
     };
     source.info(item.attachment).then(show, () => show(null));

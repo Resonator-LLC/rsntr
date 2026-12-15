@@ -174,6 +174,8 @@ fn main() {
                     .title("Resonator")
                     .inner_size(1200.0, 820.0)
                     .min_inner_size(380.0, 480.0)
+                    // Let the page receive file drops. Tauri intercepts them on Windows.
+                    .disable_drag_drop_handler()
                     // Ctrl/Cmd + and - zoom the page (WCAG 1.4.4).
                     .zoom_hotkeys_enabled(true)
                     .initialization_script(user_agent_script())

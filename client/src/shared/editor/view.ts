@@ -22,8 +22,8 @@
 //   structure, the DOM is rebuilt from the model (the input is lost).
 // * Clipboard: copy/cut write text/plain and clean text/html from the model;
 //   paste reads text/html through the sanitiser (`paste.ts`) into blocks
-//   with Wave annotations, or text/plain; never raw HTML. Drag and drop of
-//   content inside the editor is disabled.
+//   with Wave annotations, or text/plain; never raw HTML. Only external
+//   files can be dropped. The embedder handles them like pasted files.
 //
 // Remote operations re-render at once; the selection is carried across
 // them by the core (`transformSel`, bias "before" for remote ops) and put
@@ -43,7 +43,7 @@ import type {
 import { type CoreChange, EditorCore, type Sel, transformSel } from "./core";
 import { lineIndexAt, lineText } from "./model";
 import { blocksToHtml, blocksToText, isPlain, parseHtml, pasteAsFiles } from "./paste";
-import { Renderer } from "./render";
+import { type DomPoint, Renderer } from "./render";
 import { diffText } from "./text";
 
 const FORMAT_INPUTS: Readonly<Record<string, TextStyle>> = {
@@ -54,6 +54,16 @@ const FORMAT_INPUTS: Readonly<Record<string, TextStyle>> = {
   formatSuperscript: "superscript",
   formatSubscript: "subscript",
 };
+
+/** Older WebViews return a range instead of a caret position. */
+function caretAtPoint(doc: Document, x: number, y: number): DomPoint | null {
+  const caret = doc.caretPositionFromPoint?.(x, y);
+  if (caret) {
+    return { node: caret.offsetNode, offset: caret.offset };
+  }
+  const range = doc.caretRangeFromPoint?.(x, y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
 
 interface Composition {
   /** The line element being composed in. */
@@ -125,11 +135,13 @@ export class EditorView implements BlipView {
         e.preventDefault();
       }
     });
-    on("drop", (e) => {
-      if (this.isEditable && this.ownsTarget(e.target)) {
-        e.preventDefault();
-      }
+    on("dragenter", (e) => this.onFileDrag(e));
+    on("dragover", (e) => this.onFileDrag(e));
+    on("dragleave", (e) => {
+      if (!e.relatedTarget || !this.ownsTarget(e.relatedTarget)) root.classList.remove("doc-drop-target");
     });
+    on("dragend", () => root.classList.remove("doc-drop-target"));
+    on("drop", (e) => this.onFileDrag(e));
     on("focus", () => this.emitState());
     on("blur", () => {
       if (this.composition !== null) {
@@ -165,6 +177,7 @@ export class EditorView implements BlipView {
         root.setAttribute("aria-label", this.options.ariaLabel);
       }
     } else {
+      root.classList.remove("doc-drop-target");
       root.removeAttribute("contenteditable");
       root.removeAttribute("role");
       root.removeAttribute("aria-multiline");
@@ -360,7 +373,7 @@ export class EditorView implements BlipView {
       return false;
     }
     const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
-    return el?.closest(".doc") === this.element && el.closest(".doc-anchor, .doc-app") === null;
+    return el?.closest(".doc, .doc-anchor, .doc-app") === this.element;
   }
 
   /** The DOM selection as locations, or null if it is not (all) in this view. */
@@ -735,7 +748,44 @@ export class EditorView implements BlipView {
     }
   }
 
-  // ---- clipboard ----
+  // ---- file drops and clipboard ----
+
+  private onFileDrag(e: DragEvent): void {
+    const data = e.dataTransfer;
+    const onFiles = this.options.onFiles;
+    const editable = this.isEditable && this.ownsTarget(e.target);
+    const accepts = editable && onFiles !== undefined && this.composition === null && data !== null;
+    const hovering = accepts && e.type !== "drop" && data.types.includes("Files");
+    this.element.classList.toggle("doc-drop-target", hovering);
+    if (e.type !== "drop") {
+      if (hovering) {
+        e.preventDefault();
+        data.dropEffect = "copy";
+      }
+      return;
+    }
+    if (!editable) {
+      return;
+    }
+    // Never let the browser insert dragged text or HTML into the DOM.
+    e.preventDefault();
+    if (!accepts) {
+      return;
+    }
+    const files = [...data.files];
+    if (files.length === 0) {
+      return;
+    }
+    // Keep the current caret if the browser cannot place one at the pointer.
+    const point = caretAtPoint(this.element.ownerDocument, e.clientX, e.clientY);
+    if (point !== null) {
+      const at = this.renderer.locationOf(point.node, point.offset);
+      if (at !== null && !at.inAnchor) {
+        this.focus(at.location);
+      }
+    }
+    onFiles(files);
+  }
 
   private onCopy(e: ClipboardEvent, cut: boolean): void {
     const data = e.clipboardData;

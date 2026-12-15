@@ -199,6 +199,58 @@ describe("Renderer apps", () => {
 });
 
 describe("EditorView", () => {
+  test("accepts files only in the message being edited and leaves inline replies alone", () => {
+    const uploads: File[][] = [];
+    // The message is itself an inline reply.
+    const page = document.implementation.createHTMLDocument();
+    const host = page.createElement("div");
+    host.className = "doc-anchor";
+    const view = createBlipView({
+      host,
+      doc: createFakeDocument(XML),
+      onFiles: (files) => uploads.push(files),
+    });
+    const line = view.element.querySelector(".doc-line")!;
+    const reply = view.element.querySelector(".doc-anchor")!;
+    const text = line.querySelector(".doc-run")!.firstChild;
+    Object.assign(page, { caretPositionFromPoint: () => ({ offsetNode: text, offset: 2 }) });
+    const files = [new File(["one"], "one.txt"), new File(["two"], "two.txt")];
+    // The browser exposes only the types during dragover.
+    const data = { types: ["Files"], files: [] as File[], dropEffect: "none" };
+    const drag = (target: Element, type: string) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+      target.dispatchEvent(Object.assign(event, { dataTransfer: data }));
+      return event.defaultPrevented;
+    };
+    expect(drag(line, "dragover")).toBe(false);
+    expect(view.element.classList.contains("doc-drop-target")).toBe(false);
+    data.files = files;
+    drag(line, "drop");
+    view.setEditable(true);
+    drag(reply, "drop");
+    expect(uploads).toEqual([]);
+
+    data.files = [];
+    expect(drag(line, "dragover")).toBe(true);
+    expect(data.dropEffect).toBe("copy");
+    expect(view.element.classList.contains("doc-drop-target")).toBe(true);
+    drag(line, "dragleave");
+    expect(view.element.classList.contains("doc-drop-target")).toBe(false);
+    drag(line, "dragenter");
+    expect(view.element.classList.contains("doc-drop-target")).toBe(true);
+    data.files = files;
+    expect(drag(line, "drop")).toBe(true);
+    expect(view.element.classList.contains("doc-drop-target")).toBe(false);
+    expect(view.selection()).toEqual({ start: 5, end: 5 });
+    data.types = ["text/plain"];
+    data.files = [];
+    expect(drag(line, "dragover")).toBe(false);
+    expect(view.element.classList.contains("doc-drop-target")).toBe(false);
+    expect(drag(line, "drop")).toBe(true);
+    expect(uploads).toEqual([files]);
+    view.destroy();
+  });
+
   test("follows remote operations and switches editing on and off", () => {
     const doc = createFakeDocument("<body><line/>hello</body>");
     const host = document.createElement("div");

@@ -502,11 +502,13 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
       return;
     }
     const { file } = entry;
-    if (file.image) {
+    const video = file.mimeType.startsWith("video/") || (!file.mimeType && file.kind === "video");
+    if (file.image || video || file.mimeType.startsWith("image/")) {
       const src = client.api.attachments.attachmentUrl(file.id);
       openLightbox(document, {
         src,
-        placeholder: client.api.attachments.thumbnailUrl(file.id),
+        kind: video ? "video" : "image",
+        ...(file.image ? { placeholder: client.api.attachments.thumbnailUrl(file.id) } : {}),
         alt: file.name,
         fileName: file.name,
         ...(file.size >= 0 ? { meta: formatSize(file.size) } : {}),

@@ -84,6 +84,9 @@ fn reminder(row: &rusqlite::Row<'_>) -> rusqlite::Result<ReminderRow> {
     })
 }
 
+/// The `meta` key of what the scans were made with.
+const SCAN_SETTINGS_KEY: &str = "planner_scan_settings";
+
 const REMINDER_COLUMNS: &str = "address, wave, item_id, reminder, due_at, fired_at";
 
 impl PlannerStore {
@@ -94,20 +97,24 @@ impl PlannerStore {
     /// Brings the rows of one wave in step with the wave. `item` is the
     /// id of the item the wave is, `accounts` the local accounts on it,
     /// `due` its reminders as `(id, when)`. With no item or no accounts
-    /// every row of the wave goes.
+    /// every row of the wave goes. With no `due` (reminders are off) the
+    /// reminders of the accounts still on the item are left as they are,
+    /// so that one that rang does not ring again when reminders come
+    /// back on; they are brought in step then.
     ///
     /// For each account: a reminder that is new gets a row if it is due
     /// at or after `oldest`; one that is gone loses its row; one that
-    /// moved to another time waits again if that time is at or after
-    /// `oldest`, and loses its row otherwise. A row whose time did not
-    /// change is left alone, fired or not. Doing this twice changes
-    /// nothing the second time.
+    /// moved to another time, or whose item was replaced by another,
+    /// waits again if that time is at or after `oldest`, and loses its
+    /// row otherwise. A row whose item and time did not change is left
+    /// alone, fired or not. Doing this twice changes nothing the second
+    /// time.
     pub async fn sync_wave(
         &self,
         wave: String,
         item: Option<String>,
         accounts: Vec<String>,
-        due: Vec<(String, i64)>,
+        due: Option<Vec<(String, i64)>>,
         oldest: i64,
     ) -> Result<(), StorageError> {
         self.db
@@ -137,16 +144,30 @@ impl PlannerStore {
                     )?
                     .execute(params![address, wave, item])?;
                 }
-                let mut rows: HashMap<(String, String), i64> = conn
+                let Some(due) = due else {
+                    for address in known.iter().filter(|known| !accounts.contains(known)) {
+                        conn.prepare_cached(
+                            "DELETE FROM reminders WHERE wave = ?1 AND address = ?2",
+                        )?
+                        .execute(params![wave, address])?;
+                    }
+                    return Ok(());
+                };
+                let mut rows: HashMap<(String, String), (String, i64)> = conn
                     .prepare_cached(
-                        "SELECT address, reminder, due_at FROM reminders WHERE wave = ?1",
+                        "SELECT address, reminder, item_id, due_at FROM reminders WHERE wave = ?1",
                     )?
-                    .query_map([&wave], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?)))?
+                    .query_map([&wave], |row| {
+                        Ok(((row.get(0)?, row.get(1)?), (row.get(2)?, row.get(3)?)))
+                    })?
                     .collect::<Result<_, _>>()?;
                 for address in &accounts {
                     for (id, at) in &due {
                         let had = rows.remove(&(address.clone(), id.clone()));
-                        if had == Some(*at) {
+                        if had
+                            .as_ref()
+                            .is_some_and(|(had_item, had_at)| *had_item == item && had_at == at)
+                        {
                             continue;
                         }
                         if *at < oldest {
@@ -184,7 +205,8 @@ impl PlannerStore {
 
     /// Drops every row of a wave.
     pub async fn forget_wave(&self, wave: String) -> Result<(), StorageError> {
-        self.sync_wave(wave, None, Vec::new(), Vec::new(), 0).await
+        self.sync_wave(wave, None, Vec::new(), Some(Vec::new()), 0)
+            .await
     }
 
     /// The waves that have rows: items of some local account.
@@ -219,8 +241,8 @@ impl PlannerStore {
     }
 
     /// Marks a waiting reminder as rung at `now`. `false` if it no longer
-    /// waits for that time (it rang, moved or went meanwhile): then it
-    /// must not ring.
+    /// waits for that time and item (it rang, moved, went or its item
+    /// was replaced meanwhile): then it must not ring.
     pub async fn mark_fired(&self, row: &ReminderRow, now: i64) -> Result<bool, StorageError> {
         let row = row.clone();
         self.db
@@ -228,14 +250,16 @@ impl PlannerStore {
                 let changed = conn
                     .prepare_cached(
                         "UPDATE reminders SET fired_at = ?5 WHERE address = ?1 AND wave = ?2 \
-                         AND reminder = ?3 AND due_at = ?4 AND fired_at IS NULL",
+                         AND reminder = ?3 AND due_at = ?4 AND item_id = ?6 \
+                         AND fired_at IS NULL",
                     )?
                     .execute(params![
                         row.address,
                         row.wave,
                         row.reminder,
                         row.due_at,
-                        now
+                        now,
+                        row.item_id
                     ])?;
                 Ok(changed > 0)
             })
@@ -283,6 +307,31 @@ impl PlannerStore {
                     .query_map([&address], |row| Ok((row.get(0)?, row.get(1)?)))?
                     .collect::<Result<_, _>>()?;
                 Ok(rows)
+            })
+            .await
+    }
+
+    /// Makes the job read every root wavelet again if what it works out
+    /// from them changed since they were read: `settings` names the
+    /// settings and the revision of the calculation. Returns whether it
+    /// did. The rows stay; reading the wavelets again brings them in step.
+    pub async fn reset_scans_unless(&self, settings: String) -> Result<bool, StorageError> {
+        self.db
+            .write(move |conn| {
+                let stored: Option<String> = conn
+                    .prepare_cached("SELECT value FROM meta WHERE key = ?1")?
+                    .query_row([SCAN_SETTINGS_KEY], |row| row.get(0))
+                    .optional()?;
+                if stored.as_deref() == Some(settings.as_str()) {
+                    return Ok(false);
+                }
+                conn.execute("DELETE FROM planner_scans", [])?;
+                conn.prepare_cached(
+                    "INSERT INTO meta (key, value) VALUES (?1, ?2) \
+                     ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                )?
+                .execute([SCAN_SETTINGS_KEY, settings.as_str()])?;
+                Ok(true)
             })
             .await
     }

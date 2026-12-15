@@ -138,12 +138,22 @@ interface Held {
   // waited to be let go is not let go by the earlier wait
   idle: number;
   listeners: Set<(event: { reopened: boolean }) => void>;
+  // the wait before the wave is opened again after its channel broke
   reopen: ReturnType<typeof setTimeout> | null;
+  // the wave is being opened again right now
+  opening: boolean;
+  // opens that failed in a row since the wave was last open
+  tries: number;
+  // this account left the wave: it is not opened again
+  gone: boolean;
 }
 
 const PAGE = 100;
 const CHANGES_WAIT_SECONDS = 25;
+// A broken wave is opened again after this long, then twice as long after
+// every failure, up to the longest wait, for as long as it is in use.
 const REOPEN_AFTER_MS = 1500;
+const REOPEN_LONGEST_MS = 30_000;
 
 const json = (v: unknown) => JSON.stringify(v ?? null);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -365,6 +375,8 @@ export class PlannerSync {
   }
 
   private async once() {
+    // a held wave that is not open is opened again now, not after its wait
+    for (const held of [...this.held.values()]) this.reopen(held);
     const listed = await this.listWaves();
     if (this.stopped) return;
     const jobs: [string, string][] = [];
@@ -484,6 +496,9 @@ export class PlannerSync {
         idle: 0,
         listeners: new Set(),
         reopen: null,
+        opening: false,
+        tries: 0,
+        gone: false,
       };
       this.attach(held, wave, make === undefined);
       this.held.set(waveId, held);
@@ -527,24 +542,49 @@ export class PlannerSync {
     held.wave = null;
     itemWave?.close();
     if (wave) this.waves.release(wave);
-    if (itemWave?.left) return;
+    if (itemWave?.left) {
+      held.gone = true;
+      return;
+    }
     for (const listener of [...held.listeners]) listener({ reopened: false });
+    this.reopenLater(held);
+  }
+
+  private reopenLater(held: Held) {
+    if (held.reopen || held.opening) return;
+    const wait = Math.min(REOPEN_LONGEST_MS, REOPEN_AFTER_MS * 2 ** held.tries);
     held.reopen = setTimeout(() => {
       held.reopen = null;
-      if (this.held.get(held.waveId) !== held) return;
-      this.waves.open(held.waveId).then(
-        (again) => {
-          if (this.held.get(held.waveId) !== held) return this.waves.release(again);
-          this.attach(held, again, true);
-          this.waveChanged(held, true);
-        },
-        () => {
+      this.reopen(held);
+    }, wait);
+  }
+
+  // Opens a held wave again when it is not open. A failure is tried again
+  // later, for as long as the wave is held: letGo() ends it.
+  private reopen(held: Held) {
+    if (this.held.get(held.waveId) !== held || this.stopped) return;
+    if (held.wave || held.opening || held.gone) return;
+    if (held.reopen) clearTimeout(held.reopen);
+    held.reopen = null;
+    held.opening = true;
+    this.waves.open(held.waveId).then(
+      (again) => {
+        held.opening = false;
+        if (this.held.get(held.waveId) !== held || this.stopped) return this.waves.release(again);
+        held.tries = 0;
+        this.attach(held, again, true);
+        this.waveChanged(held, true);
+      },
+      () => {
+        held.opening = false;
+        if (this.held.get(held.waveId) !== held || this.stopped) return;
+        // told once, not after every try
+        if (held.tries++ === 0)
           this.problem("An item could not be opened again", this.byWave.get(held.waveId));
-          this.seen.delete(held.waveId);
-          this.refreshSoon();
-        },
-      );
-    }, REOPEN_AFTER_MS);
+        this.seen.delete(held.waveId);
+        this.reopenLater(held);
+      },
+    );
   }
 
   private letGo(held: Held) {

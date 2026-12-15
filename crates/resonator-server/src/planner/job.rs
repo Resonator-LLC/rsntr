@@ -33,6 +33,10 @@ use crate::web_push::{MAX_ID_BYTES, MAX_TAG_BYTES, Reminder, WebPush};
 /// ring it (it was down, or asleep), does not ring.
 pub const GRACE: i64 = 15 * 60 * 1000;
 
+/// Raise this when the rows worked out from an unchanged wave change
+/// (how reminders are calculated): every item is then read again.
+const SCAN_REVISION: u32 = 1;
+
 /// How often due reminders are looked for.
 const TICK: Duration = Duration::from_secs(5);
 /// Every how many ticks the versions read are written down.
@@ -101,6 +105,9 @@ struct Inner {
     sender: mpsc::UnboundedSender<Event>,
     waiting: Mutex<Option<mpsc::UnboundedReceiver<Event>>>,
     state: Mutex<State>,
+    /// Set once the catch-up is through: no reminder rings before the
+    /// rows are in step with the waves and the settings.
+    caught_up: std::sync::atomic::AtomicBool,
     bus_subscription: Mutex<Option<SubscriptionId>>,
 }
 
@@ -263,6 +270,7 @@ impl Planner {
                     items: HashSet::new(),
                     seen: HashMap::new(),
                 }),
+                caught_up: std::sync::atomic::AtomicBool::new(false),
                 bus_subscription: Mutex::new(None),
             }),
         }
@@ -381,6 +389,17 @@ impl Inner {
         }
     }
 
+    /// What the rows depend on besides the waves: the revision of the
+    /// calculation and the settings that go into it. The zone only
+    /// matters to reminders.
+    fn scan_settings(&self) -> String {
+        if self.settings.reminders {
+            format!("{SCAN_REVISION};reminders;zone={}", self.settings.zone)
+        } else {
+            format!("{SCAN_REVISION};no reminders")
+        }
+    }
+
     /// Brings the rows of one wave in step with its root wavelet.
     async fn sync(&self, name: &WaveletName) {
         let Ok(wave) = name.wave_id.serialise() else {
@@ -400,15 +419,15 @@ impl Inner {
         let is_item = item.is_some() && !accounts.is_empty();
         // Most waves are not items and never were: nothing to write.
         if is_item || lock(&self.state).items.contains(&wave) {
-            let due = match &item {
-                Some(item) if self.settings.reminders => item
+            let due = self.settings.reminders.then(|| match &item {
+                Some(item) => item
                     .due(&self.settings.zone)
                     .into_iter()
                     .take(MAX_REMINDERS)
                     .map(|due| (due.id, due.at))
                     .collect(),
-                _ => Vec::new(),
-            };
+                None => Vec::new(),
+            });
             let oldest = self.clock.now_millis() - GRACE;
             let synced = self
                 .store
@@ -460,6 +479,13 @@ impl Inner {
 
     /// Reads every root wavelet that changed while the job did not run.
     async fn catch_up(self: &Arc<Self>) {
+        // What was read with other settings, or by an older calculation,
+        // is read again: reminders that were off, another fallback zone.
+        match self.store.reset_scans_unless(self.scan_settings()).await {
+            Ok(false) => {}
+            Ok(true) => tracing::info!("the planner's settings changed; reading every item again"),
+            Err(error) => tracing::error!(%error, "the planner cannot check its settings"),
+        }
         match self.store.known_waves().await {
             Ok(waves) => lock(&self.state).items.extend(waves),
             Err(error) => tracing::error!(%error, "the planner cannot read its tables"),
@@ -517,7 +543,7 @@ impl Inner {
     }
 
     async fn fire_due(&self) -> usize {
-        if !self.settings.reminders {
+        if !self.settings.reminders || !self.caught_up.load(std::sync::atomic::Ordering::SeqCst) {
             return 0;
         }
         let mut rang = 0;
@@ -626,6 +652,9 @@ impl Inner {
 async fn follow(inner: Weak<Inner>, mut receiver: mpsc::UnboundedReceiver<Event>) {
     if let Some(strong) = inner.upgrade() {
         strong.catch_up().await;
+        strong
+            .caught_up
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
     while let Some(first) = receiver.recv().await {
         let Some(strong) = inner.upgrade() else {

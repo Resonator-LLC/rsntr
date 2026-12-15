@@ -716,7 +716,7 @@ async fn a_reminder_whose_row_is_behind_the_wave_does_not_ring() {
             "example.com/w+behind".to_owned(),
             Some("item-w+behind".to_owned()),
             vec![alice.address().to_owned()],
-            vec![("m30".to_owned(), due), ("m45".to_owned(), due)],
+            Some(vec![("m30".to_owned(), due), ("m45".to_owned(), due)]),
             0,
         )
         .await
@@ -1188,4 +1188,110 @@ async fn on_a_device_the_calendar_file_is_for_loopback_only() {
         assert_eq!(remote.status(), expected, "allow_remote = {allow_remote}");
         rig.stop().await;
     }
+}
+
+#[tokio::test]
+async fn review_calendar_then_reminders() {
+    let rig = start(calendar_on).await;
+    let waves = rig.waves();
+    item(&waves, &user("alice"), "w+before", &[], "Dinner", dinner()).await;
+    assert!(rig.rows("alice").await.is_empty());
+    assert_eq!(rig.planner().store().known_waves().await.unwrap().len(), 1);
+    drop(waves);
+    let dir = rig.stop().await;
+    let rig = start_in(dir, NOW, |cfg| {
+        calendar_on(cfg);
+        reminders_on(cfg);
+    })
+    .await;
+    let due = rig.due("alice").await;
+    rig.stop().await;
+    assert_eq!(due, [("m30".to_owned(), DINNER - 30 * MINUTE, false)]);
+}
+
+#[tokio::test]
+async fn review_replaced_item() {
+    let rig = start(reminders_on).await;
+    let alice = user("alice");
+    let waves = rig.waves();
+    let wave = item(&waves, &alice, "w+before", &[], "Dinner", dinner()).await;
+    assert_eq!(rig.rows("alice").await.len(), 1);
+    let mut fields = dinner();
+    fields["id"] = json!("item-replaced");
+    set_fields(&waves, &alice, &wave, &fields).await;
+    let rows = rig.rows("alice").await;
+    rig.stop().await;
+    assert_eq!(rows[0].item_id, "item-replaced");
+}
+
+/// A reminder that rang stays rung through a run with reminders off.
+#[tokio::test]
+async fn review_reminders_off_and_on_again_do_not_ring_twice() {
+    let rig = start(reminders_on).await;
+    let waves = rig.waves();
+    item(&waves, &user("alice"), "w+before", &[], "Dinner", dinner()).await;
+    let due = DINNER - 30 * MINUTE;
+    rig.clock.set(due);
+    rig.ring().await;
+    assert_eq!(rig.due("alice").await, [("m30".to_owned(), due, true)]);
+    drop(waves);
+    let dir = rig.stop().await;
+    let rig = start_in(dir, due + MINUTE, calendar_on).await;
+    assert_eq!(rig.due("alice").await, [("m30".to_owned(), due, true)]);
+    let dir = rig.stop().await;
+    let rig = start_in(dir, due + 2 * MINUTE, |cfg| {
+        calendar_on(cfg);
+        reminders_on(cfg);
+    })
+    .await;
+    rig.ring().await;
+    let rows = rig.due("alice").await;
+    rig.stop().await;
+    assert_eq!(rows, [("m30".to_owned(), due, true)]);
+}
+
+/// Another fallback zone moves the reminders of items that name none,
+/// though their waves did not change.
+#[tokio::test]
+async fn review_zone_change_moves_reminders() {
+    let rig = start(reminders_on).await;
+    let waves = rig.waves();
+    let mut fields = dinner();
+    fields.as_object_mut().unwrap().remove("tz");
+    item(&waves, &user("alice"), "w+zone", &[], "Dinner", fields).await;
+    // 18:00 UTC is four hours after 18:00 in Yerevan.
+    let utc = DINNER + 4 * 60 * MINUTE - 30 * MINUTE;
+    assert_eq!(rig.due("alice").await, [("m30".to_owned(), utc, false)]);
+    drop(waves);
+    let dir = rig.stop().await;
+    let rig = start_in(dir, NOW, |cfg| {
+        reminders_on(cfg);
+        cfg.planner.zone = "Asia/Yerevan".to_owned();
+    })
+    .await;
+    let rows = rig.due("alice").await;
+    rig.stop().await;
+    assert_eq!(rows, [("m30".to_owned(), DINNER - 30 * MINUTE, false)]);
+}
+
+/// An item replaced by another with the same reminder rings once, for
+/// the new item.
+#[tokio::test]
+async fn review_replaced_item_rings_once() {
+    let rig = start(reminders_on).await;
+    let alice = user("alice");
+    let waves = rig.waves();
+    let wave = item(&waves, &alice, "w+before", &[], "Dinner", dinner()).await;
+    let mut fields = dinner();
+    fields["id"] = json!("item-replaced");
+    set_fields(&waves, &alice, &wave, &fields).await;
+    let due = DINNER - 30 * MINUTE;
+    rig.clock.set(due);
+    rig.ring().await;
+    rig.ring().await;
+    let rows = rig.rows("alice").await;
+    rig.stop().await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].item_id, "item-replaced");
+    assert!(rows[0].fired_at.is_some());
 }

@@ -39,6 +39,11 @@ final class NodeHost: ObservableObject {
 
     private var node: ResonatorNode?
     private var starting = false
+    /// What waits for the node that is starting (a pairing link, a code, a
+    /// recovery phrase). In memory only, never logged; it runs at most once.
+    private var pending: ((ResonatorNode) -> Void)?
+    /// The node that is starting is not wanted any more: a server was chosen.
+    private var abandoned = false
     /// The server's origin while its client is shown (client mode).
     private var home: URL?
 
@@ -145,6 +150,7 @@ final class NodeHost: ObservableObject {
     func useDevice() {
         defaults.set("device", forKey: Self.modeKey)
         home = nil
+        pending = nil
         if node != nil { showStartPage() } else { startNode() }
     }
 
@@ -198,6 +204,9 @@ final class NodeHost: ObservableObject {
 
     /// Opens a server's client; the node, if one runs, stops: one at a time.
     private func openServer(_ origin: String, register: Bool) {
+        // A node that is still starting is stopped when it is there.
+        pending = nil
+        abandoned = starting
         if let node {
             self.node = nil
             queue.async { node.stop() }
@@ -229,8 +238,16 @@ final class NodeHost: ObservableObject {
     // MARK: The node
 
     /// Starts the node, then shows its client, or runs `then` with it.
+    /// While a start is under way `then` waits for that one; it runs once,
+    /// or not at all when the start fails or a server is chosen meanwhile.
     private func startNode(then: ((ResonatorNode) -> Void)? = nil) {
-        guard node == nil, !starting else { return }
+        if let node {
+            then?(node)
+            return
+        }
+        abandoned = false
+        if let then { pending = then }
+        guard !starting else { return }
         starting = true
         state = .starting
         let name = UIDevice.current.name
@@ -244,14 +261,21 @@ final class NodeHost: ObservableObject {
             }
             Task { @MainActor in
                 self.starting = false
+                let waiting = self.pending
+                self.pending = nil
+                if self.abandoned {
+                    self.abandoned = false
+                    if case .success(let node) = result { self.queue.async { node.stop() } }
+                    return
+                }
                 switch result {
                 case .success(let node):
                     self.node = node
                     self.sendStoredPushToken()
-                    if let then { then(node) } else { self.showStartPage() }
+                    if let waiting { waiting(node) } else { self.showStartPage() }
                 case .failure(let error):
                     let text = "The node did not start: \(NodeHost.describe(error))"
-                    if then != nil { self.joinFailed(text) } else { self.state = .failed(text) }
+                    if waiting != nil { self.joinFailed(text) } else { self.state = .failed(text) }
                 }
             }
         }

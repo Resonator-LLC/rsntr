@@ -78,13 +78,18 @@ class MainActivity : Activity() {
         // Not again when Android brings the activity back from the recents.
         val replayed = savedInstanceState != null ||
             ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-        handle(intent, route = !replayed)
+        handle(intent, fresh = !replayed)
     }
 
-    /** A tapped notification opens its route; a `resonator:` link goes to the host. */
-    private fun handle(intent: Intent?, route: Boolean) {
+    /**
+     * A tapped notification opens its route; a `resonator:` link goes to the
+     * host. Only a `fresh` intent acts: one that Android hands over again
+     * was acted on before, and a pairing link works once.
+     */
+    private fun handle(intent: Intent?, fresh: Boolean) {
+        if (!fresh) return
         if (intent?.action == Notifications.ACTION_OPEN) {
-            if (route) Notifications.routeOf(intent)?.let { bridge.opened(it) }
+            Notifications.routeOf(intent)?.let { bridge.opened(it) }
         } else {
             intent?.data?.let { host.open(it.toString()) }
         }
@@ -369,7 +374,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handle(intent, route = true)
+        handle(intent, fresh = true)
     }
 
     override fun onStart() {

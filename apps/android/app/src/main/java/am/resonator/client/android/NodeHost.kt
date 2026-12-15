@@ -58,6 +58,15 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
     private var node: ResonatorNode? = null
     private var starting = false
 
+    /**
+     * What waits for the node that is starting (a pairing link, a code, a
+     * recovery phrase). Used on the main thread only.
+     */
+    private val pending = PendingAction<ResonatorNode>()
+
+    /** The node that is starting is not wanted any more (a server was chosen, or the app closes). */
+    private var abandoned = false
+
     /** The server's origin while its client is shown (client mode). */
     private var home: String? = null
 
@@ -126,6 +135,7 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
     fun useDevice() {
         prefs.edit().putString(KEY_MODE, MODE_DEVICE).apply()
         home = null
+        pending.clear()
         if (node != null) showStartPage() else startNode()
     }
 
@@ -178,9 +188,20 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
         publish(State.Ready(if (register) "$origin/?auth=register" else "$origin/"))
     }
 
-    /** Starts the node, then shows its client, or runs `then` with it. */
+    /**
+     * Starts the node, then shows its client, or runs `then` with it. While
+     * a start is under way `then` waits for that one; it runs once, or not
+     * at all when the start fails or a server is chosen meanwhile.
+     */
     private fun startNode(then: ((ResonatorNode) -> Unit)? = null) {
-        if (node != null || starting) return
+        val running = node
+        if (running != null) {
+            then?.invoke(running)
+            return
+        }
+        abandoned = false
+        if (then != null) pending.set(then)
+        if (starting) return
         starting = true
         publish(State.Starting)
         val name = deviceName
@@ -199,14 +220,20 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
             }
             main.post {
                 starting = false
+                val waiting = pending.take()
+                if (abandoned) {
+                    abandoned = false
+                    result.getOrNull()?.let { started -> queue.execute { started.stop() } }
+                    return@post
+                }
                 result.fold(
                     onSuccess = {
                         node = it
-                        if (then != null) then(it) else showStartPage()
+                        if (waiting != null) waiting(it) else showStartPage()
                     },
                     onFailure = {
                         val text = "The node did not start: ${describe(it)}"
-                        if (then != null) joinFailed(text) else publish(State.Failed(text))
+                        if (waiting != null) joinFailed(text) else publish(State.Failed(text))
                     },
                 )
             }
@@ -275,6 +302,9 @@ class NodeHost(private val context: Context, private val onState: (State) -> Uni
     }
 
     fun stop() {
+        // A node that is still starting is stopped when it is there.
+        pending.clear()
+        abandoned = starting
         val node = node ?: return
         this.node = null
         queue.execute { node.stop() }

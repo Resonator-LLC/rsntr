@@ -78,6 +78,8 @@ test("an item on a phone: made, when, where, who, listed, as a conversation and 
   await page.locator("[data-action=open-as-conversation]").click();
   await expect(page.locator(".wave-title")).toHaveText("Dinner with a friend");
   expect(hash(page)).toBe(`#${waveRef}`);
+  await expect(page.locator(".pl-view-as-check")).toBeVisible();
+  await page.locator("[data-action=view-as]").click();
   await page.locator("[data-action=open-as-item]").click();
   expect(hash(page)).toBe(`#~agenda:${waveRef}`);
   await expect(itemText(page)).toContainText("Dinner with a friend");

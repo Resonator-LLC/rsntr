@@ -82,6 +82,7 @@ test("an item: made in the Agenda, when, where, who, both sections, as a convers
   await expect(page.locator(".wave-title")).toHaveText("Dinner with Bob");
   expect(hash(page)).toBe(`#${waveRef}`);
   await expect(page.locator(".wave-panel")).toContainText("Cafe X");
+  await page.locator("[data-action=view-as]").click();
   await page.locator("[data-action=open-as-item]").click();
   expect(hash(page)).toBe(`#~agenda:${waveRef}`);
   await expect(itemText(page)).toContainText("Dinner with Bob");
@@ -231,7 +232,7 @@ test("unread waves: listed in the Agenda, opened beside it as a wave", async ({ 
   expect(hash(page)).toMatch(/^#~agenda:example\.com\/w\+/);
   await expect(page.locator(".app-main .wave-title")).toHaveText("Lunch plans");
   // No jump to an item on a wave that is none.
-  await expect(page.locator("[data-action=open-as-item]")).toHaveCount(0);
+  await expect(page.locator(".pl-view-as-check")).toHaveCount(0);
   // It opens at its unread message, which is read by that: it leaves the section.
   await expect(page.locator(".blip-focused")).toHaveCount(1);
   await expect(page.locator(".blip-unread")).toHaveCount(0);

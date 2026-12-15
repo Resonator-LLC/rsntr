@@ -656,7 +656,33 @@
   gap: 0.375rem;
 }
 
-/* the line over a wave that is an item (Conversations) */
+.pl-view-as-icon {
+  position: relative;
+  display: inline-flex;
+}
+.pl-view-as-icon:has(.pl-view-as-check) {
+  margin-inline-end: 0.35em;
+}
+.pl-view-as-check {
+  position: absolute;
+  right: -0.35em;
+  bottom: -0.35em;
+  display: grid;
+  place-items: center;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 50%;
+  background: var(--pl-fill);
+  color: var(--pl-on-accent);
+  box-shadow: 0 0 0 1px var(--c-surface-2);
+}
+.pl-view-as-check .pl-icon {
+  width: 100%;
+  height: 100%;
+  stroke-width: 3;
+}
+
+/* The line over a wave that is a folder in Files. */
 .pl-jump {
   display: flex;
   align-items: center;

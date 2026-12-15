@@ -1,7 +1,6 @@
 // What a planner projection shows for `route.wave`: the item editor when
 // the wave is an item, the wave panel for any other wave. Each offers a
-// jump to the other view: the editor has "Open as conversation", and
-// `ItemJump` is the line the wave panel gets in Conversations.
+// jump to the other view via "Open as conversation" and "View as".
 import { useEffect, useState } from "preact/hooks";
 
 import type { AppServices } from "../../app/services";
@@ -162,6 +161,7 @@ export function ViewAsTool({ services, waveId }: { services: AppServices; waveId
   const hasFiles = services.session.info.value?.files === true;
   const item = waveId === null ? undefined : store.itemOfWave(waveId);
   const folderId = item?.folder === true ? item.id : null;
+  const inPlanner = item !== undefined && folderId === null;
   const open = anchor !== null;
   useEffect(() => {
     if (!open || waveId === null || !hasFiles || folderId !== null) {
@@ -210,17 +210,34 @@ export function ViewAsTool({ services, waveId }: { services: AppServices; waveId
         type="button"
         class="btn btn-ghost wave-tool"
         data-action="view-as"
-        title="View this wave as a note, an event, a point on the map or its files"
+        title={inPlanner ? "Already in your planner" : "View this wave as a note, an event, a point on the map or its files"}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={busy}
         onClick={(event) => setAnchor(open ? null : (event.currentTarget as HTMLElement))}
       >
-        <Icon name="agenda" />
+        <span class="pl-view-as-icon" aria-hidden="true">
+          <Icon name="agenda" />
+          {inPlanner && <span class="pl-view-as-check"><Icon name="check" /></span>}
+        </span>
         <span class="wave-tool-label wave-tool-label-wide">View as</span>
       </button>
       {anchor !== null ? (
         <Popup anchor={anchor} onClose={close} role="menu" label="View as">
+          {inPlanner && (
+            <button
+              type="button"
+              class="menu-item"
+              role="menuitem"
+              data-action="open-as-item"
+              onClick={() => {
+                close();
+                services.planner.openAsItem(waveId);
+              }}
+            >
+              <Icon name="agenda" /> Open as item
+            </button>
+          )}
           {/* A folder of Files is nothing else. */}
           {folderId === null
             ? VIEWS.map((choice) => (
@@ -258,43 +275,25 @@ export function ViewAsTool({ services, waveId }: { services: AppServices; waveId
   );
 }
 
-/**
- * The line over a wave that is an item, for the wave panel's `banner`:
- * "Open as item" (a folder: "Open in Files"). Over any other wave: nothing.
- */
+/** A folder can also be opened directly in Files. */
 export function ItemJump({ services, waveId }: { services: AppServices; waveId: string | null }) {
   const { store } = services.planner;
   void store.items.value;
   void store.folders.value;
   const item = waveId === null ? undefined : store.itemOfWave(waveId);
-  if (waveId === null || !store.ready.value || item === undefined) {
+  if (!store.ready.value || !item?.folder) {
     return null;
-  }
-  if (item.folder === true) {
-    return (
-      <div class="pl-jump">
-        <span>This wave is a folder of your files.</span>
-        <button
-          type="button"
-          class="btn"
-          data-action="open-in-files"
-          onClick={() => services.nav.go(projectionRoute("files", ["f", item.id]))}
-        >
-          Open in Files
-        </button>
-      </div>
-    );
   }
   return (
     <div class="pl-jump">
-      <span>This wave is an item of your planner.</span>
+      <span>This wave is a folder of your files.</span>
       <button
         type="button"
         class="btn"
-        data-action="open-as-item"
-        onClick={() => services.planner.openAsItem(waveId)}
+        data-action="open-in-files"
+        onClick={() => services.nav.go(projectionRoute("files", ["f", item.id]))}
       >
-        <Icon name="agenda" /> Open as item
+        Open in Files
       </button>
     </div>
   );

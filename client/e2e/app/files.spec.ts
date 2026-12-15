@@ -214,7 +214,7 @@ test("the inbox is a folder of the waves that have files", async ({ page }) => {
   // The wave with a picture is viewed as a file: its folder under the inbox.
   await page.locator(".digest-link", { hasText: "Floor plans" }).click();
   await page.locator("[data-action=view-as]").click();
-  await expect(page.locator(".menu [role=menuitem]")).toHaveText(["Note", "Event", "Map point", "File"]);
+  await expect(page.locator(".menu [role=menuitem]")).toHaveText(["Open as item", "Note", "Event", "Map point", "File"]);
   await page.locator("[data-action=view-as-file]").click();
   // The folder is named once Files has read the inbox.
   await expect(page.locator(".files-crumbs li")).toHaveText(["Files", "Inbox", "Floor plans"], { timeout: 20_000 });

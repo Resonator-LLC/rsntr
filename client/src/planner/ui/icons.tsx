@@ -17,6 +17,7 @@ const PATHS = {
   plus: "M12 5v14 M5 12h14",
   target: "M12 7a5 5 0 1 0 0 10a5 5 0 0 0 0-10 M12 2v3 M12 19v3 M2 12h3 M19 12h3",
   todo: "M5 5h14v14H5z",
+  check: "M5 12l5 5L19 7",
   todoOn: "M5 5h14v14H5z M8.5 12.5l2.5 2.5l4.5-5.5",
   down: "M6 9l6 6l6-6",
   right: "M9 6l6 6l-6 6",

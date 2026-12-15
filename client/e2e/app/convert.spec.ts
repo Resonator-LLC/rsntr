@@ -41,7 +41,8 @@ test("a conversation becomes an item and shows in Notes", async ({ page }) => {
 
   // "View as" sits in the toolbar of the wave, after Link. A wave without
   // files has no "File" in it.
-  await expect(page.locator("[data-action=open-as-item]")).toHaveCount(0);
+  const viewAs = page.getByRole("button", { name: "View as", exact: true });
+  await expect(viewAs.locator(".pl-view-as-check")).toHaveCount(0);
   await shoot(page, "convert-01-button");
   await expect(page.locator("[data-action=wave-link] + [data-action=view-as]")).toBeVisible();
   await page.locator("[data-action=view-as]").click();
@@ -61,7 +62,10 @@ test("a conversation becomes an item and shows in Notes", async ({ page }) => {
   await switchTo(page, "conversations");
   await expect(page.locator(".digest")).toHaveCount(1);
   await page.locator(".digest-link").first().click();
-  await expect(page.locator("[data-action=open-as-item]")).toBeVisible({ timeout: 15_000 });
+  await expect(viewAs.locator(".pl-view-as-check")).toBeVisible({ timeout: 15_000 });
+  await expect(viewAs).toHaveAccessibleDescription("Already in your planner");
+  await expect(page.locator(".pl-jump")).toHaveCount(0);
+  await shoot(page, "convert-planner-indicator");
   await expect(page.locator(".wave-panel")).toContainText("Train at nine.");
   // As an event: the Calendar, with the item beside it; as a point: the Map.
   await page.locator("[data-action=view-as]").click();
@@ -84,7 +88,7 @@ test("a conversation becomes an item and shows in Notes", async ({ page }) => {
   await expect(noteNode(page, "Trip to Gyumri")).toBeVisible({ timeout: 15_000 });
   // and as a conversation it says so, and is still listed with them.
   await page.goto(`${servers.baseUrl}/${wave}`);
-  await expect(page.locator("[data-action=open-as-item]")).toBeVisible({ timeout: 15_000 });
+  await expect(viewAs.locator(".pl-view-as-check")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(".wave-panel")).toContainText("Train at nine.");
   await expect(page.locator(".digest")).toHaveCount(1);
   await expect(page.locator(".digest")).toContainText("Trip to Gyumri");

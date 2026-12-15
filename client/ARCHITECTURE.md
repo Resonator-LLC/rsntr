@@ -553,7 +553,8 @@ export function Calendar({ services, route, topBarSlot }: ProjectionProps) {
 - A wave that is not an item (the Agenda's unread waves): call
   `nav.showWave(target)`. `PlannerLayout` shows the wave panel for it.
 - The item editor has "Open as conversation". In Conversations a wave
-  that is an item has the line "Open as item" (`ItemJump`).
+  that is an item has a checkmark on "View as" and an "Open as item"
+  command in that menu.
 - "View as" in a wave's toolbar (`ViewAsTool`, in Conversations and over
   a wave shown in a planner view) opens the wave as a Note (Notes), an
   Event (Calendar, on the day of its start if it has one) or a Map point
@@ -575,7 +576,7 @@ Everything is exported by `planner/ui/index.ts`.
 | `PlannerLayout` | The frame of a planner projection: `<main class="app-body">`, the view, and the item or wave of the route beside it. `shape="list"`: the view is a column at the left (Agenda, Notes). `shape="wide"`: the view takes the room, the item opens in a column at the right (Calendar, Map). At phone width one of the two shows. |
 | `ItemPane` | What `PlannerLayout` shows for `route.wave`: `ItemEditor` for an item, `WavePanel` for any other wave. Use it alone only with a layout of your own. |
 | `ItemEditor` | Text, to do, when, how long, remind, where, who, place in the tree, delete. Keyed by item id. |
-| `ItemJump` | The "Open as item" line for the wave panel's `banner`. |
+| `ItemJump` | The "Open in Files" line for a folder in the wave panel's `banner`. |
 | `ItemRow`, `ItemMarks` | An item as a row; the reminder, attachment and shared marks. |
 | `DateField` | A date `YYYY-MM-DD` and a time `HH:MM` with a small calendar. |
 | `Icon`, `iconPath` | The planner's icons by name. `iconPath` is for a switcher icon. |

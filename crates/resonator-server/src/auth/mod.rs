@@ -923,16 +923,23 @@ impl AuthService {
     }
 
     /// Removes the account of `participant` with its sessions, access
-    /// tokens and what the server keeps for the account alone, and closes
-    /// its connections: the last step of a person deleting their own
-    /// account, after [`Self::check_account_deletion`] and after their
-    /// waves went. Returns how many sessions ended.
+    /// tokens and what the server keeps for the account alone, closes its
+    /// connections and retires its address: a person deleting their own
+    /// account, after [`Self::check_account_deletion`]. `waves` are
+    /// written down in the same transaction as still to be deleted for
+    /// the account; the caller deletes them then
+    /// ([`AccountStore::account_cleanups`]). Returns how many sessions
+    /// ended.
     pub async fn remove_own_account(
         &self,
         participant: &ParticipantId,
+        waves: Vec<String>,
     ) -> Result<usize, AuthError> {
         let sessions = self.sign_out_everywhere(participant).await?;
-        self.inner.accounts.remove_account(participant).await?;
+        self.inner
+            .accounts
+            .retire_account(participant, self.now(), waves)
+            .await?;
         tracing::info!(
             %participant,
             sessions_ended = sessions,
@@ -1023,17 +1030,13 @@ impl AuthService {
         Ok((sessions, tokens))
     }
 
-    /// The administrator deletes a person's account of this server, with
-    /// its sessions, access tokens and what the server keeps for the
-    /// account alone. Its connections close. The waves stay: the address
-    /// remains a participant of them, and a new account of the same name
-    /// would see them. Not for the administrator's own account. Returns
-    /// how many sessions ended.
-    pub async fn admin_delete_account(
+    /// The account the administrator may delete at `address`: a person's
+    /// account of this server, not the administrator's own.
+    pub async fn admin_deletion_target(
         &self,
         actor: &Identity,
         address: &str,
-    ) -> Result<usize, AuthError> {
+    ) -> Result<ParticipantId, AuthError> {
         if !self.is_admin(actor) {
             return Err(AuthError::Forbidden(
                 "Only the administrator may do this".to_owned(),
@@ -1051,8 +1054,27 @@ impl AuthService {
         let Some(AccountData::Human(_)) = self.inner.accounts.get_account(&id).await? else {
             return Err(AuthError::UnknownAccount);
         };
+        Ok(id)
+    }
+
+    /// The administrator deletes a person's account of this server, as
+    /// the person would ([`Self::remove_own_account`]): with its
+    /// sessions, access tokens and what the server keeps for the account
+    /// alone; its connections close, its address is retired and `waves`
+    /// are written down as still to be deleted for it. Not for the
+    /// administrator's own account. Returns how many sessions ended.
+    pub async fn admin_delete_account(
+        &self,
+        actor: &Identity,
+        address: &str,
+        waves: Vec<String>,
+    ) -> Result<usize, AuthError> {
+        let id = self.admin_deletion_target(actor, address).await?;
         let sessions = self.sign_out_everywhere(&id).await?;
-        self.inner.accounts.remove_account(&id).await?;
+        self.inner
+            .accounts
+            .retire_account(&id, self.now(), waves)
+            .await?;
         tracing::info!(
             participant = %id,
             sessions_ended = sessions,

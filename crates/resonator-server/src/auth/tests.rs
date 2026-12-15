@@ -1210,19 +1210,29 @@ async fn the_admin_sets_and_removes_the_password_of_an_account() {
         .unwrap();
     assert!(matches!(
         fx.auth
-            .admin_delete_account(&session.identity, "frodo")
+            .admin_delete_account(&session.identity, "frodo", Vec::new())
             .await,
         Err(AuthError::Forbidden(_))
     ));
     assert!(matches!(
-        fx.auth.admin_delete_account(&admin, "admin").await,
+        fx.auth
+            .admin_delete_account(&admin, "admin", Vec::new())
+            .await,
         Err(AuthError::Forbidden(_))
     ));
     assert!(matches!(
-        fx.auth.admin_delete_account(&admin, "sam").await,
+        fx.auth
+            .admin_delete_account(&admin, "sam", Vec::new())
+            .await,
         Err(AuthError::UnknownAccount)
     ));
-    assert!(fx.auth.admin_delete_account(&admin, "Frodo").await.unwrap() >= 1);
+    assert!(
+        fx.auth
+            .admin_delete_account(&admin, "Frodo", Vec::new())
+            .await
+            .unwrap()
+            >= 1
+    );
     assert!(!fx.auth.validate(&session.identity).await.unwrap());
     assert!(fx.auth.authenticate_bearer(&token).await.unwrap().is_none());
     assert!(
@@ -1233,8 +1243,17 @@ async fn the_admin_sets_and_removes_the_password_of_an_account() {
             .is_empty()
     );
     assert!(matches!(
-        fx.auth.admin_delete_account(&admin, "frodo").await,
+        fx.auth
+            .admin_delete_account(&admin, "frodo", Vec::new())
+            .await,
         Err(AuthError::UnknownAccount)
     ));
-    fx.register("frodo", "password").await;
+    // The address is retired: what stays under it is not for a new
+    // account of the same name.
+    assert!(matches!(
+        fx.auth
+            .register(Some("frodo"), "password", CLIENT, None)
+            .await,
+        Err(AuthError::AccountExists)
+    ));
 }

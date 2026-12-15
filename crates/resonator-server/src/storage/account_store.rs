@@ -136,6 +136,38 @@ fn load_account(
     Ok(Some(AccountData::Robot(robot)))
 }
 
+fn account_exists(conn: &Connection, address: &str) -> Result<bool, StorageError> {
+    Ok(conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM accounts WHERE address = ?1)")?
+        .query_row([address], |row| row.get(0))?)
+}
+
+fn is_retired(conn: &Connection, address: &str) -> Result<bool, StorageError> {
+    Ok(conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM retired_addresses WHERE address = ?1)")?
+        .query_row([address], |row| row.get(0))?)
+}
+
+/// The account's row and what the server keeps for the account alone.
+fn delete_account_rows(conn: &Connection, address: &str) -> Result<(), StorageError> {
+    conn.prepare_cached("DELETE FROM accounts WHERE address = ?1")?
+        .execute([address])?;
+    // The account's credentials go with it.
+    for table in [
+        "sessions",
+        "access_tokens",
+        "web_push_subscriptions",
+        "planner_items",
+        "reminders",
+        "calendar_addresses",
+        "inbox_addresses",
+    ] {
+        conn.prepare_cached(&format!("DELETE FROM {table} WHERE address = ?1"))?
+            .execute([address])?;
+    }
+    Ok(())
+}
+
 fn store_account(conn: &Connection, account: &AccountData) -> Result<(), StorageError> {
     let address = account.id().address();
     // Replacing the row drops the old capabilities with it.
@@ -218,23 +250,31 @@ impl AccountStore {
     }
 
     /// Stores an account, replacing any account with the same id, whatever
-    /// its kind.
+    /// its kind. Fails for a new account at a retired address
+    /// ([`Self::retire_account`]).
     pub async fn put_account(&self, account: AccountData) -> Result<(), StorageError> {
         self.db
-            .write(move |conn| store_account(conn, &account))
+            .write(move |conn| {
+                let address = account.id().address();
+                if !account_exists(conn, address)? && is_retired(conn, address)? {
+                    return Err(StorageError::Invalid(format!(
+                        "the address {address} belonged to a deleted account"
+                    )));
+                }
+                store_account(conn, &account)
+            })
             .await
     }
 
-    /// Stores an account unless one with the same id exists. Returns
-    /// whether it was stored. For registration, where two requests may race
-    /// for an address.
+    /// Stores an account unless one with the same id exists or the
+    /// address is retired ([`Self::retire_account`]). Returns whether it
+    /// was stored. For registration, where two requests may race for an
+    /// address.
     pub async fn create_account(&self, account: AccountData) -> Result<bool, StorageError> {
         self.db
             .write(move |conn| {
-                let exists: bool = conn
-                    .prepare_cached("SELECT EXISTS (SELECT 1 FROM accounts WHERE address = ?1)")?
-                    .query_row([account.id().address()], |row| row.get(0))?;
-                if exists {
+                let address = account.id().address();
+                if account_exists(conn, address)? || is_retired(conn, address)? {
                     return Ok(false);
                 }
                 store_account(conn, &account)?;
@@ -244,29 +284,106 @@ impl AccountStore {
     }
 
     /// Removes an account with its sessions and access tokens; does nothing
-    /// if there is none.
+    /// if there is none. The address stays free: for robots and agents,
+    /// which are registered again under their name. A person's account
+    /// goes with [`Self::retire_account`].
     pub async fn remove_account(&self, id: &ParticipantId) -> Result<(), StorageError> {
         let id = id.clone();
         self.db
+            .write(move |conn| delete_account_rows(conn, id.address()))
+            .await
+    }
+
+    /// Deletes a person's account for good, in one transaction: the
+    /// account goes as with [`Self::remove_account`], with the profile and
+    /// the app stores it had here; the address is retired, so that no new
+    /// account gets what stays under it (balance, ledger entries, its
+    /// place in other people's waves); and `waves` ('domain/id') are
+    /// written down as still to be deleted for it
+    /// ([`Self::account_cleanups`]). Ledger entries are never touched.
+    pub async fn retire_account(
+        &self,
+        id: &ParticipantId,
+        now: i64,
+        waves: Vec<String>,
+    ) -> Result<(), StorageError> {
+        let id = id.clone();
+        self.db
             .write(move |conn| {
-                conn.prepare_cached("DELETE FROM accounts WHERE address = ?1")?
-                    .execute([id.address()])?;
-                // The account's credentials go with it.
-                conn.prepare_cached("DELETE FROM sessions WHERE address = ?1")?
-                    .execute([id.address()])?;
-                conn.prepare_cached("DELETE FROM access_tokens WHERE address = ?1")?
-                    .execute([id.address()])?;
-                conn.prepare_cached("DELETE FROM web_push_subscriptions WHERE address = ?1")?
-                    .execute([id.address()])?;
-                for table in [
-                    "planner_items",
-                    "reminders",
-                    "calendar_addresses",
-                    "inbox_addresses",
-                ] {
-                    conn.prepare_cached(&format!("DELETE FROM {table} WHERE address = ?1"))?
-                        .execute([id.address()])?;
+                let address = id.address();
+                delete_account_rows(conn, address)?;
+                conn.prepare_cached(
+                    "INSERT INTO retired_addresses (address, retired_at) VALUES (?1, ?2) \
+                     ON CONFLICT (address) DO NOTHING",
+                )?
+                .execute(params![address, now])?;
+                conn.prepare_cached("DELETE FROM profiles WHERE address = ?1 AND own = 1")?
+                    .execute([address])?;
+                let mut insert = conn.prepare_cached(
+                    "INSERT INTO account_cleanups (address, wave) VALUES (?1, ?2) \
+                     ON CONFLICT (address, wave) DO NOTHING",
+                )?;
+                for wave in &waves {
+                    insert.execute(params![address, wave])?;
                 }
+                Ok(())
+            })
+            .await
+    }
+
+    /// Whether the address belonged to a deleted account.
+    pub async fn is_retired(&self, id: &ParticipantId) -> Result<bool, StorageError> {
+        let id = id.clone();
+        self.db
+            .read(move |conn| is_retired(conn, id.address()))
+            .await
+    }
+
+    /// The waves still to be deleted for deleted accounts, as
+    /// `(address, wave)`: of one account, or of all.
+    pub async fn account_cleanups(
+        &self,
+        address: Option<&str>,
+    ) -> Result<Vec<(String, String)>, StorageError> {
+        let address = address.map(str::to_owned);
+        self.db
+            .read(move |conn| {
+                let rows = conn
+                    .prepare_cached(
+                        "SELECT address, wave FROM account_cleanups \
+                         WHERE ?1 IS NULL OR address = ?1 ORDER BY address, wave",
+                    )?
+                    .query_map([&address], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<Result<_, _>>()?;
+                Ok(rows)
+            })
+            .await
+    }
+
+    /// A wave of a deleted account is done: deleted for it, or `error`
+    /// says why not yet.
+    pub async fn finish_cleanup(
+        &self,
+        address: &str,
+        wave: &str,
+        error: Option<String>,
+    ) -> Result<(), StorageError> {
+        let (address, wave) = (address.to_owned(), wave.to_owned());
+        self.db
+            .write(move |conn| {
+                match error {
+                    None => conn
+                        .prepare_cached(
+                            "DELETE FROM account_cleanups WHERE address = ?1 AND wave = ?2",
+                        )?
+                        .execute(params![address, wave])?,
+                    Some(error) => conn
+                        .prepare_cached(
+                            "UPDATE account_cleanups SET attempts = attempts + 1, \
+                             last_error = ?3 WHERE address = ?1 AND wave = ?2",
+                        )?
+                        .execute(params![address, wave, error])?,
+                };
                 Ok(())
             })
             .await

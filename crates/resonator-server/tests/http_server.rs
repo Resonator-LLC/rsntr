@@ -2077,7 +2077,13 @@ async fn registration_follows_the_original_rules() {
     assert_eq!(response.status(), 200);
     assert_eq!(
         response.json::<Value>().await.unwrap(),
-        json!({"status": "SUCCESS", "address": "frodo", "sessions_ended": 0})
+        json!({
+            "status": "SUCCESS",
+            "address": "frodo",
+            "sessions_ended": 0,
+            "waves": 0,
+            "waves_pending": 0,
+        })
     );
     assert_eq!(delete(Some(&admin_cookie), "frodo").await.status(), 404);
     let accounts: Value = server

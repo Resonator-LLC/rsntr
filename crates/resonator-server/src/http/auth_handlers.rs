@@ -13,6 +13,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::http::header::{self, HeaderMap, HeaderValue};
 use axum::response::{IntoResponse, Redirect, Response};
+use resonator_model::id::ParticipantId;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -437,14 +438,75 @@ pub(super) async fn change_password(
     }
 }
 
+/// Deletes the waves written down for deleted accounts
+/// ([`crate::storage::AccountStore::retire_account`]), of one account or
+/// of all: each as "Delete forever" does ([`crate::waveserver::delete`]).
+/// A wave that is done loses its row; one that failed keeps it, with the
+/// error, for the next try. Returns how many were deleted and how many
+/// still wait.
+pub(crate) async fn run_account_cleanups(
+    state: &AppState,
+    address: Option<&str>,
+) -> (usize, usize) {
+    let accounts = state.auth.accounts();
+    let rows = match accounts.account_cleanups(address).await {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(%error, "cannot read the waves of deleted accounts");
+            return (0, 0);
+        }
+    };
+    let (mut deleted, mut waiting) = (0, 0);
+    for (address, wave) in rows {
+        let ids = ParticipantId::of(&address)
+            .ok()
+            .zip(resonator_model::id::WaveId::deserialise(&wave).ok());
+        let result = match &ids {
+            Some((user, wave_id)) => match state.server.delete_wave_for(user, wave_id).await {
+                Ok(outcome) => {
+                    super::wave_handlers::remove_attachment_files(state, &outcome.attachments)
+                        .await;
+                    deleted += 1;
+                    None
+                }
+                Err(crate::waveserver::delete::DeleteError::NotFound) => None,
+                Err(error) => Some(error.to_string()),
+            },
+            // Ids that do not parse name nothing that could be deleted.
+            None => None,
+        };
+        if let Some(error) = &result {
+            waiting += 1;
+            tracing::warn!(%wave, participant = %address, %error, "cannot delete a wave of a deleted account yet");
+        }
+        if let Err(error) = accounts.finish_cleanup(&address, &wave, result).await {
+            tracing::warn!(%error, "cannot note the cleanup of a deleted account");
+        }
+    }
+    (deleted, waiting)
+}
+
+/// The waves the index has `user` on, as they are written down for
+/// deleting.
+async fn waves_to_delete(state: &AppState, user: &ParticipantId) -> Result<Vec<String>, Response> {
+    let waves = state.search.waves_of(user).await.map_err(internal_error)?;
+    Ok(waves
+        .iter()
+        .filter_map(|wave| wave.serialise().ok())
+        .collect())
+}
+
 /// `POST /auth/delete` with `password`, from a session: the signed-in
-/// person deletes their own account for good. Every wave goes for them as
-/// "Delete forever" does ([`crate::waveserver::delete`]): they leave it,
-/// their state of it is deleted, and a wave nobody is left on is deleted
-/// with its files. Then the account goes, with its sessions, access
-/// tokens and what the server keeps for it alone. What they wrote in
-/// waves other people are on stays with those people. Answers
-/// `{"status": "SUCCESS", "waves": n}`; 401 when not signed in, 403 for a
+/// person deletes their own account for good. The account goes, with its
+/// sessions, access tokens, profile and what the server keeps for it
+/// alone, and its address is retired: nobody registers it again. Every
+/// wave goes for them as "Delete forever" does
+/// ([`crate::waveserver::delete`]): they leave it, their state of it is
+/// deleted, and a wave nobody is left on is deleted with its files. A
+/// wave that could not be deleted now is tried again later, also after a
+/// restart. What they wrote in waves other people are on stays with
+/// those people; ledger entries stay as they are. Answers
+/// `{"status": "SUCCESS", "waves": n, "waves_pending": n}`; 401 when not signed in, 403 for a
 /// wrong password, a caller that is not a session or the administrator,
 /// 429 after too many wrong attempts.
 pub(super) async fn delete_account(
@@ -476,32 +538,20 @@ pub(super) async fn delete_account(
         Err(error) => return internal_error(error),
     }
     let user = &identity.participant;
-    let waves = match state.search.waves_of(user).await {
+    let waves = match waves_to_delete(&state, user).await {
         Ok(waves) => waves,
-        Err(error) => return internal_error(error),
+        Err(response) => return response,
     };
-    let mut deleted = 0;
-    for wave in &waves {
-        match state.server.delete_wave_for(user, wave).await {
-            Ok(outcome) => {
-                super::wave_handlers::remove_attachment_files(&state, &outcome.attachments).await;
-                deleted += 1;
-            }
-            Err(crate::waveserver::delete::DeleteError::NotFound) => {}
-            // The account still goes: a wave that stays is no reason to
-            // keep the person's sign-in.
-            Err(error) => {
-                tracing::warn!(%wave, participant = %user, %error, "cannot delete a wave of a deleted account");
-            }
-        }
+    // The account goes first, with its waves written down: what cannot
+    // be deleted now, or is cut short, is done later.
+    if let Err(error) = state.auth.remove_own_account(user, waves).await {
+        return internal_error(error);
     }
-    match state.auth.remove_own_account(user).await {
-        Ok(_) => json(
-            StatusCode::OK,
-            json!({"status": RESPONSE_STATUS_SUCCESS, "waves": deleted}),
-        ),
-        Err(error) => internal_error(error),
-    }
+    let (deleted, pending) = run_account_cleanups(&state, Some(user.address())).await;
+    json(
+        StatusCode::OK,
+        json!({"status": RESPONSE_STATUS_SUCCESS, "waves": deleted, "waves_pending": pending}),
+    )
 }
 
 // ---- The administrator and other accounts ----
@@ -562,10 +612,11 @@ pub(super) async fn admin_set_password(
 }
 
 /// `POST /auth/admin/delete` with `address`: deletes a person's account
-/// of this server with its sessions and access tokens. The waves stay.
+/// of this server as `POST /auth/delete` does: with its sessions, access
+/// tokens and profile, its address retired and its waves deleted for it.
 /// Only for the administrator, with a credential that may write, and not
 /// for its own account. Answers `{"status": "SUCCESS", "address": ...,
-/// "sessions_ended": n}`; 401, 403 and 404 as for
+/// "sessions_ended": n, "waves": n, "waves_pending": n}`; 401, 403 and 404 as for
 /// `POST /auth/admin/password`.
 pub(super) async fn admin_delete_account(
     State(state): State<AppState>,
@@ -581,15 +632,33 @@ pub(super) async fn admin_delete_account(
         Err(message) => return failure(StatusCode::BAD_REQUEST, message),
     };
     let address = fields.get("address").unwrap_or("");
-    match state.auth.admin_delete_account(identity, address).await {
-        Ok(sessions) => json(
-            StatusCode::OK,
-            json!({
-                "status": RESPONSE_STATUS_SUCCESS,
-                "address": address.trim().to_lowercase(),
-                "sessions_ended": sessions,
-            }),
-        ),
+    let deleting = async {
+        let id = state.auth.admin_deletion_target(identity, address).await?;
+        let waves = match waves_to_delete(&state, &id).await {
+            Ok(waves) => waves,
+            Err(response) => return Ok(Err(response)),
+        };
+        let sessions = state
+            .auth
+            .admin_delete_account(identity, address, waves)
+            .await?;
+        Ok(Ok((id, sessions)))
+    };
+    match deleting.await {
+        Ok(Err(response)) => response,
+        Ok(Ok((id, sessions))) => {
+            let (deleted, pending) = run_account_cleanups(&state, Some(id.address())).await;
+            json(
+                StatusCode::OK,
+                json!({
+                    "status": RESPONSE_STATUS_SUCCESS,
+                    "address": address.trim().to_lowercase(),
+                    "sessions_ended": sessions,
+                    "waves": deleted,
+                    "waves_pending": pending,
+                }),
+            )
+        }
         Err(error @ AuthError::Forbidden(_)) => failure(StatusCode::FORBIDDEN, error),
         Err(error @ AuthError::UnknownAccount) => failure(StatusCode::NOT_FOUND, error),
         Err(error) => internal_error(error),

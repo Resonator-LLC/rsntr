@@ -893,6 +893,9 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .with_state(state)
 }
 
+/// How often the waves of deleted accounts that still wait are tried.
+const ACCOUNT_CLEANUP_EVERY: Duration = Duration::from_secs(600);
+
 /// The running HTTP server.
 pub struct HttpServer {
     state: AppState,
@@ -958,6 +961,26 @@ impl HttpServer {
                     .await;
                 if let Err(error) = served {
                     tracing::error!(%error, "http server failed");
+                }
+            }));
+        }
+        // The waves of deleted accounts that could not be deleted when
+        // the account went, or were cut short by a stop: now, and then
+        // every while.
+        {
+            let state = state.clone();
+            let mut stopped = stop.subscribe();
+            tasks.push(tokio::spawn(async move {
+                loop {
+                    let (deleted, waiting) =
+                        auth_handlers::run_account_cleanups(&state, None).await;
+                    if deleted + waiting > 0 {
+                        tracing::info!(deleted, waiting, "waves of deleted accounts cleaned up");
+                    }
+                    tokio::select! {
+                        _ = stopped.wait_for(|stop| *stop) => return,
+                        () = tokio::time::sleep(ACCOUNT_CLEANUP_EVERY) => {}
+                    }
                 }
             }));
         }

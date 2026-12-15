@@ -1311,6 +1311,47 @@ async fn a_full_queue_drops_the_oldest_updates() {
 }
 
 #[tokio::test]
+async fn a_full_queue_bounds_the_merged_updates_of_one_wavelet() {
+    let setup = setup(DispatcherOptions {
+        max_pending_deltas: 3,
+        ..DispatcherOptions::default()
+    });
+    let gate = Arc::new(Semaphore::new(0));
+    let sink = TestSink::new(Some(gate.clone()));
+    setup.dispatcher.register(endpoint(
+        sink.clone(),
+        &[EventType::WaveletSelfAdded, EventType::WaveletBlipCreated],
+    ));
+    // The robot is stuck in its first delivery while the same wavelet
+    // changes eight times, a delta each.
+    let wave = new_wave(&setup.executor, &alice(), &[ROBOT]).await;
+    wait_for_deliveries(&sink, 1).await;
+    let before = version(&setup.fixture, &wave.name).await;
+    for i in 0..8 {
+        let text = format!("\nblip {i}");
+        run(&setup.executor, &alice(), vec![wave.append(&text)]).await;
+        // Let the dispatcher queue what the server announced.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let deltas = deltas_since(&setup.fixture, &wave.name, &before).await;
+    assert_eq!(8, deltas.len());
+    gate.add_permits(10);
+    setup.dispatcher.idle().await;
+    // One more bundle, of three updates only (the newest: what is dropped
+    // is taken from the front); the five older ones count as dropped.
+    let deliveries = sink.deliveries();
+    assert_eq!(2, deliveries.len());
+    let bundle = &deliveries[1].bundle;
+    let created = bundle
+        .events
+        .iter()
+        .filter(|event| event.event_type() == EventType::WaveletBlipCreated)
+        .count();
+    assert_eq!(3, created);
+    assert_eq!(5, setup.dispatcher.stats().deltas_dropped);
+}
+
+#[tokio::test]
 async fn failed_and_late_deliveries_are_given_up() {
     let setup = setup(DispatcherOptions {
         delivery_timeout: Some(Duration::from_millis(50)),

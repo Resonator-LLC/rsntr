@@ -204,7 +204,8 @@ pub struct DispatcherOptions {
     /// kept. The robot never gets events for dropped deltas. Updates of a
     /// wavelet that follow each other are merged into one bundle while
     /// they wait, so a slow robot gets fewer, larger bundles rather than a
-    /// backlog.
+    /// backlog. The limit counts merged updates too: the oldest updates
+    /// of a merged bundle are dropped like any other.
     pub max_pending_deltas: usize,
     /// The loop guard: bundles with a hop count above this are not
     /// delivered. `None` turns the guard off, as in the original, where
@@ -331,6 +332,17 @@ struct Pending {
     wavelet_name: WaveletName,
     /// Consecutive deltas.
     deltas: Vec<Arc<WaveletDeltaRecord>>,
+    /// How many deltas each merged update brought, oldest first. They add
+    /// up to the length of `deltas`.
+    updates: VecDeque<usize>,
+}
+
+impl Pending {
+    /// Takes the oldest update off; returns how many deltas it had.
+    fn drop_oldest_update(&mut self) -> usize {
+        let count = self.updates.pop_front().unwrap_or(self.deltas.len());
+        self.deltas.drain(..count.min(self.deltas.len())).count()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -588,36 +600,60 @@ impl Inner {
             let start_version = deltas[0].applied_at_version.version();
             let last_of_wavelet = queue
                 .pending
-                .iter_mut()
-                .rev()
-                .find(|pending| &pending.wavelet_name == wavelet_name);
-            match last_of_wavelet {
-                Some(pending)
-                    if pending
+                .iter()
+                .rposition(|pending| &pending.wavelet_name == wavelet_name)
+                .filter(|&at| {
+                    queue.pending[at]
                         .deltas
                         .last()
-                        .is_some_and(|d| d.resulting_version().version() == start_version) =>
-                {
+                        .is_some_and(|d| d.resulting_version().version() == start_version)
+                });
+            // The entry the new update is in. It is the entry's last.
+            let mut newest = match last_of_wavelet {
+                Some(at) => {
+                    let pending = &mut queue.pending[at];
                     pending.deltas.extend(deltas.iter().cloned());
+                    pending.updates.push_back(deltas.len());
+                    at
                 }
                 // The first deltas of the wavelet, or a gap: a new entry.
-                _ => queue.pending.push_back(Pending {
-                    wavelet_name: wavelet_name.clone(),
-                    deltas: deltas.to_vec(),
-                }),
-            }
+                None => {
+                    queue.pending.push_back(Pending {
+                        wavelet_name: wavelet_name.clone(),
+                        deltas: deltas.to_vec(),
+                        updates: VecDeque::from([deltas.len()]),
+                    });
+                    queue.pending.len() - 1
+                }
+            };
             let mut total: usize = queue.pending.iter().map(|p| p.deltas.len()).sum();
-            while total > self.options.max_pending_deltas && queue.pending.len() > 1 {
-                if let Some(dropped) = queue.pending.pop_front() {
-                    total -= dropped.deltas.len();
-                    self.deltas_dropped
-                        .fetch_add(dropped.deltas.len() as u64, Ordering::Relaxed);
-                    tracing::warn!(
-                        robot = %robot_name,
-                        wavelet = %dropped.wavelet_name,
-                        deltas = dropped.deltas.len(),
-                        "robot is too slow, dropping its oldest events"
-                    );
+            while total > self.options.max_pending_deltas {
+                // The oldest update that is not the new one: the first
+                // update of the first entry that has one to give.
+                let Some(at) = queue
+                    .pending
+                    .iter()
+                    .enumerate()
+                    .position(|(at, pending)| at != newest || pending.updates.len() > 1)
+                else {
+                    break;
+                };
+                let entry = &mut queue.pending[at];
+                let dropped = entry.drop_oldest_update();
+                total -= dropped;
+                self.deltas_dropped
+                    .fetch_add(dropped as u64, Ordering::Relaxed);
+                tracing::warn!(
+                    robot = %robot_name,
+                    wavelet = %entry.wavelet_name,
+                    deltas = dropped,
+                    "robot is too slow, dropping its oldest events"
+                );
+                if entry.deltas.is_empty() {
+                    queue.pending.remove(at);
+                    if at < newest {
+                        newest -= 1;
+                    }
                 }
             }
             !std::mem::replace(&mut queue.running, true)

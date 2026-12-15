@@ -5,7 +5,11 @@
 //! user-data wavelet: read state, folders, archive) is deleted from
 //! storage. A conversation that has nobody left on it is deleted from
 //! storage too, as is the replica of a conversation hosted elsewhere once
-//! nobody of this server is on it any more. What [`DeltaStore::purge`]
+//! nobody of this server is on it any more. With the last conversation
+//! go the wavelets that only served it: those of its wave apps. A
+//! conversation that was abandoned before (its last participant left
+//! without deleting) goes with the next delete of the wave, whoever asks.
+//! What [`DeltaStore::purge`]
 //! deletes of a wavelet goes with it, the search index follows through
 //! [`WaveBusSubscriber::wavelet_purged`], and the HTTP handler removes the
 //! files of the attachments whose rows went.
@@ -24,6 +28,10 @@ use thiserror::Error;
 use super::{SubmitError, WaveServer, WaveServerError, WaveletHost, WaveletStateError};
 use crate::storage::StorageError;
 
+/// The prefix of the ids of app wavelets (`crate::apps::wavelet`, which is
+/// not built without the `apps` feature).
+const APP_WAVELET_PREFIX: &str = "app+";
+
 /// How long to wait for the host of a remote conversation to tell this
 /// server that the user left it, before its replica may be deleted.
 const REPLICA_WAIT: Duration = Duration::from_secs(5);
@@ -31,7 +39,8 @@ const REPLICA_WAIT: Duration = Duration::from_secs(5);
 /// Why a wave could not be deleted.
 #[derive(Debug, Error)]
 pub enum DeleteError {
-    /// The user is on no conversation of the wave and has no state of it.
+    /// The user is on no conversation of the wave and has no state of it,
+    /// and nothing of the wave was left abandoned.
     #[error("there is no such wave here")]
     NotFound,
     #[error(transparent)]
@@ -81,9 +90,12 @@ impl WaveServer {
             build_user_data_wavelet_id(user).map_err(|e| DeleteError::Internal(e.to_string()))?;
         let mut outcome = DeleteOutcome::default();
         let mut conversations = Vec::new();
+        let mut apps = Vec::new();
         for id in ids {
             if is_conversational_id(&id).unwrap_or(false) {
                 conversations.push(WaveletName::of(wave_id.clone(), id));
+            } else if id.id().starts_with(APP_WAVELET_PREFIX) {
+                apps.push(WaveletName::of(wave_id.clone(), id));
             }
         }
 
@@ -117,13 +129,16 @@ impl WaveServer {
             outcome.purged.push(user_data);
             outcome.attachments.extend(attachments);
         }
-        if outcome.left.is_empty() && outcome.purged.is_empty() {
-            return Err(DeleteError::NotFound);
-        }
 
-        // Conversations nobody (of this server, for a replica) is on.
+        // Conversations nobody (of this server, for a replica) is on. Also
+        // for a user who left before asking: the conversation they
+        // abandoned then is still to go. Only a user who left just now
+        // waits for a host to say so.
+        let wait = !outcome.left.is_empty();
+        let mut remaining = false;
         for name in &conversations {
-            if !self.is_abandoned(name).await? {
+            if !self.is_abandoned(name, wait).await? {
+                remaining = true;
                 continue;
             }
             if let Some(attachments) = self.purge_wavelet(name).await? {
@@ -136,6 +151,18 @@ impl WaveServer {
             {
                 outcome.purged.push(react);
             }
+        }
+        // The wavelets of the wave's apps served the conversations only.
+        if !remaining {
+            for name in &apps {
+                if let Some(attachments) = self.purge_wavelet(name).await? {
+                    outcome.purged.push(name.clone());
+                    outcome.attachments.extend(attachments);
+                }
+            }
+        }
+        if outcome.left.is_empty() && outcome.purged.is_empty() {
+            return Err(DeleteError::NotFound);
         }
 
         // Wave apps' stores: the user's own, and everyone's once the wave
@@ -168,7 +195,9 @@ impl WaveServer {
     /// Whether a conversation can go: nobody is on it, or it is the
     /// replica of a conversation hosted elsewhere that nobody of this
     /// domain is on and that has no submit waiting for its host.
-    async fn is_abandoned(&self, name: &WaveletName) -> Result<bool, DeleteError> {
+    /// With `wait`, a replica's host gets a while to say that the user
+    /// left.
+    async fn is_abandoned(&self, name: &WaveletName, wait: bool) -> Result<bool, DeleteError> {
         let local_domain = self.domain().to_owned();
         let replica = !matches!(self.host_of(name), WaveletHost::Local);
         let deadline = tokio::time::Instant::now() + REPLICA_WAIT;
@@ -188,7 +217,7 @@ impl WaveServer {
                 return Ok(!self.inner.pending.has_wavelet(&uri).await?);
             }
             // The host has not told this server yet that the user left.
-            if tokio::time::Instant::now() >= deadline {
+            if !wait || tokio::time::Instant::now() >= deadline {
                 return Ok(false);
             }
             tokio::time::sleep(Duration::from_millis(50)).await;

@@ -983,6 +983,75 @@ async fn deltas_applied_before_federation_starts_are_fanned_out() {
     a.stop().await;
 }
 
+/// A crash between a stored delta and its outbox rows: the delta that
+/// adds a remote domain is stored while nothing fans out, and the run
+/// ends. The next start tells the domain, without another edit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_delta_stored_before_a_crash_is_fanned_out_at_the_next_start() {
+    let site_a = Site::new(Some(A));
+    let site_b = Site::new(None);
+    let b = Node::start(site_b.config(&[&site_a])).await;
+    let (a, setup) = Node::serve(site_a.config(&[&site_b])).await;
+    let alice = a.token("alice").await;
+    let bob = b.token("bob").await;
+    let (wave, wavelet, root) = a
+        .create_wave(&alice, &[&a.address("alice"), &b.address("bob")])
+        .await;
+    a.append(&alice, &wave, &wavelet, &root, "before the crash")
+        .await;
+    a.server().flush().await.unwrap();
+    // What the bus told is lost with the process.
+    drop(setup);
+    a.stop().await;
+
+    let a = Node::start(site_a.config(&[&site_b])).await;
+    let texts = converged((&a, &alice), (&b, &bob), &wave, &wavelet).await;
+    assert!(texts.to_string().contains("before the crash"), "{texts}");
+    b.stop().await;
+    a.stop().await;
+}
+
+/// The same for the last delta a domain is to hear of: the one that
+/// removes its participant.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_removal_stored_before_a_crash_reaches_the_removed_domain() {
+    let (site_a, site_b, a, b) = pair().await;
+    let alice = a.token("alice").await;
+    let bob = b.token("bob").await;
+    let (wave, wavelet, _) = a
+        .create_wave(&alice, &[&a.address("alice"), &b.address("bob")])
+        .await;
+    converged((&a, &alice), (&b, &bob), &wave, &wavelet).await;
+    a.stop().await;
+
+    let (a, setup) = Node::serve(site_a.config(&[&site_b])).await;
+    a.run(
+        &alice,
+        json!([{"id": "r", "method": "wavelet.removeParticipant", "params": {
+            "waveId": wave, "waveletId": wavelet, "participantId": b.address("bob")
+        }}]),
+    )
+    .await;
+    a.server().flush().await.unwrap();
+    drop(setup);
+    a.stop().await;
+
+    let a = Node::start(site_a.config(&[&site_b])).await;
+    let replica = name(&wave, &wavelet);
+    let bob_id = ParticipantId::of(&b.address("bob")).unwrap();
+    wait_until("the replica hears that bob was removed", || async {
+        b.server()
+            .with_wavelet(&replica, |data| !data.participants().contains(&bob_id))
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(false)
+    })
+    .await;
+    b.stop().await;
+    a.stop().await;
+}
+
 fn png(width: u32, height: u32) -> Vec<u8> {
     let image = image::RgbaImage::from_fn(width, height, |x, y| {
         image::Rgba([(x % 256) as u8, (y % 256) as u8, 99, 255])

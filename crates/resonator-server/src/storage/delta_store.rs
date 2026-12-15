@@ -21,7 +21,7 @@ use resonator_model::version::HashedVersion;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::federation_store::{AppliedRequest, insert_applied};
-use super::{Database, StorageError, WriteHandle};
+use super::{Database, StorageError, WriteHandle, WriteSlot};
 
 /// An applied delta with the exact bytes its history hash was computed
 /// over.
@@ -260,6 +260,7 @@ fn insert_deltas(
     deltas: &[EncodedDelta],
     snapshot: Option<&StoredSnapshot>,
     keep_snapshots: usize,
+    fanout_intents: bool,
 ) -> Result<(), StorageError> {
     let id = match wavelet_row_id(conn, name)? {
         Some(id) => id,
@@ -306,6 +307,20 @@ fn insert_deltas(
             delta.author
         ])?;
         end = delta.resulting_version;
+    }
+    // The other servers are to hear of the deltas of a wavelet hosted
+    // here: noted with the deltas, so that a crash cannot come between.
+    if fanout_intents
+        && hosted_by.is_none()
+        && let Some(first) = deltas.first()
+    {
+        let uri = resonator_model::id::IdUriCodec::wavelet_name_to_uri(name);
+        conn.prepare_cached(
+            "INSERT INTO federation_fanout (wavelet, from_version, to_version) \
+             VALUES (?1, ?2, ?3) \
+             ON CONFLICT (wavelet) DO UPDATE SET to_version = excluded.to_version",
+        )?
+        .execute(params![uri, first.applied_at_version, end])?;
     }
     if let Some(snapshot) = snapshot {
         insert_snapshot(conn, name, id, snapshot, keep_snapshots)?;
@@ -468,6 +483,7 @@ impl DeltaStore {
                     "DELETE FROM wavelet_epochs WHERE wavelet = ?1",
                     "DELETE FROM orphan_deltas WHERE wavelet = ?1",
                     "DELETE FROM federation_outbox WHERE wavelet = ?1",
+                    "DELETE FROM federation_fanout WHERE wavelet = ?1",
                 ] {
                     conn.prepare_cached(sql)?.execute([&uri])?;
                 }
@@ -752,6 +768,11 @@ impl DeltasAccess {
         Ok(records.unwrap_or_default())
     }
 
+    /// Waits for room in the write queue, for [`Self::enqueue_append_in`].
+    pub(crate) async fn reserve_write(&self) -> Result<WriteSlot, StorageError> {
+        self.db.reserve_write().await
+    }
+
     /// Queues deltas, and optionally a snapshot at the resulting version of
     /// the last of them, for appending. The deltas must continue the stored
     /// history; hashes are the caller's responsibility. `applied`, the
@@ -764,28 +785,43 @@ impl DeltasAccess {
         keep_snapshots: usize,
         applied: Option<AppliedRequest>,
     ) -> Result<WriteHandle<()>, StorageError> {
+        let slot = self.db.reserve_write().await?;
+        self.enqueue_append_in(slot, deltas, snapshot, keep_snapshots, applied)
+    }
+
+    /// [`Self::enqueue_append`] into a slot reserved before: it does not
+    /// wait, so the caller cannot be cancelled between changing its state
+    /// and queueing the write.
+    pub(crate) fn enqueue_append_in(
+        &self,
+        slot: WriteSlot,
+        deltas: &[&WaveletDeltaRecord],
+        snapshot: Option<StoredSnapshot>,
+        keep_snapshots: usize,
+        applied: Option<AppliedRequest>,
+    ) -> Result<WriteHandle<()>, StorageError> {
         let encoded = deltas
             .iter()
             .map(|record| encode_record(record))
             .collect::<Result<Vec<_>, _>>()?;
         let name = self.name.clone();
         let hosted_by = self.hosted_by.clone();
-        self.db
-            .enqueue_write(move |conn| {
-                insert_deltas(
-                    conn,
-                    &name,
-                    hosted_by.as_deref(),
-                    &encoded,
-                    snapshot.as_ref(),
-                    keep_snapshots,
-                )?;
-                match &applied {
-                    Some(row) => insert_applied(conn, row),
-                    None => Ok(()),
-                }
-            })
-            .await
+        let fanout_intents = self.db.options().fanout_intents;
+        slot.enqueue(move |conn| {
+            insert_deltas(
+                conn,
+                &name,
+                hosted_by.as_deref(),
+                &encoded,
+                snapshot.as_ref(),
+                keep_snapshots,
+                fanout_intents,
+            )?;
+            match &applied {
+                Some(row) => insert_applied(conn, row),
+                None => Ok(()),
+            }
+        })
     }
 
     /// Appends contiguous deltas to the end of the history. They are

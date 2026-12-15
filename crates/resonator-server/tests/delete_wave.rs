@@ -56,12 +56,17 @@ async fn found(server: &TestServer, cookie: &str, query: &str) -> Vec<String> {
         .collect()
 }
 
-/// Waits until a search finds what is expected; the index follows a
+/// Waits until a search finds what is expected, in any order (waves
+/// changed in the same millisecond are ordered by id; the order of
+/// results has its own test in `search::query`). The index follows a
 /// purge on its own time.
 async fn found_eventually(server: &TestServer, cookie: &str, query: &str, expected: &[&str]) {
     let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let mut expected = expected.to_vec();
+    expected.sort_unstable();
     loop {
-        let found = found(server, cookie, query).await;
+        let mut found = found(server, cookie, query).await;
+        found.sort_unstable();
         if found == expected {
             return;
         }
@@ -417,7 +422,7 @@ async fn an_account_is_deleted_with_its_waves() {
     assert_eq!(deleted.status(), 200);
     assert_eq!(
         deleted.json::<serde_json::Value>().await.unwrap(),
-        json!({"status": "SUCCESS", "waves": 2})
+        json!({"status": "SUCCESS", "waves": 2, "waves_pending": 0})
     );
 
     // Her own wave is gone from storage with its file.
@@ -455,6 +460,73 @@ async fn an_account_is_deleted_with_its_waves() {
             .sign_in_response("anna", "anna-password")
             .await
             .status(),
+        200
+    );
+    // Her address is retired: nobody gets it again, and with it what
+    // stays under it.
+    let again = server.register("anna", "another-password").await;
+    assert_ne!(again.status(), 200);
+    let accounts = server.app().state().auth.accounts();
+    assert!(accounts.is_retired(&user("anna")).await.unwrap());
+    assert!(accounts.get_account(&user("anna")).await.unwrap().is_none());
+    assert!(accounts.account_cleanups(None).await.unwrap().is_empty());
+    server.shutdown().await;
+}
+
+/// A wave of a deleted account that was not deleted when the account
+/// went (the server stopped, or it failed) is deleted after a restart.
+#[tokio::test]
+async fn waves_of_a_deleted_account_are_cleaned_up_after_a_restart() {
+    let server = TestServer::start().await;
+    let _anna = server.user("anna").await;
+    let bob = server.user("bob").await;
+    let waves = server.app().server();
+    create_wave(waves, &user("anna"), "w+alone", &[], "Only mine").await;
+    let shared = create_wave(waves, &user("anna"), "w+shared", &[&user("bob")], "Ours").await;
+    waves.flush().await.unwrap();
+    // The account goes with its waves written down, and nothing more
+    // happens before the stop.
+    let accounts = server.app().state().auth.accounts();
+    accounts
+        .retire_account(
+            &user("anna"),
+            1,
+            vec![
+                "example.com/w+alone".to_owned(),
+                "example.com/w+shared".to_owned(),
+            ],
+        )
+        .await
+        .unwrap();
+    // A failed try keeps the row, with the error.
+    accounts
+        .finish_cleanup(
+            "anna@example.com",
+            "example.com/w+alone",
+            Some("busy".to_owned()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(accounts.account_cleanups(None).await.unwrap().len(), 2);
+    let dir = server.stop().await;
+
+    let server = TestServer::start_in(dir, |_| {}).await;
+    let accounts = server.app().state().auth.accounts();
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while !accounts.account_cleanups(None).await.unwrap().is_empty() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "cleanups still wait"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(rows(&server, "w+alone").iter().all(|(_, n)| *n == 0));
+    let data = wavelet(server.app().server(), &root_name(&shared)).await;
+    assert_eq!(data.participants().to_vec(), vec![user("bob")]);
+    let _ = bob;
+    // The address stays retired over the restart.
+    assert_ne!(
+        server.register("anna", "another-password").await.status(),
         200
     );
     server.shutdown().await;

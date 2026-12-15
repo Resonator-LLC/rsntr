@@ -92,6 +92,56 @@ pub struct AgentUsage {
     pub completion_tokens: u64,
 }
 
+/// How an agent's answer ended, where the ledger has something to settle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettlementEnding {
+    /// It failed, or nothing of it was written: the debit is given back.
+    Nothing,
+    /// It was written: the debit is settled to what the answer used.
+    Finished,
+    /// A restart cut it short: the debit is given back.
+    Interrupted,
+}
+
+impl SettlementEnding {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SettlementEnding::Nothing => "nothing",
+            SettlementEnding::Finished => "finished",
+            SettlementEnding::Interrupted => "interrupted",
+        }
+    }
+
+    fn parse(text: &str) -> SettlementEnding {
+        match text {
+            "finished" => SettlementEnding::Finished,
+            "interrupted" => SettlementEnding::Interrupted,
+            _ => SettlementEnding::Nothing,
+        }
+    }
+}
+
+/// A ledger entry still to be made for an agent's answer that has ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSettlement {
+    /// The reference of the answer's debit entry.
+    pub reference: String,
+    /// The agent's address.
+    pub agent: String,
+    /// Whose balance the debit was taken from.
+    pub owner: String,
+    pub ending: SettlementEnding,
+    /// The tokens the answer used.
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    /// Above zero: to give back to the owner. Below: to take on top.
+    pub amount: i64,
+    pub created_at: i64,
+    /// How many times making the entry failed.
+    pub attempts: u32,
+    pub last_error: Option<String>,
+}
+
 /// The robot and agent tables; cheap to clone.
 #[derive(Debug, Clone)]
 pub struct RobotStore {
@@ -393,6 +443,91 @@ impl RobotStore {
                 ))?;
                 let rows = statement.query_map([agent.address()], trigger)?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+    }
+
+    // ---- Settlements ----
+
+    /// Records a ledger entry still to be made for an answer. One that is
+    /// on record for the same debit already stays as it is.
+    pub async fn put_settlement(&self, settlement: AgentSettlement) -> Result<(), StorageError> {
+        let count = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
+        self.db
+            .write(move |conn| {
+                conn.prepare_cached(
+                    "INSERT OR IGNORE INTO agent_settlements (reference, agent, owner, ending, \
+                     prompt_tokens, completion_tokens, amount, created_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                )?
+                .execute(params![
+                    settlement.reference,
+                    settlement.agent,
+                    settlement.owner,
+                    settlement.ending.as_str(),
+                    count(settlement.prompt_tokens),
+                    count(settlement.completion_tokens),
+                    settlement.amount,
+                    settlement.created_at
+                ])?;
+                Ok(())
+            })
+            .await
+    }
+
+    /// The ledger entries still to be made for answers, oldest first.
+    pub async fn settlements(&self) -> Result<Vec<AgentSettlement>, StorageError> {
+        self.db
+            .read(move |conn| {
+                let mut statement = conn.prepare_cached(
+                    "SELECT reference, agent, owner, ending, prompt_tokens, completion_tokens, \
+                     amount, created_at, attempts, last_error FROM agent_settlements \
+                     ORDER BY created_at, reference",
+                )?;
+                let count = |n: i64| n.max(0) as u64;
+                let rows = statement.query_map([], |row| {
+                    Ok(AgentSettlement {
+                        reference: row.get(0)?,
+                        agent: row.get(1)?,
+                        owner: row.get(2)?,
+                        ending: SettlementEnding::parse(&row.get::<_, String>(3)?),
+                        prompt_tokens: count(row.get(4)?),
+                        completion_tokens: count(row.get(5)?),
+                        amount: row.get(6)?,
+                        created_at: row.get(7)?,
+                        attempts: u32::try_from(row.get::<_, i64>(8)?.max(0)).unwrap_or(u32::MAX),
+                        last_error: row.get(9)?,
+                    })
+                })?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+    }
+
+    /// Forgets a settlement: its ledger entry is made.
+    pub async fn remove_settlement(&self, reference: &str) -> Result<(), StorageError> {
+        let reference = reference.to_owned();
+        self.db
+            .write(move |conn| {
+                conn.prepare_cached("DELETE FROM agent_settlements WHERE reference = ?1")?
+                    .execute([reference])?;
+                Ok(())
+            })
+            .await
+    }
+
+    /// Notes that making the ledger entry of a settlement failed.
+    pub async fn fail_settlement(&self, reference: &str, error: &str) -> Result<(), StorageError> {
+        let reference = reference.to_owned();
+        let error = error.to_owned();
+        self.db
+            .write(move |conn| {
+                conn.prepare_cached(
+                    "UPDATE agent_settlements SET attempts = attempts + 1, last_error = ?2 \
+                     WHERE reference = ?1",
+                )?
+                .execute(params![reference, error])?;
+                Ok(())
             })
             .await
     }

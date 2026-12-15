@@ -52,7 +52,10 @@ pub use pending_store::{PendingStore, PendingSubmit};
 pub use planner_store::{PlannerStore, ReminderRow, SecretAddress, SecretKind};
 pub use profile_store::{ProfileRecord, ProfileStore, StoredProfile};
 pub use public_wave_store::{PublicWave, PublicWaveStore};
-pub use robot_store::{AgentTrigger, AgentUsage, RobotRegistration, RobotStore, TriggerState};
+pub use robot_store::{
+    AgentSettlement, AgentTrigger, AgentUsage, RobotRegistration, RobotStore, SettlementEnding,
+    TriggerState,
+};
 pub use web_push_store::{PutOutcome, WebPushStore, WebPushSubscription};
 
 /// Failure of the storage layer (`PersistenceException` in the original).
@@ -141,6 +144,11 @@ pub struct DatabaseOptions {
     pub write_queue_depth: usize,
     /// Most write jobs committed in one transaction.
     pub max_batch: usize,
+    /// Whether the deltas of wavelets hosted here leave a row in
+    /// `federation_fanout` in their own transaction, for federation to
+    /// tell the other servers of them even after a crash. On where
+    /// federation is on; without it nobody would take the rows away.
+    pub fanout_intents: bool,
 }
 
 impl Default for DatabaseOptions {
@@ -150,6 +158,7 @@ impl Default for DatabaseOptions {
             read_connections: 4,
             write_queue_depth: 8192,
             max_batch: 1024,
+            fanout_intents: false,
         }
     }
 }
@@ -199,6 +208,33 @@ where
 }
 
 type ReadJob = Box<dyn FnOnce(&Connection) + Send>;
+
+/// Room for one write in the queue (see [`Database::reserve_write`]).
+pub(crate) struct WriteSlot {
+    db: Database,
+    permit: OwnedSemaphorePermit,
+}
+
+impl WriteSlot {
+    /// Queues `work` for the writer, without waiting.
+    pub(crate) fn enqueue<T, F>(self, work: F) -> Result<WriteHandle<T>, StorageError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T, StorageError> + Send + 'static,
+    {
+        let (reply, result) = oneshot::channel();
+        let job = Box::new(TypedWriteJob {
+            work: Some(work),
+            result: None,
+            reply,
+            _permit: self.permit,
+        });
+        let guard = lock(&self.db.inner.write_tx);
+        let sender = guard.as_ref().ok_or(StorageError::Closed)?;
+        sender.send(job).map_err(|_| StorageError::Closed)?;
+        Ok(WriteHandle { reply: result })
+    }
+}
 
 /// The result of a queued write, available once its transaction commits.
 pub(crate) struct WriteHandle<T> {
@@ -401,6 +437,22 @@ impl Database {
         result.await.unwrap_or(Err(StorageError::Closed))
     }
 
+    /// Waits for room in the write queue. The slot then queues one write
+    /// without waiting, so a caller can change its own state between the
+    /// two knowing that the write will be queued. Do not wait for another
+    /// queued write while holding a slot: with a full queue that waits
+    /// forever.
+    pub(crate) async fn reserve_write(&self) -> Result<WriteSlot, StorageError> {
+        let permit = Arc::clone(&self.inner.write_permits)
+            .acquire_owned()
+            .await
+            .map_err(|_| StorageError::Closed)?;
+        Ok(WriteSlot {
+            db: self.clone(),
+            permit,
+        })
+    }
+
     /// Queues `work` for the writer. Waits only while the write queue is
     /// full; the returned handle resolves once the write has committed.
     /// Jobs run in the order they were queued. A job that fails is rolled
@@ -410,21 +462,7 @@ impl Database {
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T, StorageError> + Send + 'static,
     {
-        let permit = Arc::clone(&self.inner.write_permits)
-            .acquire_owned()
-            .await
-            .map_err(|_| StorageError::Closed)?;
-        let (reply, result) = oneshot::channel();
-        let job = Box::new(TypedWriteJob {
-            work: Some(work),
-            result: None,
-            reply,
-            _permit: permit,
-        });
-        let guard = lock(&self.inner.write_tx);
-        let sender = guard.as_ref().ok_or(StorageError::Closed)?;
-        sender.send(job).map_err(|_| StorageError::Closed)?;
-        Ok(WriteHandle { reply: result })
+        self.reserve_write().await?.enqueue(work)
     }
 
     /// Runs `work` on the writer and waits for its commit.

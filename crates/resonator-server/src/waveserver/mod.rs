@@ -306,9 +306,37 @@ pub trait RemoteHost: Send + Sync {
     ) -> BoxFuture<'static, Result<SubmitResult, SubmitError>>;
 }
 
-/// Answers of pending submissions, by `pending_submits` seq.
-type PendingAnswers =
-    std::sync::Mutex<std::collections::HashMap<i64, tokio::sync::watch::Sender<PendingAnswer>>>;
+/// Answers of pending submissions, by federation request id. A slot is
+/// made before its `pending_submits` row, so a drain always finds it, and
+/// it stays until its answer is read or [`ANSWER_KEPT_MS`] after it was
+/// answered, so a waiter that comes after the drain still gets the answer.
+type PendingAnswers = std::sync::Mutex<std::collections::HashMap<String, AnswerSlot>>;
+
+struct AnswerSlot {
+    /// The `pending_submits` seq, once the row is stored.
+    seq: Option<i64>,
+    answer: tokio::sync::watch::Sender<PendingAnswer>,
+    /// When the answer came, for dropping answers nobody reads.
+    answered_at: Option<i64>,
+}
+
+/// How long an answer nobody waited for is kept.
+const ANSWER_KEPT_MS: i64 = 10 * 60 * 1000;
+
+/// Takes the answer slot of a submission away again unless its row was
+/// stored: the push failed or its caller gave up.
+struct SlotGuard<'a> {
+    answers: &'a PendingAnswers,
+    request_id: Option<String>,
+}
+
+impl Drop for SlotGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(request_id) = self.request_id.take() {
+            lock_answers(self.answers).remove(&request_id);
+        }
+    }
+}
 
 /// What a pending submission came to; `None` while it waits.
 type PendingAnswer = Option<Result<SubmitResult, String>>;
@@ -847,21 +875,36 @@ impl WaveServer {
         let seq = {
             // The answer slot exists before the row, so a drain racing
             // with this cannot answer into nothing.
+            let (answer, _) = tokio::sync::watch::channel(None);
+            lock_answers(&self.inner.pending_answers).insert(
+                request_id.clone(),
+                AnswerSlot {
+                    seq: None,
+                    answer,
+                    answered_at: None,
+                },
+            );
+            let mut guard = SlotGuard {
+                answers: &self.inner.pending_answers,
+                request_id: Some(request_id.clone()),
+            };
             let seq = self
                 .inner
                 .pending
                 .push(
                     uri,
                     author.address().to_owned(),
-                    request_id,
+                    request_id.clone(),
                     bytes,
                     target,
                     now,
                 )
                 .await
                 .map_err(|e| internal(&e))?;
-            let (answer, _) = tokio::sync::watch::channel(None);
-            lock_answers(&self.inner.pending_answers).insert(seq, answer);
+            guard.request_id = None;
+            if let Some(slot) = lock_answers(&self.inner.pending_answers).get_mut(&request_id) {
+                slot.seq = Some(seq);
+            }
             seq
         };
         match unreachable {
@@ -892,20 +935,25 @@ impl WaveServer {
 
     /// Waits for the answer to a pending submission (see
     /// [`SubmitResult::pending`]): the host's result once the delta was
-    /// applied, or why it was refused. Fails at once for a submission not
-    /// queued by this run (after a restart, nobody waits for the old
+    /// applied, or why it was refused. The answer is kept for a waiter
+    /// that comes after it, and read once. Fails at once for a submission
+    /// not queued by this run (after a restart, nobody waits for the old
     /// ones; they are still sent).
     pub async fn wait_pending(&self, seq: i64) -> Result<SubmitResult, String> {
-        let receiver = lock_answers(&self.inner.pending_answers)
-            .get(&seq)
-            .map(tokio::sync::watch::Sender::subscribe);
-        let Some(mut receiver) = receiver else {
+        let found = lock_answers(&self.inner.pending_answers)
+            .iter()
+            .find(|(_, slot)| slot.seq == Some(seq))
+            .map(|(request_id, slot)| (request_id.clone(), slot.answer.subscribe()));
+        let Some((request_id, mut receiver)) = found else {
             return Err(format!("no pending submission {seq}"));
         };
         let answer = receiver
             .wait_for(Option::is_some)
             .await
             .map(|answer| answer.clone());
+        if answer.is_ok() {
+            lock_answers(&self.inner.pending_answers).remove(&request_id);
+        }
         match answer {
             Ok(Some(answer)) => answer,
             _ => Err("the pending submission was dropped".to_owned()),
@@ -930,6 +978,13 @@ impl WaveServer {
     /// and periodically; one drain runs at a time.
     pub async fn drain_pending(&self) -> usize {
         let _draining = self.inner.draining.lock().await;
+        {
+            let now = self.inner.clock.now_millis();
+            lock_answers(&self.inner.pending_answers).retain(|_, slot| {
+                slot.answered_at
+                    .is_none_or(|at| now.saturating_sub(at) < ANSWER_KEPT_MS)
+            });
+        }
         let rows = match self.inner.pending.all().await {
             Ok(rows) => rows,
             Err(error) => {
@@ -964,8 +1019,12 @@ impl WaveServer {
                             "pending submission refused by its host"
                         ),
                     }
-                    if let Some(slot) = lock_answers(&self.inner.pending_answers).remove(&row.seq) {
-                        let _ = slot.send(Some(answer));
+                    // The slot stays for a waiter that has not come yet.
+                    if let Some(slot) =
+                        lock_answers(&self.inner.pending_answers).get_mut(&row.request_id)
+                    {
+                        slot.answered_at = Some(self.inner.clock.now_millis());
+                        slot.answer.send_replace(Some(answer));
                     }
                     answered += 1;
                 }
@@ -1443,10 +1502,7 @@ impl WaveletProvider for WaveServer {
 
 fn lock_answers(
     answers: &PendingAnswers,
-) -> std::sync::MutexGuard<
-    '_,
-    std::collections::HashMap<i64, tokio::sync::watch::Sender<PendingAnswer>>,
-> {
+) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, AnswerSlot>> {
     answers
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())

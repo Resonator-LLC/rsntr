@@ -559,6 +559,15 @@ impl LocalWaveletContainer {
         record: &Arc<WaveletDeltaRecord>,
         applied: Option<AppliedRequest>,
     ) -> Result<(), SubmitError> {
+        // Wait for room in the write queue before changing anything. A
+        // caller that gives up here leaves the wavelet as it was; after
+        // this nothing waits until the write is queued and its ticket is
+        // with the persister.
+        let slot = state
+            .access()
+            .reserve_write()
+            .await
+            .map_err(|error| self.storage_error(error))?;
         let persisted = self.shared.commit.borrow().version.version();
         match state.append_delta(Arc::clone(record), persisted) {
             Ok(()) => {}
@@ -575,11 +584,13 @@ impl LocalWaveletContainer {
             .store(resulting.version(), Ordering::SeqCst);
         let snapshot = state.snapshot_if_due();
         self.shared.pending.fetch_add(1, Ordering::SeqCst);
-        let handle = match state
-            .access()
-            .enqueue_append(&[record.as_ref()], snapshot, KEEP_SNAPSHOTS, applied)
-            .await
-        {
+        let handle = match state.access().enqueue_append_in(
+            slot,
+            &[record.as_ref()],
+            snapshot,
+            KEEP_SNAPSHOTS,
+            applied,
+        ) {
             Ok(handle) => handle,
             Err(error) => {
                 // Applied but never announced and not going to be stored.

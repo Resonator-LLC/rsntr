@@ -12,6 +12,14 @@
 //! retried with exponential backoff, and a row undelivered for days
 //! expires. The queue is in SQLite, so retries survive a restart.
 //!
+//! The bus is in memory, so a crash between a stored delta and its rows
+//! would lose the notification. For that, a wavelet hosted here leaves a
+//! row in `federation_fanout` in the transaction of its deltas; [`fan_out`]
+//! takes it away once the outbox rows are written, and [`reconcile`] at
+//! start works off what is left: it reads the deltas of the row again,
+//! with the participants they removed, so a domain added by the lost
+//! delta is told, and one removed by it hears of its removal.
+//!
 //! A domain of a person (see [`crate::person`]) stands for each of its
 //! known devices: its rows are `<domain>/<device key>`, one per device,
 //! each delivered to that device. In person mode, the other devices of
@@ -80,9 +88,11 @@ pub(crate) async fn fan_out(
         if !ctx.server.is_local_wavelet(&wavelet_name) {
             continue;
         }
-        let Some(first) = deltas.first() else {
+        let (Some(first), Some(last)) = (deltas.first(), deltas.last()) else {
             continue;
         };
+        let uri = wavelet_uri(&wavelet_name);
+        let up_to = last.resulting_version().version();
         let removed = deltas.iter().flat_map(|delta| {
             delta
                 .transformed
@@ -107,22 +117,117 @@ pub(crate) async fn fan_out(
             .iter()
             .flat_map(|domain| ctx.targets(domain))
             .collect();
-        if domains.is_empty() {
-            continue;
-        }
-        let uri = wavelet_uri(&wavelet_name);
         let from = first.applied_at_version.version();
+        let told = !domains.is_empty();
+        let mut queued = true;
         for domain in domains {
             if let Err(error) = ctx
                 .store
                 .outbox_enqueue(&domain, &uri, from, &new_request_id(), ctx.now())
                 .await
             {
+                queued = false;
                 tracing::error!(%domain, wavelet = %wavelet_name, %error, "cannot queue a federation notification");
             }
         }
-        ctx.outbox_wake.notify_one();
+        // The rows are written (after the deltas, which were queued for
+        // storing before this event went out): the intent is done. One
+        // that could not be queued stays for the next start.
+        if queued && let Err(error) = ctx.store.fanout_done(&uri, up_to).await {
+            tracing::error!(wavelet = %wavelet_name, %error, "cannot clear a federation fan-out intent");
+        }
+        if told {
+            ctx.outbox_wake.notify_one();
+        }
     }
+}
+
+/// At start: the fan-out intents left by a crash (or a stop) between a
+/// stored delta and its outbox rows. Each is worked off from the stored
+/// deltas: the domains of the participants now, plus those of the
+/// participants the deltas removed.
+async fn reconcile_intents(ctx: &Arc<Context>) -> usize {
+    let intents = match ctx.store.fanout_intents().await {
+        Ok(intents) => intents,
+        Err(error) => {
+            tracing::error!(%error, "cannot read the federation fan-out intents");
+            return 0;
+        }
+    };
+    let mut queued = 0usize;
+    for (uri, from, to) in intents {
+        let Ok(name) = IdUriCodec::uri_to_wavelet_name(&uri) else {
+            let _ = ctx.store.fanout_done(&uri, u64::MAX).await;
+            continue;
+        };
+        if !ctx.server.is_local_wavelet(&name) {
+            // Hosted elsewhere now: the new host tells of it.
+            let _ = ctx.store.fanout_done(&uri, to).await;
+            continue;
+        }
+        let Ok(current) = ctx.server.current_version(&name).await else {
+            continue;
+        };
+        let start = match ctx
+            .server
+            .hashed_version_at(&name, from.min(current.version()))
+            .await
+        {
+            Ok(Some(start)) => start,
+            _ => ctx.server.version_zero(&name),
+        };
+        let Ok(deltas) = ctx
+            .server
+            .get_history_limited(&name, &start, &current, usize::MAX)
+            .await
+        else {
+            continue;
+        };
+        let removed: Vec<ParticipantId> = deltas
+            .iter()
+            .flat_map(|delta| delta.ops().iter())
+            .filter_map(|op| match op.kind() {
+                WaveletOperationKind::RemoveParticipant { participant } => {
+                    Some(participant.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        let Ok(Some(participants)) = ctx
+            .server
+            .with_wavelet(&name, |wavelet| wavelet.participants().to_vec())
+            .await
+        else {
+            continue;
+        };
+        let local = if ctx.person_mode {
+            ""
+        } else {
+            ctx.domain.as_str()
+        };
+        let domains: BTreeSet<String> = domains_to_notify(&participants, removed, local)
+            .iter()
+            .flat_map(|domain| ctx.targets(domain))
+            .collect();
+        let mut all = true;
+        for domain in domains {
+            match ctx
+                .store
+                .outbox_enqueue(&domain, &uri, start.version(), &new_request_id(), ctx.now())
+                .await
+            {
+                Ok(()) => queued += 1,
+                Err(error) => {
+                    all = false;
+                    tracing::error!(%domain, wavelet = %name, %error, "cannot queue a federation notification");
+                }
+            }
+        }
+        if all && let Err(error) = ctx.store.fanout_done(&uri, current.version()).await {
+            tracing::error!(wavelet = %name, %error, "cannot clear a federation fan-out intent");
+        }
+    }
+    queued
 }
 
 /// At start: a delivered row whose wavelet has moved on since, while the
@@ -131,6 +236,14 @@ pub(crate) async fn fan_out(
 /// before its row was), and the remote server fills any gap with
 /// `history`. Expired rows stay expired.
 pub(crate) async fn reconcile(ctx: Arc<Context>) {
+    let from_intents = reconcile_intents(&ctx).await;
+    if from_intents > 0 {
+        tracing::info!(
+            queued = from_intents,
+            "federation notifications a stop had cut short"
+        );
+        ctx.outbox_wake.notify_one();
+    }
     let entries = match ctx.store.outbox_entries().await {
         Ok(entries) => entries,
         Err(error) => {

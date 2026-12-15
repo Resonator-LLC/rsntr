@@ -403,6 +403,61 @@ impl FederationStore {
             .await
     }
 
+    /// The wavelets hosted here whose deltas the other servers may not
+    /// have been told of (`federation_fanout`): `(wavelet URI, from
+    /// version, to version)`.
+    pub async fn fanout_intents(&self) -> Result<Vec<(String, u64, u64)>, StorageError> {
+        self.db
+            .read(move |conn| {
+                let rows = conn
+                    .prepare_cached(
+                        "SELECT wavelet, from_version, to_version FROM federation_fanout \
+                         ORDER BY wavelet",
+                    )?
+                    .query_map([], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, i64>(1)?,
+                            row.get::<_, i64>(2)?,
+                        ))
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(rows
+                    .into_iter()
+                    .map(|(wavelet, from, to)| {
+                        (
+                            wavelet,
+                            u64::try_from(from).unwrap_or(0),
+                            u64::try_from(to).unwrap_or(0),
+                        )
+                    })
+                    .collect())
+            })
+            .await
+    }
+
+    /// The outbox has its rows for the deltas of `wavelet` up to version
+    /// `up_to`: the intent goes, or starts there if newer deltas came
+    /// meanwhile. Doing it twice changes nothing.
+    pub async fn fanout_done(&self, wavelet: &str, up_to: u64) -> Result<(), StorageError> {
+        let wavelet = wavelet.to_owned();
+        let up_to = i64::try_from(up_to).unwrap_or(i64::MAX);
+        self.db
+            .write(move |conn| {
+                conn.prepare_cached(
+                    "DELETE FROM federation_fanout WHERE wavelet = ?1 AND to_version <= ?2",
+                )?
+                .execute(params![wavelet, up_to])?;
+                conn.prepare_cached(
+                    "UPDATE federation_fanout SET from_version = ?2 \
+                     WHERE wavelet = ?1 AND from_version < ?2",
+                )?
+                .execute(params![wavelet, up_to])?;
+                Ok(())
+            })
+            .await
+    }
+
     /// Pending rows due at `now`, the longest waiting first; at most
     /// `limit`.
     pub async fn outbox_due(

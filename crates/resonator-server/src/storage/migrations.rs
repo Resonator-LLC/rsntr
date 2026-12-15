@@ -672,6 +672,67 @@ CREATE TABLE public_waves (
 ) WITHOUT ROWID;
 "#,
     },
+    Migration {
+        name: "retired addresses and account cleanups",
+        sql: r#"
+-- The addresses of people's accounts that were deleted. Balances, ledger
+-- entries and what other servers know stay under the address, so it is
+-- never given to a new account.
+CREATE TABLE retired_addresses (
+    address    TEXT PRIMARY KEY,
+    retired_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+-- The waves of a deleted account that are still to be deleted for it
+-- (left, its state purged). A row goes when its wave is done; what
+-- failed is tried again. `wave` is the wave id as 'domain/id'.
+CREATE TABLE account_cleanups (
+    address    TEXT NOT NULL,
+    wave       TEXT NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    PRIMARY KEY (address, wave)
+) WITHOUT ROWID;
+"#,
+    },
+    Migration {
+        name: "federation: fan-out intents",
+        sql: r#"
+-- Wavelets hosted here whose deltas from `from_version` up to
+-- `to_version` the other servers may not have been told of yet. Written
+-- in the transaction of the deltas (only where federation is on), and
+-- taken away once `federation_outbox` has its rows for them: a crash in
+-- between loses no notification. `wavelet` is the `wave://` URI.
+CREATE TABLE federation_fanout (
+    wavelet      TEXT PRIMARY KEY,
+    from_version INTEGER NOT NULL,
+    to_version   INTEGER NOT NULL
+) WITHOUT ROWID;
+"#,
+    },
+    Migration {
+        name: "agents: outstanding settlements",
+        sql: r#"
+-- What the ledger still owes or is owed for an agent's answer that has
+-- ended (docs/ledger.md): written before the ledger is asked, removed once
+-- the ledger entry is made, so a failed attempt is made again later.
+CREATE TABLE agent_settlements (
+    -- The reference of the answer's debit entry.
+    reference         TEXT PRIMARY KEY,
+    agent             TEXT NOT NULL,
+    owner             TEXT NOT NULL,
+    -- 'nothing', 'finished' or 'interrupted'.
+    ending            TEXT NOT NULL,
+    prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    -- Above zero: to give back to the owner. Below: to take on top.
+    amount            INTEGER NOT NULL,
+    created_at        INTEGER NOT NULL,
+    attempts          INTEGER NOT NULL DEFAULT 0,
+    last_error        TEXT
+) WITHOUT ROWID;
+"#,
+    },
 ];
 
 const INITIAL: Migration = Migration {

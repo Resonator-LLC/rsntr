@@ -1214,6 +1214,7 @@ impl Config {
         DatabaseOptions {
             synchronous: self.synchronous,
             read_connections: self.read_connections,
+            fanout_intents: self.federation.enabled,
             ..DatabaseOptions::default()
         }
     }

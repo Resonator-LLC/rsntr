@@ -62,10 +62,10 @@
       <key>CFBundleURLSchemes</key><array><string>resonator</string></array>
     </dict>
   </array>
-	<!-- Export compliance, as answered in App Store Connect on 2026-12-16:
-	     standard encryption algorithms only, not distributed in France. With
-	     this key Apple does not hold each build on "Missing Compliance". -->
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
+  <!-- Export compliance, as answered in App Store Connect on 2026-12-16:
+       standard encryption algorithms only, not distributed in France. With
+       this key Apple does not hold each build on "Missing Compliance". -->
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <false/>
 </dict>
 </plist>

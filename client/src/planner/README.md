@@ -167,6 +167,10 @@ The root wavelet (`conv+root`), shared by everyone on the wave:
   | `reminders` | array. A number is minutes before the start (negative: after). A string is a wall-clock time of its own. |
   | `participants` | array of `{"text": string, "address"?: string}`. |
 
+  The editor shows and accepts times in the device's zone. It converts
+  timed starts and absolute reminders back to the item's `tz` when saving.
+  Whole days and reminder offsets stay the same on every device.
+
 - The info line is a blip of its own after the root blip, named by `card`.
   It is the item's summary as one line of plain text, its parts joined by
   " U+00B7 " (a middle dot with a space on each side). Example parts:

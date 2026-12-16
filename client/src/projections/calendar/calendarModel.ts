@@ -273,8 +273,7 @@ export const minutesOfClock = minutesOf;
  * stays a whole day.
  */
 export function startFor(item: Item, shown: string, zone = dates.deviceZone()): string {
-  if (dates.isAllDay(shown) || !item.tz || item.tz === zone) return shown;
-  return dates.wallIn(dates.instant(shown, zone), item.tz);
+  return dates.storedWall(shown, item.tz, zone);
 }
 
 /** The change that moves an item by whole days, keeping its time. */

@@ -14,6 +14,8 @@ import {
   formatWhen,
   isAllDay,
   quickDate,
+  shownStart,
+  storedWall,
   timeOf,
   validWall,
   type Quick,
@@ -118,10 +120,11 @@ export function ItemEditor({ services, item, onClose }: ItemEditorProps) {
 
   // ---- when ----
 
-  const date = item.start ? dayOf(item.start) : "";
-  const time = item.start ? timeOf(item.start) : "";
-  const allDay = !!item.start && isAllDay(item.start);
-  const otherZone = item.tz && item.tz !== deviceZone() && !allDay ? item.tz : "";
+  const zone = deviceZone();
+  const localStart = item.start ? shownStart(item.start, item.tz, zone) : "";
+  const date = dayOf(localStart);
+  const time = timeOf(localStart);
+  const allDay = !!localStart && isAllDay(localStart);
 
   const setStart = (d: string, t: string): void => {
     if (!d) {
@@ -135,8 +138,8 @@ export function ItemEditor({ services, item, onClose }: ItemEditorProps) {
     }
     const start = t ? `${d}T${t}` : d;
     if (!validWall(start)) return;
-    const patch: ItemPatch = { start };
-    if (!item.tz) patch.tz = deviceZone();
+    const patch: ItemPatch = { start: storedWall(start, item.tz, zone) };
+    if (!item.tz) patch.tz = zone;
     if (!t && item.duration !== undefined) patch.duration = undefined;
     update(patch);
   };
@@ -160,10 +163,11 @@ export function ItemEditor({ services, item, onClose }: ItemEditorProps) {
   const [remindTime, setRemindTime] = useState("");
   const remindAt = remindDate && remindTime ? `${remindDate}T${remindTime}` : "";
 
-  const addReminder = (reminder: Reminder): void => {
+  const addReminder = (local: Reminder): void => {
+    const reminder = typeof local === "string" ? storedWall(local, item.tz, zone) : local;
     if (item.reminders.some((r) => r === reminder)) return;
     const patch: ItemPatch = { reminders: [...item.reminders, reminder] };
-    if (typeof reminder === "string" && !item.tz) patch.tz = deviceZone();
+    if (typeof reminder === "string" && !item.tz) patch.tz = zone;
     update(patch);
     // a reminder also rings outside the page where the browser lets it
     const api = services.notifications;
@@ -379,7 +383,7 @@ export function ItemEditor({ services, item, onClose }: ItemEditorProps) {
                   In a week
                 </button>
               </div>
-              {otherZone ? <span class="pl-hint">Time in {otherZone}</span> : null}
+              {item.tz && item.tz !== zone && !allDay ? <span class="pl-hint">Time in {zone}</span> : null}
             </div>
 
             {date && time ? (
@@ -417,18 +421,22 @@ export function ItemEditor({ services, item, onClose }: ItemEditorProps) {
                 <Icon name="bell" /> Remind
               </span>
               <div class="pl-chips">
-                {item.reminders.map((r) => (
-                  <span key={String(r)} class="pl-chip">
-                    {reminderLabel(r, allDay)}
-                    <button
-                      type="button"
-                      aria-label={`Remove reminder: ${reminderLabel(r, allDay)}`}
-                      onClick={() => update({ reminders: item.reminders.filter((x) => x !== r) })}
-                    >
-                      &times;
-                    </button>
-                  </span>
-                ))}
+                {item.reminders.map((r) => {
+                  const local = typeof r === "string" ? shownStart(r, item.tz, zone) : r;
+                  const label = reminderLabel(local, allDay);
+                  return (
+                    <span key={String(r)} class="pl-chip">
+                      {label}
+                      <button
+                        type="button"
+                        aria-label={`Remove reminder: ${label}`}
+                        onClick={() => update({ reminders: item.reminders.filter((x) => x !== r) })}
+                      >
+                        &times;
+                      </button>
+                    </span>
+                  );
+                })}
               </div>
               <div class="pl-line">
                 {presets

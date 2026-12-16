@@ -135,6 +135,66 @@ test("an item: made in the Agenda, when, where, who, both sections, as a convers
   expect(realProblems(problems)).toEqual([]);
 });
 
+test("shared event edits and reminders use each participant's local time", async ({ browser }) => {
+  const berlin = await browser.newPage({ timezoneId: "Europe/Berlin" });
+  const yerevan = await browser.newPage({ timezoneId: "Asia/Yerevan" });
+  const guest = await createUser(servers, "guest");
+  const row = (p: Page) => section(p, "events").locator(".agenda-row", { hasText: "Team call" });
+  const time = (p: Page) => editor(p).getByLabel("Time", { exact: true });
+  const check = async (p: Page, expected: string) => {
+    await expect(time(p)).toHaveValue(expected);
+    await expect(row(p).locator(".agenda-when")).toHaveText(expected);
+  };
+  for (const p of [berlin, yerevan]) await p.clock.setFixedTime(new Date("2026-12-03T07:00:00Z"));
+  await openAgenda(berlin, await createUser(servers, "host"));
+  await newItem(berlin, "Team call");
+  await setDate(berlin, "Date", "2026-12-04", "10:00");
+  await editor(berlin).getByLabel("Hours").fill("1");
+  await editor(berlin).getByLabel("Hours").press("Tab");
+  await editor(berlin).getByRole("button", { name: "30 min before" }).click();
+  await editor(berlin).getByLabel("Who").fill(guest.address);
+  await editor(berlin).getByLabel("Who").press("Enter");
+  await expect(editor(berlin).locator(".pl-chip.is-address")).toContainText(guest.address);
+  await expect(berlin.locator(".topbar-saved.is-saved")).toBeVisible();
+  await openAgenda(yerevan, guest);
+  await row(yerevan).click();
+  await check(yerevan, "13:00");
+  await time(yerevan).fill("15:00");
+  await time(yerevan).press("Enter");
+  await check(yerevan, "15:00");
+  await check(berlin, "12:00");
+  await expect(editor(yerevan).getByLabel("Hours")).toHaveValue("1");
+  await expect(editor(yerevan).getByRole("button", { name: "Remove reminder: 30 min before" })).toBeVisible();
+
+  await setDate(yerevan, "Remind at", "2026-12-04", "01:30");
+  await editor(yerevan).getByRole("button", { name: "Remind then" }).click();
+  const reminder = (p: Page) => editor(p).getByRole("button", { name: /Remove reminder: .*2026/ });
+  await expect(reminder(berlin)).toHaveAccessibleName(/2026-12-03 22:30/);
+  for (const p of [berlin, yerevan]) {
+    await expect(p.locator(".topbar-saved.is-saved")).toBeVisible();
+    await p.reload();
+  }
+  await check(berlin, "12:00");
+  await check(yerevan, "15:00");
+  await expect(reminder(yerevan)).toHaveAccessibleName(/2026-12-04 01:30/);
+  await time(berlin).fill("23:00");
+  await time(berlin).press("Enter");
+  await check(yerevan, "02:00");
+  const day = editor(yerevan).getByLabel("Date", { exact: true });
+  await expect(day).toHaveValue("2026-12-05");
+  await editor(yerevan).getByRole("button", { name: "Tomorrow", exact: true }).click();
+  await expect(day).toHaveValue("2026-12-04");
+  await check(yerevan, "02:00");
+  await expect(editor(berlin).getByLabel("Date", { exact: true })).toHaveValue("2026-12-03");
+  await check(berlin, "23:00");
+  await time(yerevan).clear();
+  await time(yerevan).press("Enter");
+  await expect(time(berlin)).toHaveValue("");
+  await expect(editor(berlin).getByLabel("Date", { exact: true })).toHaveValue("2026-12-04");
+  await berlin.close();
+  await yerevan.close();
+});
+
 test("a new item left empty is removed; the sections fold and stay folded", async ({ page }) => {
   await openAgenda(page, alice);
   const rows = page.locator(".agenda-row, .agenda-card");

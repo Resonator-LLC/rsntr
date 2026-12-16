@@ -82,6 +82,12 @@ export function shownStart(start: string, zone: string | undefined, device = dev
   return wallIn(instant(start, zone), device);
 }
 
+// Write a local start or absolute reminder in the item's original zone.
+export function storedWall(local: string, zone: string | undefined, device = deviceZone()): string {
+  if (isAllDay(local) || !zone || zone === device) return local;
+  return wallIn(instant(local, device), zone);
+}
+
 export function addDays(day: string, n: number): string {
   const [y, mo, da] = parts(day);
   const d = new Date(Date.UTC(y, mo - 1, da + n));

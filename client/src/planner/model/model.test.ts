@@ -13,6 +13,7 @@ import {
   parseTime,
   quickDate,
   shownStart,
+  storedWall,
   validWall,
   wallIn,
 } from "./dates";
@@ -48,6 +49,23 @@ describe("dates", () => {
       "2026-11-27T15:00",
     );
     expect(shownStart("2026-11-27", "Asia/Yerevan", "Europe/Berlin")).toBe("2026-11-27");
+  });
+
+  it("stores local edits in the item's zone using the offset on the edited day", () => {
+    const berlin = "Europe/Berlin";
+    const yerevan = "Asia/Yerevan";
+    for (const [local, stored] of [
+      ["2026-12-04T15:00", "2026-12-04T12:00"],
+      ["2026-01-01T01:30", "2025-12-31T22:30"],
+      ["2026-03-28T15:00", "2026-03-28T12:00"],
+      ["2026-03-29T15:00", "2026-03-29T13:00"],
+      ["2026-12-04", "2026-12-04"],
+    ] as const) {
+      expect(storedWall(local, berlin, yerevan)).toBe(stored);
+      expect(shownStart(stored, berlin, yerevan)).toBe(local);
+      expect(storedWall(stored, yerevan, berlin)).toBe(local);
+    }
+    expect(storedWall("2026-12-04T15:00", undefined, yerevan)).toBe("2026-12-04T15:00");
   });
 
   it("lays out a month from Monday", () => {

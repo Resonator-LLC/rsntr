@@ -849,25 +849,26 @@ function EditingToolbar() {
   if (view === null) {
     return <div class="wave-toolbar wave-edit-toolbar" role="toolbar" aria-label="Editing" />;
   }
-  // Straight to the system's file chooser; the upload starts once a file
-  // is chosen (`AttachmentDialog` shows its progress, or why it failed).
+  // Attachments use the same upload queue as drops. An app is one bundle.
   const chooseFile = (kind: "attachment" | "app"): void => {
     for (const stale of document.querySelectorAll("input.wave-file-input")) {
       stale.remove();
     }
     const input = document.createElement("input");
     input.type = "file";
+    input.multiple = kind === "attachment";
     if (kind === "app") {
       input.accept = ".zip,application/zip";
     }
     input.className = "wave-file-input";
     input.hidden = true;
-    input.setAttribute("aria-label", "File to upload");
+    input.setAttribute("aria-label", kind === "attachment" ? "Files to upload" : "App to upload");
     input.addEventListener("change", () => {
-      const file = input.files?.[0];
+      const files = [...(input.files ?? [])];
       input.remove();
+      const [file] = files;
       if (file !== undefined) {
-        ui.dialog.value = kind === "attachment" ? { kind, files: [file] } : { kind, file };
+        ui.dialog.value = kind === "attachment" ? { kind, files } : { kind, file };
       }
     });
     input.addEventListener("cancel", () => input.remove());

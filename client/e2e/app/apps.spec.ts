@@ -70,6 +70,7 @@ test("Insert app runs the counter in the blip, and clicks reach it", async ({ br
     page.waitForEvent("filechooser"),
     page.locator('.edit-toolbar [data-command="app"]').click(),
   ]);
+  expect(chooser.isMultiple()).toBe(false);
   await chooser.setFiles({ name: "counter.zip", mimeType: "application/zip", buffer: BUNDLE });
 
   const box = page.locator(".doc-app .app-box");

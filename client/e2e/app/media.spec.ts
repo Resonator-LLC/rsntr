@@ -44,6 +44,30 @@ async function checkPlayback(player: Locator) {
   })).toBe(true);
 }
 
+test("the attachment chooser inserts every selected file in order", async ({ browser }) => {
+  const { page, context } = await signedInPage(browser, servers, await createUser(servers, "multi"));
+  await page.locator("[data-action=new-wave]").click();
+  await expect(page.locator(".doc-editable")).toBeFocused();
+  await page.keyboard.type("Project documents");
+  await page.keyboard.press("Enter");
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.locator('.edit-toolbar [data-command="attach"]').click(),
+  ]);
+  expect(chooser.isMultiple()).toBe(true);
+  await chooser.setFiles(["first.txt", "second.txt"].map((name) => ({
+    name, mimeType: "text/plain", buffer: Buffer.from(name),
+  })));
+  const files = page.locator(".blip-content .doc-file");
+  await expect(files).toContainText(["first.txt", "second.txt"]);
+  await page.locator(".blip-done").click();
+  await expect(page.locator(".topbar-saved")).toHaveText("Saved");
+  await page.reload();
+  await expect(files).toHaveCount(2);
+  await expect(files).toContainText(["first.txt", "second.txt"]);
+  await context.close();
+});
+
 test("file drag feedback and original images in messages", async ({ browser }) => {
   const { page, context } = await signedInPage(browser, servers, await createUser(servers, "pictures"));
   await page.locator("[data-action=new-wave]").click();

@@ -118,7 +118,7 @@ export function RestoreIcon() {
 export function SettingsIcon() {
   return (
     <Icon>
-      <circle cx="12" cy="12" r="3" />
+      <circle cx="12" cy="12" r="4" stroke="none" fill="var(--connection-color, currentColor)" />
       <path d="M9.8 5L10.1 2.6h3.8L14.2 5l1.2.5L17.3 4 20 6.7l-1.5 1.9.5 1.2 2.4.3v3.8l-2.4.3-.5 1.2 1.5 1.9-2.7 2.7-1.9-1.5-1.2.5-.3 2.4h-3.8L9.8 19l-1.2-.5L6.7 20 4 17.3l1.5-1.9-.5-1.2-2.4-.3v-3.8L5 9.8l.5-1.2L4 6.7 6.7 4l1.9 1.5z" />
     </Icon>
   );

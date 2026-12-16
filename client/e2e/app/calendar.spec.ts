@@ -161,6 +161,8 @@ test("an item made in the Agenda: in the month and the week, opened, and the rou
 
 test("the week ahead; the calendar comes back as it was left", async ({ page }) => {
   const problems = watchProblems(page);
+  const menuSize = { width: 800, height: 720 };
+  await page.setViewportSize(menuSize);
   await open(page, alice);
   await switchTo(page, "calendar");
   // A browser that has not seen the Calendar shows a month.
@@ -185,11 +187,11 @@ test("the week ahead; the calendar comes back as it was left", async ({ page }) 
   await expect(page.locator(".calendar-span[data-span=ahead]")).toHaveAttribute("aria-pressed", "true");
   await barHolds(page);
   // A narrow one, and very large text: the menu again.
-  for (const width of [800, 1000, 1150]) {
+  for (const width of [1000, 1150, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await barHolds(page);
   }
-  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.setViewportSize(menuSize);
 
   // A day chosen in them does not move them; the route names both days.
   await page.locator('.calendar-tg-head[data-day="2026-12-05"]').click();

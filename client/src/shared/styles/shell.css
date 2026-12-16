@@ -109,27 +109,33 @@
   color: var(--c-topbar-warn);
 }
 
-.topbar-net {
+/* The hub of the settings gear shows the connection state. */
+button.topbar-net {
+  --connection-color: var(--c-topbar-ok);
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
-  border: 0;
-  padding: var(--sp-0) var(--sp-2);
-  border-radius: var(--radius-round);
-  background: transparent;
-  color: inherit;
-  font-size: var(--fs-sm);
-}
-/* The connection, and the way into Settings. */
-button.topbar-net {
+  justify-content: center;
   gap: var(--sp-2);
   min-height: 2rem;
   padding: 0 var(--sp-2);
-  border: 1px solid var(--c-topbar-text-2);
-  background: var(--c-topbar-control);
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
   color: var(--c-topbar-text);
+  font-size: var(--fs-sm);
   white-space: nowrap;
   cursor: pointer;
+}
+.topbar-net .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+button.topbar-net.is-offline {
+  --connection-color: var(--c-topbar-bad);
+}
+button.topbar-net.is-connecting {
+  --connection-color: var(--c-topbar-warn);
 }
 button.topbar-net:hover,
 button.topbar-net[aria-pressed="true"] {
@@ -144,9 +150,6 @@ button.topbar-net[aria-pressed="true"] {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-button.topbar-net {
-  position: relative;
 }
 
 .topbar-update {
@@ -169,12 +172,6 @@ button.topbar-net {
   height: 0.5rem;
   border-radius: var(--radius-round);
   background: var(--c-topbar-ok);
-}
-.topbar-net.is-offline .topbar-net-dot {
-  background: var(--c-topbar-bad);
-}
-.topbar-net.is-connecting .topbar-net-dot {
-  background: var(--c-topbar-warn);
 }
 
 .app-problem {
@@ -557,15 +554,19 @@ button.topbar-net {
   height: 3rem;
 }
 
-/* A small phone: the parts of the bar stand closer, and the status stands
-   for the settings gear. */
+/* On a small phone keep the gear visible in every connection state. */
 @container app (max-width: 21.99em) {
   .topbar,
   .topbar-status {
     gap: var(--sp-1);
   }
-  .topbar-net:not(.is-online) .icon {
-    display: none;
+  .topbar-net-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 /* Very large text on a phone: the mark stands for the name. */
@@ -577,21 +578,5 @@ button.topbar-net {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-}
-/* Larger still: the dot alone says whether the server is reached. */
-@container app (max-width: 11em) {
-  .topbar-net-text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  button.topbar-net {
-    position: relative;
-    justify-content: center;
-    min-width: var(--tap);
   }
 }

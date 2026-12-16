@@ -143,6 +143,7 @@ for (const [size, { width, height, mobile }] of Object.entries(SIZES)) {
       await section(p, "events").locator(".agenda-row", { hasText: "Dinner with Ben" }).click();
       await expect(itemText(p)).toContainText("Bring the photos");
       await expect(editor(p).locator(".pl-chip")).toHaveCount(3);
+      await saved(p);
       await expect(p).toHaveScreenshot(`${name}-item.png`, await shot(p));
       if (mobile) {
         // The rest of the editor: when, remind, where, who.

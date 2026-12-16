@@ -70,8 +70,8 @@
 .search-folder {
   min-height: 1.75rem;
   padding: 0 var(--sp-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-round);
+  border: 0;
+  border-radius: var(--radius-1);
   background: transparent;
   color: var(--c-text-2);
   font-size: var(--fs-sm);
@@ -81,8 +81,8 @@
   background: var(--c-surface-2);
 }
 .search-folder[aria-pressed="true"] {
-  background: var(--c-accent-soft);
-  border-color: var(--c-accent-border);
+  text-decoration: underline 2px;
+  text-underline-offset: 0.4em;
   color: var(--c-accent);
   font-weight: 600;
 }

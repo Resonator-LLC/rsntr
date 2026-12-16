@@ -58,7 +58,6 @@ export function TopBar({
           onClick={() => (inSettings ? nav.goHome() : nav.openSettings())}
         >
           <SettingsIcon />
-          <span class="topbar-net-dot" aria-hidden="true" />
           {/* Shown only while the server is not reached (shell.css). */}
           <span class="topbar-net-text">{NET_STATUS_TEXT[net]}</span>
         </button>

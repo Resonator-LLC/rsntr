@@ -164,3 +164,34 @@ for (const [look, { fontSize, contrast }] of Object.entries({
     }
   });
 }
+
+test("phone folders are borderless and connection status stays inside the gear", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto(harness.url);
+  await signIn(page, user);
+  const settings = page.locator(".topbar-settings");
+  await expect(settings).toHaveClass(/is-online/);
+  await expect(settings).toHaveCSS("border-top-width", "0px");
+  const folders = page.locator(".search-folder");
+  await expect(folders.first()).toBeVisible();
+  for (const folder of await folders.all()) {
+    await expect(folder).toHaveCSS("border-top-width", "0px");
+  }
+  await expect(page.locator('.search-folder[aria-pressed="true"]')).toHaveCSS("text-decoration-line", "underline");
+  const colors = new Set<string>();
+  for (const status of ["online", "connecting", "offline"]) {
+    await settings.evaluate((button, state) => {
+      button.classList.remove("is-online", "is-connecting", "is-offline");
+      button.classList.add("is-" + state);
+    }, status);
+    const icon = settings.locator("svg");
+    const hub = icon.locator("circle");
+    await expect(hub).toBeVisible();
+    const gear = (await icon.boundingBox())!;
+    const dot = (await hub.boundingBox())!;
+    expect(dot.x + dot.width / 2).toBeCloseTo(gear.x + gear.width / 2);
+    expect(dot.y + dot.height / 2).toBeCloseTo(gear.y + gear.height / 2);
+    colors.add(await hub.evaluate((circle) => getComputedStyle(circle).fill));
+  }
+  expect(colors.size).toBe(3);
+});

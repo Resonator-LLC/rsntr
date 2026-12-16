@@ -631,7 +631,6 @@
   border-bottom-width: 2px;
 }
 :root[data-look="bold"] .search-folder[aria-pressed="true"] {
-  border: 2px solid var(--hard-edge);
   font-weight: 700;
 }
 

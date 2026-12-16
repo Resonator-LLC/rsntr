@@ -876,6 +876,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             axum::routing::post(person_handlers::continue_wave),
         )
         .route("/waves/delete", axum::routing::post(wave::delete_wave))
+        .route("/waves/move", axum::routing::post(wave::move_message))
         .route("/reactions", axum::routing::post(wave::set_reaction))
         .merge(ledger_handlers::routes(&state))
         .merge(web_push)

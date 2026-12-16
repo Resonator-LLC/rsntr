@@ -737,48 +737,35 @@ the whole application, so it lasts while the user opens another wave).
 While it is held, the menu of every message has "Paste as reply" and the
 wave shows a bar with "Paste at end" and "Cancel" (Escape cancels too).
 
-It is all done in the client, with ordinary operations
-(`shared/wave/copyThread.ts`; `ConversationStore.holdThread`,
-`pasteThread`). There is no server call for it.
+Copy uses ordinary client operations (`shared/wave/copyThread.ts`). The
+paster authors the new messages. The client uploads files again when
+copying to another wave and reports files that could not be copied.
 
-- The copy is new messages with new ids. Their author is the user who
-  pasted, their time is now, and they are unread for everyone.
-- The replies keep their shape, inline replies their places in the text.
-- Move is a copy, then the original is deleted once the server has the
-  copy. So a failure in between leaves the message twice, never nowhere.
-- The first message of a wave cannot be moved (it is the title), and a
-  message cannot be moved into its own replies. Both can be copied.
-- A file belongs to one wave for good. Pasting into another wave reads
-  each file and uploads it again as a file of that wave
-  (`StoreOptions.copyAttachment`, set up in `WaveView`). If a file cannot
-  be copied the message still shows the old one, the user is told, and a
-  Move keeps the original.
-- Not carried: private replies (conversations anchored at a message).
-  A wave app in a message is copied as it is and keeps showing the app
-  data of the wave it came from.
-- The wave the message is in is opened for the paste through
-  `sharedWaves` (`StoreOptions.borrowWave`, set up in `WavePanel`).
+Move, Move up and Move down use `POST /waves/move` through
+`WaveHttpApi.moveMessage`. The client waits for pending edits to save
+and sends source and destination (wave and wavelet IDs), blip ID and
+action (`up`, `down`, `atEnd` or `replyTo` with a parent ID). It waits
+for the destination version from the response before focusing the blip.
+The server must host both conversations. There is no local fallback.
 
-### Move up, Move down
-
-"Move up" and "Move down" in the same menu, and Alt+Up / Alt+Down on the
-selected message, move a message one place among the messages of its
-thread, with the replies under it (`WaveletBasedConversation.shiftBlip`,
-`ConversationStore.shift`). Unlike "Move to...", it stays the same
-message: same id, same author and time, nothing becomes unread, and an
-editor open in it stays open.
-
-- It is one operation on the manifest: the message's `blip` element is
-  deleted with all in it and inserted again before or after its
-  neighbour. The server does not count such a `blip` as a new message
-  (`search/notices.rs`); a server older than this change tells it as one.
-- The first message of a wave stays first, as it is the title: it does
-  not move, and no message goes above it. In a reply thread every
-  message moves.
-- A reply that somebody else adds under the message at the very moment
-  it moves loses its place in the manifest and is not shown (the same
-  happens to a reply added under a message while it is deleted).
-- The wave counts as changed, so it goes up in the lists.
+- Move up and Move down (also Alt+Up and Alt+Down) swap neighbours in
+  the same thread. The first message stays first. A message cannot be
+  moved into itself or its descendants.
+- Inside one conversation the server splices the subtree in the manifest.
+  The documents, message IDs, read state and reactions stay in place.
+  Moving the last reply out of an inline thread removes the old anchor.
+- Across conversations the server generates new IDs, remaps inline
+  anchors and transfers files. The two histories and new attachment
+  records commit together. Separate private replies and reactions stay
+  behind. Gadgets keep their references to the original app data.
+- The mover authors the signed delta. As a Resonator extension the host
+  initializes a protected `moved+<new blip id>` data document immediately
+  before the new blip. Its `origin` records the source author, last edit
+  time and ordered contributors. Rust and TypeScript use these values
+  only at document creation. Later edits update contributors and time
+  normally. Snapshots contain the resulting metadata. Older clients
+  applying the live delta may show the mover until they load a snapshot.
+  The original edit history stays in the source conversation.
 
 ### Folding a message
 

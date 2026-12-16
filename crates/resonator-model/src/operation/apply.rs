@@ -49,6 +49,30 @@ fn update_blip(
     reverse
 }
 
+/// Resonator extension. Only the host can create these data documents.
+/// A move writes one immediately before initializing each new blip.
+/// Later edits follow the ordinary contributor and timestamp rules.
+fn moved_metadata(
+    target: &WaveletData,
+    id: &str,
+) -> Option<(ParticipantId, Vec<ParticipantId>, i64)> {
+    use crate::doc::DocView;
+    let marker = target.document(&format!("moved+{id}"))?;
+    let view = DocView::new(marker.content());
+    let el = view.element_with_tag_name("origin", view.root())?;
+    let author = ParticipantId::new_unchecked(view.attribute(el, "author")?);
+    let time = view.attribute(el, "time")?.parse().ok()?;
+    let contributors = view
+        .child_elements(el)
+        .map(|child| {
+            Some(ParticipantId::new_unchecked(
+                view.attribute(child, "address")?,
+            ))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((author, contributors, time))
+}
+
 impl WaveletOperation {
     /// The document a blip operation targets, created empty if absent with
     /// the operation's creator as author and only contributor.
@@ -57,21 +81,28 @@ impl WaveletOperation {
         target: &'a mut WaveletData,
         blip_id: &str,
         new_version: u64,
-    ) -> Result<&'a mut BlipData, WaveletOperationError> {
+    ) -> Result<(&'a mut BlipData, bool), WaveletOperationError> {
+        let mut moved = false;
         if target.document(blip_id).is_none() {
-            let creator: &ParticipantId = self.context().creator();
+            let metadata = moved_metadata(target, blip_id);
+            moved = metadata.is_some();
+            let (author, contributors, time) = metadata.unwrap_or_else(|| {
+                let creator = self.context().creator().clone();
+                (creator.clone(), vec![creator], self.context().timestamp())
+            });
             target.create_document(
                 blip_id,
-                creator.clone(),
-                [creator.clone()],
+                author,
+                contributors,
                 &DocInitialization::default(),
-                self.context().timestamp(),
+                time,
                 new_version,
             )?;
         }
-        target
+        let blip = target
             .document_mut(blip_id)
-            .ok_or_else(|| WaveletOperationError::MissingDocument(blip_id.to_owned()))
+            .ok_or_else(|| WaveletOperationError::MissingDocument(blip_id.to_owned()))?;
+        Ok((blip, moved))
     }
 
     /// `WaveletOperation.update`: moves the wavelet's timestamp, version and
@@ -130,14 +161,16 @@ impl WaveletOperation {
                 }
             }
             WaveletOperationKind::Blip { blip_id, op } => {
-                let blip = self.target_blip(target, blip_id, new_version)?;
+                let (blip, moved) = self.target_blip(target, blip_id, new_version)?;
                 if let BlipOperation::Content {
                     op: content_op,
                     method,
                 } = op
                 {
                     blip.content_mut().consume(content_op)?;
-                    update_blip(blip, op, *method, context, new_version);
+                    if !moved {
+                        update_blip(blip, op, *method, context, new_version);
+                    }
                 }
             }
             WaveletOperationKind::VersionUpdate {
@@ -204,7 +237,7 @@ impl WaveletOperation {
                 return Ok(vec![reverse]);
             }
             WaveletOperationKind::Blip { blip_id, op } => {
-                let blip = self.target_blip(target, blip_id, new_version)?;
+                let (blip, moved) = self.target_blip(target, blip_id, new_version)?;
                 // No hashed version in the reverse context of a blip op.
                 let reverse_context = WaveletOperationContext::new(
                     context.creator().clone(),
@@ -217,7 +250,11 @@ impl WaveletOperation {
                         method,
                     } => {
                         // Metadata first, then content.
-                        let reverse_method = update_blip(blip, op, *method, context, new_version);
+                        let reverse_method = if moved {
+                            UpdateContributorMethod::None
+                        } else {
+                            update_blip(blip, op, *method, context, new_version)
+                        };
                         blip.content_mut().consume(content_op)?;
                         BlipOperation::Content {
                             op: invert(content_op)?,

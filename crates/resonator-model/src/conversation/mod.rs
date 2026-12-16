@@ -44,6 +44,7 @@ pub mod annotations;
 pub mod blips;
 pub mod manifest;
 mod model;
+pub mod movement;
 pub mod tags;
 pub mod title;
 mod view;

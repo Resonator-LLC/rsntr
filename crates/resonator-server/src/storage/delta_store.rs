@@ -824,6 +824,39 @@ impl DeltasAccess {
         })
     }
 
+    /// One writer job and savepoint for both histories and fanout rows.
+    pub(crate) async fn commit_move(
+        &self,
+        changes: Vec<(
+            WaveletName,
+            std::sync::Arc<WaveletDeltaRecord>,
+            Option<StoredSnapshot>,
+        )>,
+        keep: usize,
+        files: Vec<crate::attachment::AttachmentMetadata>,
+    ) -> Result<(), StorageError> {
+        let fanout = self.db.options().fanout_intents;
+        self.db
+            .write(move |conn| {
+                for file in files {
+                    crate::attachment::AttachmentService::insert_metadata(conn, &file, None)?;
+                }
+                for (name, record, snapshot) in changes {
+                    insert_deltas(
+                        conn,
+                        &name,
+                        None,
+                        &[encode_record(&record)?],
+                        snapshot.as_ref(),
+                        keep,
+                        fanout,
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+    }
+
     /// Appends contiguous deltas to the end of the history. They are
     /// committed when this returns.
     pub async fn append(&self, deltas: &[WaveletDeltaRecord]) -> Result<(), StorageError> {

@@ -12,7 +12,7 @@ import type { Conversation, ConversationBlip } from "../../../model/conversation
 import { XmlFragment } from "../../../model/doc";
 import { Attributes } from "../../../model/docop";
 import { IdGeneratorImpl, ParticipantId, WaveId } from "../../../model/id";
-import { type Side, copyThread, countThread, moveRefusal, moveThread } from "../copyThread";
+import { type Side, copyThread, countThread, moveRefusal } from "../copyThread";
 import { pendingThread } from "../pendingThread";
 import { ConversationStore } from "../store";
 
@@ -280,14 +280,13 @@ describe("attachments", () => {
     expect(failures).toEqual([]);
   });
 
-  test("one that cannot be copied keeps its id and is counted; a move then keeps the original", async () => {
+  test("one that cannot be copied keeps its id and is counted", async () => {
     const s = setup(8);
     withImage(s);
     const copyAttachment = (): Promise<string> => Promise.reject(new Error("refused"));
-    const result = await settle(s.loop, moveThread(s.source, s.answer, s.dest, { atEnd: true }, { copyAttachment }));
+    const result = await settle(s.loop, copyThread(s.source, s.answer, s.dest, { atEnd: true }, { copyAttachment }));
     s.loop.runFor(2000);
     expect(result.attachmentsLeft).toBe(1);
-    expect(result.moved).toBe(false);
     expect(s.to.blipXml(result.blipId)).toContain('attachment="att1"');
     expect(s.from.conversation()!.blip(s.answer)).not.toBeNull();
     expect(failures).toEqual([]);
@@ -295,27 +294,6 @@ describe("attachments", () => {
 });
 
 describe("moving a message with its replies", () => {
-  test("to another wave: the copy is there, the original gone, for the others too", async () => {
-    const s = setup(9);
-    const result = await settle(s.loop, moveThread(s.source, s.question, s.dest, { replyTo: s.other }));
-    s.loop.runFor(2000);
-    expect(result.moved).toBe(true);
-    expect(shape(s.bobTo, s.other)).toBe(`Other(${QUESTION})`);
-    expect(s.bobFrom.conversation()!.rootThread.blips.map((b) => b.id)).toEqual([s.fromRoot, s.last]);
-    expect(allIds(s.bobFrom)).toEqual([s.fromRoot, s.last]);
-    expect(failures).toEqual([]);
-  });
-
-  test("inside the same wave", async () => {
-    const s = setup(10);
-    const result = await settle(s.loop, moveThread(s.source, s.answer, s.source, { replyTo: s.last }));
-    s.loop.runFor(2000);
-    expect(result.moved).toBe(true);
-    expect(shape(s.bobFrom, s.question)).toBe("Question[7:Aside](Second answer)");
-    expect(shape(s.bobFrom, s.last)).toBe("Last(Answer(Thanks))");
-    expect(failures).toEqual([]);
-  });
-
   test("the first message and a place in its own replies are refused", async () => {
     const s = setup(11);
     expect(moveRefusal(s.source, s.fromRoot, s.dest, { atEnd: true })).toContain("first message");
@@ -324,11 +302,6 @@ describe("moving a message with its replies", () => {
     expect(moveRefusal(s.source, s.question, s.source, { replyTo: s.last })).toBeNull();
     // The same blip id in another wave is another message.
     expect(moveRefusal(s.source, s.question, s.dest, { replyTo: s.other })).toBeNull();
-    const before = allIds(s.from);
-    await expect(settle(s.loop, moveThread(s.source, s.question, s.source, { replyTo: s.thanks }))).rejects.toThrow(
-      "own replies",
-    );
-    expect(allIds(s.from)).toEqual(before);
   });
 });
 
@@ -360,19 +333,19 @@ describe("the store: hold, then paste", () => {
     expect(failures).toEqual([]);
   });
 
-  test("move inside one wave, to the end", async () => {
+  test("a failed server move never copies or deletes locally", async () => {
     const s = setup(13);
-    const { fromStore } = stores(s);
-    fromStore.holdThread(s.answer, "move");
-    await settle(s.loop, fromStore.pasteThread({ atEnd: true }));
-    s.loop.runFor(2000);
-    expect(pendingThread.value).toBeNull();
-    expect(fromStore.error.value).toBeNull();
-    expect(shape(s.bobFrom, s.question)).toBe("Question[7:Aside](Second answer)");
-    const end = s.bobFrom.conversation()!.rootThread.blips.at(-1)!.id;
-    expect(shape(s.bobFrom, end)).toBe("Answer(Thanks)");
-    expect(fromStore.blips.has(s.answer)).toBe(false);
-    expect(failures).toEqual([]);
+    const store = new ConversationStore(s.from, s.from.observe()!, {
+      moveMessage: async request => {
+        expect(request).toMatchObject({ blip: s.answer, action: "atEnd" });
+        throw new Error("Move refused");
+      },
+    });
+    store.holdThread(s.answer, "move");
+    await settle(s.loop, store.pasteThread({ atEnd: true }));
+    expect(store.error.value).toContain("Move refused");
+    expect(pendingThread.value?.blipId).toBe(s.answer);
+    expect(shape(s.from, s.question)).toBe(QUESTION);
   });
 
   test("a refused move says why and keeps the message held", async () => {
@@ -395,31 +368,24 @@ describe("the store: hold, then paste", () => {
 });
 
 describe("moving a message up and down among its neighbours", () => {
-  test("it stays the same message, with its replies, for the others too", () => {
+  test("only valid shifts reach the server, once while pending", async () => {
     const s = setup(20);
-    const store = new ConversationStore(s.from, s.from.observe()!);
-    const vm = store.blips.get(s.question);
-    expect(vm).toBeDefined();
-    // The first message stays first.
+    const calls: string[] = [];
+    const store = new ConversationStore(s.from, s.from.observe()!, {
+      moveMessage: async request => {
+        calls.push(request.action);
+        return { blipId: request.blip, version: 0 };
+      },
+    });
     expect(store.canShift(s.fromRoot, "down")).toBe(false);
     expect(store.canShift(s.question, "up")).toBe(false);
     expect(store.canShift(s.last, "down")).toBe(false);
-    store.shift(s.question, "up");
-    expect(s.from.conversation()!.rootThread.blips.map((b) => b.id)).toEqual([s.fromRoot, s.question, s.last]);
-
-    store.shift(s.question, "down");
-    s.loop.runFor(2000);
-    expect(s.from.conversation()!.rootThread.blips.map((b) => b.id)).toEqual([s.fromRoot, s.last, s.question]);
-    expect(s.bobFrom.conversation()!.rootThread.blips.map((b) => b.id)).toEqual([s.fromRoot, s.last, s.question]);
-    expect(shape(s.bobFrom, s.question)).toBe(QUESTION);
-    expect(store.blips.get(s.question)).toBe(vm);
+    await store.shift(s.question, "up");
+    const first = store.shift(s.question, "down");
+    await store.shift(s.question, "down");
+    await settle(s.loop, first);
+    expect(calls).toEqual(["down"]);
     expect(store.focusedId.peek()).toBe(s.question);
-    expect(store.threads.get("")!.blipIds.peek()).toEqual([s.fromRoot, s.last, s.question]);
-
-    // A reply moves in its own thread.
-    store.shift(s.answer, "down");
-    s.loop.runFor(2000);
-    expect(shape(s.bobFrom, s.question)).toBe("Question[7:Aside](Second answer|Answer(Thanks))");
-    expect(failures).toEqual([]);
+    expect(shape(s.from, s.question)).toBe(QUESTION);
   });
 });

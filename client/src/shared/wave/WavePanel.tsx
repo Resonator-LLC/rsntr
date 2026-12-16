@@ -191,6 +191,7 @@ export function WavePanel(props: WavePanelProps) {
               },
             }
           : {})}
+        moveMessage={(request) => client.api.moveMessage(request)}
         borrowWave={async (id) => {
           // Counted: the wave may be shown elsewhere while it is read.
           const waves = sharedWaves(client);

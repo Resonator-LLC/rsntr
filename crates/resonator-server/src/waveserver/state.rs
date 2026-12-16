@@ -60,6 +60,7 @@ fn corrupt(name: &WaveletName, message: impl std::fmt::Display) -> StorageError 
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct WaveletState {
     access: DeltasAccess,
     version_zero: HashedVersion,

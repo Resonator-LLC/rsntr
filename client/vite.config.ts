@@ -32,6 +32,7 @@ export const API_PATHS = [
   "/waves/host-status",
   "/waves/continue",
   "/waves/delete",
+  "/waves/move",
   "/waves/public",
   "/p/",
   "/robots.txt",

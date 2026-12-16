@@ -23,8 +23,9 @@ import type {
 import type { DocOp } from "../../model/docop";
 import { ModernIdSerialiser, type WaveletId } from "../../model/id";
 import { TRASH_FOLDER, ThreadState } from "../../model/supplement";
+import type { WaveHttpApi, MoveRequest } from "../../net/http";
 import type { AppGadget, BlipView, DocumentOpEvent, EditorDocument } from "../editor/api";
-import { CopyError, type Place, type Side, copyThread, countThread, moveThread } from "./copyThread";
+import { CopyError, type Place, type Side, copyThread, countThread, moveRefusal } from "./copyThread";
 import { pendingThread } from "./pendingThread";
 import { Reader, type ReadingSupplement, SimpleReadingSupplement } from "./reader";
 import { ROOT_THREAD, Traverser } from "./traversal";
@@ -123,6 +124,7 @@ export interface BlipMeta {
 }
 
 export interface StoreOptions {
+  readonly moveMessage?: WaveHttpApi["moveMessage"];
   /** Something a wave digest shows may have changed (not debounced). */
   readonly onChanged?: () => void;
   /** Receives what an action throws (e.g. an edit the wavelet refuses). */
@@ -1128,20 +1130,51 @@ export class ConversationStore implements FlatTree {
    * keeps it in view. It stays the same blip: its text, its read state
    * and an editor open in it are untouched.
    */
-  shift(blipId: string, direction: "up" | "down"): void {
+  async shift(blipId: string, direction: "up" | "down"): Promise<void> {
     this.flush();
-    if (!this.canShift(blipId, direction)) {
-      return;
+    if (this.pasting.peek() || !this.canShift(blipId, direction)) return;
+    this.pasting.value = true;
+    try {
+      await this.wave.whenSaved();
+      const side = this.moveDestination();
+      await this.move({ source: side, destination: side, blip: blipId, action: direction });
+    } catch (error) {
+      if (!this.disposed) this.error.value = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.pasting.value = false;
     }
-    if (this.guard(() => this.wave.canShiftBlip(blipId, direction, this.target)) !== true) {
-      return;
+  }
+
+  private moveDestination(): MoveRequest["destination"] {
+    return { wave: this.waveIdString(), wavelet: ModernIdSerialiser.INSTANCE.serialiseWaveletId(this.waveletId) };
+  }
+
+  private async move(request: MoveRequest): Promise<void> {
+    if (!this.options.moveMessage) throw new CopyError("Moving messages is unavailable here.");
+    const result = await this.options.moveMessage(request);
+    // The HTTP reply and the live wave update can arrive in either order.
+    const wavelet = this.observable.wavelet;
+    if (!this.disposed && wavelet.data().version < result.version) {
+      const received = await new Promise<boolean>((resolve) => {
+        const finish = (ok: boolean): void => {
+          off();
+          clearTimeout(timer);
+          resolve(ok);
+        };
+        const timer = setTimeout(() => finish(false), 15000);
+        const off = wavelet.events.on("versionChanged", ({ newVersion }) => {
+          if (newVersion >= result.version) finish(true);
+        });
+      });
+      if (!received && !this.disposed) {
+        this.error.value = "The move was saved. Reload to see the latest messages.";
+        return;
+      }
     }
-    this.guard(() => this.wave.shiftBlip(blipId, direction, this.target));
+    if (this.disposed) return;
     this.flush();
+    if (this.editingId.peek() !== result.blipId && this.blips.has(result.blipId)) this.focus(result.blipId);
     this.changed();
-    if (this.editingId.peek() !== blipId) {
-      this.focus(blipId);
-    }
   }
 
   // ---- copy and move ----
@@ -1171,8 +1204,7 @@ export class ConversationStore implements FlatTree {
 
   /**
    * Puts the held message with its replies under a blip of this
-   * conversation or at its end, and for Move deletes the original once
-   * the server has the copy. Then nothing is held and the focus is on the
+   * conversation or at its end. The server performs moves. Then nothing is held and the focus is on the
    * new message. A failure is reported (`error`) and the message stays
    * held, unless it is gone.
    */
@@ -1208,15 +1240,20 @@ export class ConversationStore implements FlatTree {
         copyAttachment === undefined
           ? {}
           : { copyAttachment: (id: string) => copyAttachment(pending.waveId, id) };
-      let result;
-      let kept = false;
       if (pending.mode === "move") {
-        const moved = await moveThread(source, pending.blipId, dest, place, options);
-        result = moved;
-        kept = !moved.moved;
-      } else {
-        result = await copyThread(source, pending.blipId, dest, place, options);
+        const refusal = moveRefusal(source, pending.blipId, dest, place);
+        if (refusal !== null) throw new CopyError(refusal);
+        await Promise.all([sourceWave.whenSaved(), this.wave.whenSaved()]);
+        await this.move({
+          source: { wave: pending.waveId, wavelet: ModernIdSerialiser.INSTANCE.serialiseWaveletId(pending.waveletId) },
+          destination: this.moveDestination(),
+          blip: pending.blipId,
+          ...("replyTo" in place ? { action: "replyTo" as const, parent: place.replyTo } : { action: "atEnd" as const }),
+        });
+        if (pendingThread.peek() === pending) pendingThread.value = null;
+        return;
       }
+      const result = await copyThread(source, pending.blipId, dest, place, options);
       if (pendingThread.peek() === pending) {
         pendingThread.value = null;
       }
@@ -1228,9 +1265,7 @@ export class ConversationStore implements FlatTree {
       this.changed();
       if (result.attachmentsLeft > 0) {
         const files = result.attachmentsLeft === 1 ? "A file" : `${result.attachmentsLeft} files`;
-        this.error.value = `${files} could not be copied into this wave${
-          kept ? ", so the original message was kept" : ""
-        }.`;
+        this.error.value = `${files} could not be copied into this wave.`;
       }
     } catch (error) {
       if (!this.disposed) {

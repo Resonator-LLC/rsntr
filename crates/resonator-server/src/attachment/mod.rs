@@ -493,7 +493,7 @@ impl Drop for Upload {
 }
 
 /// Removes the id from the set of ids being stored.
-struct Storing<'a> {
+pub(crate) struct Storing<'a> {
     inner: &'a Inner,
     id: String,
 }
@@ -741,13 +741,38 @@ impl AttachmentService {
     /// `creator` may write the wavelet.
     pub async fn finish_upload(
         &self,
-        mut upload: Upload,
+        upload: Upload,
         id: &AttachmentId,
         wavelet_name: &WaveletName,
         file_name: &str,
         creator: Option<&ParticipantId>,
     ) -> Result<AttachmentMetadata, AttachmentError> {
-        let _storing = self
+        let (metadata, _claim) = self
+            .stage_upload(upload, id, wavelet_name, file_name, creator)
+            .await?;
+        self.write_row(&metadata, None).await?;
+        self.announce_upload(&metadata);
+        Ok(metadata)
+    }
+
+    pub(crate) fn announce_upload(&self, metadata: &AttachmentMetadata) {
+        tracing::debug!(attachment = %metadata.id, size = metadata.size, "stored attachment");
+        let listener = lock(&self.inner.listener).clone();
+        if let Some(listener) = listener {
+            listener.uploaded(metadata);
+        }
+    }
+
+    /// Keep the claim until the caller commits the metadata or removes the files.
+    pub(crate) async fn stage_upload(
+        &self,
+        mut upload: Upload,
+        id: &AttachmentId,
+        wavelet_name: &WaveletName,
+        file_name: &str,
+        creator: Option<&ParticipantId>,
+    ) -> Result<(AttachmentMetadata, Storing<'_>), AttachmentError> {
+        let claim = self
             .claim_storing(id)
             .ok_or_else(|| AttachmentError::AlreadyExists(id.clone()))?;
         if self.metadata(id).await?.is_some() {
@@ -766,13 +791,7 @@ impl AttachmentService {
             self.inner.clock.now_millis(),
             None,
         );
-        self.write_row(&metadata, None).await?;
-        tracing::debug!(attachment = %id, size = metadata.size, "stored attachment");
-        let listener = lock(&self.inner.listener).clone();
-        if let Some(listener) = listener {
-            listener.uploaded(&metadata);
-        }
-        Ok(metadata)
+        Ok((metadata, claim))
     }
 
     /// Marks an id as being stored; `None` if it is already.
@@ -870,6 +889,54 @@ impl AttachmentService {
     /// Commits the metadata of files just placed; removes the files if
     /// that fails. A copy of another server's attachment (`last_used` set)
     /// replaces its evicted row; an upload never replaces anything.
+    pub(crate) fn insert_metadata(
+        conn: &rusqlite::Connection,
+        row: &AttachmentMetadata,
+        last_used: Option<i64>,
+    ) -> Result<(), StorageError> {
+        let size = |size: Option<ImageSize>| match size {
+            Some(size) => (Some(size.width), Some(size.height)),
+            None => (None, None),
+        };
+        let (image_width, image_height) = size(row.image);
+        let (thumbnail_width, thumbnail_height) = size(row.thumbnail);
+        let upsert = if last_used.is_some() {
+            " ON CONFLICT (id) DO UPDATE SET image_width = excluded.image_width, \
+                     image_height = excluded.image_height, \
+                     thumbnail_width = excluded.thumbnail_width, \
+                     thumbnail_height = excluded.thumbnail_height, \
+                     last_used = excluded.last_used, evicted = 0 \
+                     WHERE attachments.sha256 = excluded.sha256"
+        } else {
+            ""
+        };
+        conn.prepare_cached(&format!(
+            "INSERT INTO attachments (id, wave_ref, file_name, mime_type, size, creator, \
+                     image_width, image_height, thumbnail_width, thumbnail_height, malware, \
+                     sha256, created_at, origin, last_used) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)\
+                     {upsert}"
+        ))?
+        .execute(params![
+            row.id.serialise(),
+            row.wave_ref,
+            row.file_name,
+            row.mime_type,
+            i64::try_from(row.size).unwrap_or(i64::MAX),
+            row.creator,
+            image_width,
+            image_height,
+            thumbnail_width,
+            thumbnail_height,
+            row.malware,
+            row.sha256.as_slice(),
+            row.created_at,
+            row.origin,
+            last_used
+        ])?;
+        Ok(())
+    }
+
     async fn write_row(
         &self,
         metadata: &AttachmentMetadata,
@@ -879,49 +946,7 @@ impl AttachmentService {
         let written = self
             .inner
             .db
-            .write(move |conn| {
-                let size = |size: Option<ImageSize>| match size {
-                    Some(size) => (Some(size.width), Some(size.height)),
-                    None => (None, None),
-                };
-                let (image_width, image_height) = size(row.image);
-                let (thumbnail_width, thumbnail_height) = size(row.thumbnail);
-                let upsert = if last_used.is_some() {
-                    " ON CONFLICT (id) DO UPDATE SET image_width = excluded.image_width, \
-                     image_height = excluded.image_height, \
-                     thumbnail_width = excluded.thumbnail_width, \
-                     thumbnail_height = excluded.thumbnail_height, \
-                     last_used = excluded.last_used, evicted = 0 \
-                     WHERE attachments.sha256 = excluded.sha256"
-                } else {
-                    ""
-                };
-                conn.prepare_cached(&format!(
-                    "INSERT INTO attachments (id, wave_ref, file_name, mime_type, size, creator, \
-                     image_width, image_height, thumbnail_width, thumbnail_height, malware, \
-                     sha256, created_at, origin, last_used) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)\
-                     {upsert}"
-                ))?
-                .execute(params![
-                    row.id.serialise(),
-                    row.wave_ref,
-                    row.file_name,
-                    row.mime_type,
-                    i64::try_from(row.size).unwrap_or(i64::MAX),
-                    row.creator,
-                    image_width,
-                    image_height,
-                    thumbnail_width,
-                    thumbnail_height,
-                    row.malware,
-                    row.sha256.as_slice(),
-                    row.created_at,
-                    row.origin,
-                    last_used
-                ])?;
-                Ok(())
-            })
+            .write(move |conn| Self::insert_metadata(conn, &row, last_used))
             .await;
         if let Err(error) = written {
             let _ = tokio::fs::remove_file(self.file_path(&metadata.id)).await;

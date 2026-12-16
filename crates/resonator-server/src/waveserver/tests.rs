@@ -207,3 +207,189 @@ async fn shutdown_flushes_queued_writes() {
     );
     db.close().await;
 }
+
+#[tokio::test]
+async fn server_move_preserves_authorship_and_commits_both_histories() {
+    use super::movement::{MoveError, MoveRequest};
+    use crate::attachment::{AttachmentService, AttachmentSettings};
+    use resonator_model::conversation::{
+        Conversation, WaveletBasedConversation, make_wavelet_conversational, movement::Placement,
+    };
+    use resonator_model::id::IdGeneratorImpl;
+    use resonator_model::wavelet::{OpBasedWavelet, WaveView};
+    let f = fixture(WaveServerOptions::new("example.com"));
+    let files =
+        AttachmentService::open(&f.db, AttachmentSettings::new(f._dir.path().join("files")))
+            .unwrap();
+    let actor = ParticipantId::of("mover@example.com").unwrap();
+    let editor = ParticipantId::of("editor@example.com").unwrap();
+    let source = name("w+a");
+    let dest = name("w+b");
+    let mut ids = IdGeneratorImpl::new("example.com", || "test".into());
+    let mut message = String::new();
+    for n in [&source, &dest] {
+        let mut view = WaveView::new(n.wave_id.clone(), f.user.clone(), 500);
+        let root = view.create_root().unwrap();
+        make_wavelet_conversational(root).unwrap();
+        let mut c = WaveletBasedConversation::new(root, &mut ids).unwrap();
+        c.append_blip("").unwrap();
+        c.add_participant(&actor).unwrap();
+        if n == &source {
+            c.add_participant(&editor).unwrap();
+            message = c.append_blip("").unwrap();
+            c.edit_blip(&message, |doc| doc.insert_text(3, "abc"))
+                .unwrap();
+        }
+        f.server
+            .submit_delta(n, &root.take_delta().unwrap())
+            .await
+            .unwrap();
+    }
+    let snapshot = |server: WaveServer, n: WaveletName| async move {
+        server.get_snapshot(&n).await.unwrap().unwrap().snapshot
+    };
+    let mut root = OpBasedWavelet::new(
+        snapshot(f.server.clone(), source.clone()).await,
+        editor.clone(),
+        800,
+    );
+    let mut c = WaveletBasedConversation::new(&mut root, &mut ids).unwrap();
+    c.edit_blip(&message, |doc| doc.insert_text(4, "edited"))
+        .unwrap();
+    let thread = c.add_inline_reply_thread(&message, 4).unwrap();
+    let reply = c.append_blip(&thread).unwrap();
+    f.server
+        .submit_delta(&source, &root.take_delta().unwrap())
+        .await
+        .unwrap();
+    let before = snapshot(f.server.clone(), source.clone()).await;
+    let request = || MoveRequest {
+        source: source.clone(),
+        dest: dest.clone(),
+        id: message.clone(),
+        place: Placement::End,
+    };
+    let outsider = ParticipantId::of("other@example.com").unwrap();
+    assert!(matches!(
+        f.server.move_message(outsider, request(), &files).await,
+        Err(MoveError::Forbidden)
+    ));
+    let mut forged = OpBasedWavelet::new(before.clone(), actor.clone(), 900);
+    forged
+        .apply_doc_op(
+            "moved+b+fake",
+            before
+                .document(&message)
+                .unwrap()
+                .content()
+                .as_operation()
+                .into_op(),
+        )
+        .unwrap();
+    assert!(
+        f.server
+            .submit_delta(&source, &forged.take_delta().unwrap())
+            .await
+            .is_err()
+    );
+    let target = snapshot(f.server.clone(), dest.clone()).await;
+    // Fail on the second insert after the source delta has been written.
+    f.db.write(|conn| {
+        conn.execute_batch(
+            "CREATE TRIGGER refuse_move BEFORE INSERT ON deltas
+             WHEN NEW.wavelet = (SELECT id FROM wavelets WHERE wave_id='w+b')
+             BEGIN SELECT RAISE(ABORT,'test'); END;",
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        f.server
+            .move_message(actor.clone(), request(), &files)
+            .await,
+        Err(MoveError::Failed)
+    ));
+    assert_eq!(before, snapshot(f.server.clone(), source.clone()).await);
+    assert_eq!(target, snapshot(f.server.clone(), dest.clone()).await);
+    f.db.write(|conn| {
+        conn.execute_batch("DROP TRIGGER refuse_move")?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    // Two simultaneous requests cannot both transfer the same subtree.
+    let (a, b) = tokio::join!(
+        f.server.move_message(actor.clone(), request(), &files),
+        f.server.move_message(actor.clone(), request(), &files),
+    );
+    let result = match (a, b) {
+        (Ok(moved), Err(MoveError::Missing)) | (Err(MoveError::Missing), Ok(moved)) => moved,
+        _ => panic!("expected exactly one successful transfer"),
+    };
+    assert_eq!(result.count, 2);
+    let restarted = WaveServer::new(f.db.clone(), WaveServerOptions::new("example.com"));
+    let moved = snapshot(restarted.clone(), dest.clone()).await;
+    assert_eq!(moved, snapshot(f.server.clone(), dest.clone()).await);
+    let conv = Conversation::read(&moved).unwrap();
+    let t = &conv.blip(&result.id).unwrap().reply_threads()[0];
+    assert!(t.is_inline());
+    assert!(
+        moved
+            .document(&result.id)
+            .unwrap()
+            .content()
+            .to_xml_string()
+            .contains(t.id())
+    );
+    for (old, new) in [
+        (&message, result.id.as_str()),
+        (&reply, t.first_blip().unwrap().id()),
+    ] {
+        let old = before.document(old).unwrap();
+        let new = moved.document(new).unwrap();
+        assert_eq!(new.author(), old.author());
+        assert_eq!(new.contributors(), old.contributors());
+        assert_eq!(new.last_modified_time(), old.last_modified_time());
+    }
+    assert!(
+        Conversation::read(&snapshot(restarted, source.clone()).await)
+            .unwrap()
+            .blip(&message)
+            .is_none()
+    );
+    let history = f
+        .server
+        .get_history(&dest, target.hashed_version(), moved.hashed_version())
+        .await
+        .unwrap();
+    assert_eq!(history.last().unwrap().author(), &actor);
+    let mut edited = OpBasedWavelet::new(moved.clone(), actor.clone(), 1200);
+    WaveletBasedConversation::new(&mut edited, &mut ids)
+        .unwrap()
+        .edit_blip(&result.id, |doc| doc.insert_text(3, "later"))
+        .unwrap();
+    f.server
+        .submit_delta(&dest, &edited.take_delta().unwrap())
+        .await
+        .unwrap();
+    let back = f
+        .server
+        .move_message(
+            f.user.clone(),
+            MoveRequest {
+                source: dest,
+                dest: source.clone(),
+                id: result.id,
+                place: Placement::End,
+            },
+            &files,
+        )
+        .await
+        .unwrap();
+    let returned = snapshot(f.server.clone(), source).await;
+    let doc = returned.document(&back.id).unwrap();
+    assert_eq!(doc.author(), &f.user);
+    assert_eq!(doc.contributors(), &[f.user, editor, actor]);
+    assert!(doc.content().to_xml_string().contains("later"));
+}

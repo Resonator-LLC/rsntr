@@ -692,6 +692,14 @@ export class HttpTokensService implements TokensService {
   }
 }
 
+export interface MoveRequest {
+  source: { wave: string; wavelet: string };
+  destination: { wave: string; wavelet: string };
+  blip: string;
+  action: "up" | "down" | "atEnd" | "replyTo";
+  parent?: string;
+}
+
 /**
  * The HTTP API of the wave server.
  *
@@ -1037,6 +1045,18 @@ export class WaveHttpApi {
     await this.transport.expectOk(`/locale/?locale=${encodeURIComponent(locale)}`, {
       method: "POST",
     });
+  }
+
+  async moveMessage(request: MoveRequest): Promise<{ blipId: string; version: number }> {
+    const response = await this.transport.request("/waves/move", { method: "POST", json: request });
+    if (response.status !== 200) {
+      const reason = failureMessage(response.text);
+      if (reason) throw new Error(reason);
+      throw failure(response, "data");
+    }
+    const data = jsonObject(response);
+    if (typeof data.version !== "number") throw new InvalidResponseError(response.url, response.text);
+    return { blipId: stringField(data, "blipId", response), version: data.version };
   }
 
   /**

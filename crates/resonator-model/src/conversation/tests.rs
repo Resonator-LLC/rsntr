@@ -1140,3 +1140,43 @@ fn conversation_tags() {
     assert_eq!(vec!["b"], view.root().unwrap().tags());
     assert_eq!("<tag>b</tag>", doc_xml(&view, "tags"));
 }
+
+#[test]
+fn moving_a_subtree_preserves_ids_and_removes_only_the_old_inline_anchor() {
+    use movement::{Placement::*, place_subtree};
+    let mut v = view();
+    let mut c = root(&mut v);
+    let title = c.append_blip("").unwrap();
+    let a = c.append_blip("").unwrap();
+    let b = c.append_blip("").unwrap();
+    let t = c.add_inline_reply_thread(&a, 3).unwrap();
+    let child = c.append_blip(&t).unwrap();
+    let wave = c.wavelet_mut();
+    let original = wave.blip(&child).unwrap().clone();
+    assert!(place_subtree(wave, &title, &Down, None, "").is_err());
+    assert!(place_subtree(wave, &a, &Up, None, "").is_err());
+    assert!(place_subtree(wave, &b, &Down, None, "").is_err());
+    assert!(place_subtree(wave, &a, &Reply(child.clone()), None, "b+new").is_err());
+    assert!(place_subtree(wave, &a, &Reply(a.clone()), None, "b+new").is_err());
+    place_subtree(wave, &a, &Down, None, "").unwrap();
+    assert_eq!(
+        blip_ids(Conversation::read(wave.data()).unwrap().root_thread()),
+        [&title, &b, &a]
+    );
+    place_subtree(wave, &a, &Up, None, "").unwrap();
+    place_subtree(wave, &child, &Reply(b.clone()), None, "b+new").unwrap();
+    assert!(!wave.document(&a).to_xml_string().contains("reply"));
+    assert_eq!(
+        Conversation::read(wave.data())
+            .unwrap()
+            .parent_blip_of("b+new")
+            .unwrap()
+            .id(),
+        b
+    );
+    place_subtree(wave, &child, &End, None, "").unwrap();
+    let after = Conversation::read(wave.data()).unwrap();
+    assert_eq!(blip_ids(after.root_thread()), [&title, &a, &b, &child]);
+    assert!(after.thread("b+new").is_none());
+    assert_eq!(wave.blip(&child), Some(&original));
+}

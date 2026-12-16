@@ -18,6 +18,7 @@
 
 mod bus;
 mod container;
+pub(crate) use container::movement;
 pub mod delete;
 mod epoch;
 mod error;
@@ -738,6 +739,22 @@ impl WaveServer {
         self.inner.wave_map.get(wavelet_name).await
     }
 
+    fn sign_delta(&self, delta: ProtocolWaveletDelta) -> Result<ProtocolSignedDelta, SubmitError> {
+        // The envelope around the serialised delta: unsigned unless a
+        // signer is configured. This is the one place local deltas get
+        // their signatures.
+        let serialized =
+            ByteStringMessage::serialize_message(delta).map_err(SubmitError::InvalidDelta)?;
+        let signature = match &self.inner.options.delta_signer {
+            Some(signer) => signer.0.sign(&serialized),
+            None => Vec::new(),
+        };
+        Ok(ProtocolSignedDelta {
+            delta: Some(serialized.into_bytes()),
+            signature,
+        })
+    }
+
     async fn submit(
         &self,
         wavelet_name: &WaveletName,
@@ -773,19 +790,7 @@ impl WaveServer {
             ops = delta.operation.len(),
             "submit"
         );
-        // The envelope around the serialised delta: unsigned unless a
-        // signer is configured. This is the one place local deltas get
-        // their signatures.
-        let serialized =
-            ByteStringMessage::serialize_message(delta).map_err(SubmitError::InvalidDelta)?;
-        let signature = match &self.inner.options.delta_signer {
-            Some(signer) => signer.0.sign(&serialized),
-            None => Vec::new(),
-        };
-        let signed_delta = ProtocolSignedDelta {
-            delta: Some(serialized.into_bytes()),
-            signature,
-        };
+        let signed_delta = self.sign_delta(delta)?;
         let author = ParticipantId::of(&author_address).map_err(SubmitError::InvalidAuthor)?;
         if let Some(remote) = remote {
             return self

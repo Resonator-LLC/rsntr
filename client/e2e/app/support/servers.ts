@@ -62,6 +62,7 @@ const API_PREFIXES = [
   "/waves/host-status",
   "/waves/continue",
   "/waves/delete",
+  "/waves/move",
   "/waves/public",
   // The public pages of waves, and what search engines ask for.
   "/p",

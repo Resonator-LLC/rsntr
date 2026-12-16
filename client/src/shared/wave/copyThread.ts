@@ -1,6 +1,5 @@
 // Copying a message with the replies under it, into another wave or to
-// another place of the same one; moving is a copy followed by deleting the
-// original.
+// another place of the same one. Moves are handled by the server.
 //
 // The copy is written as ordinary operations of the user: new blips with
 // new ids, so the user becomes their author and they start unread. The
@@ -303,31 +302,4 @@ export function moveRefusal(source: Side, blipId: string, dest: Side, place: Pla
     }
   }
   return null;
-}
-
-/**
- * Moves a message with its replies: copies it, waits until the server has
- * the copy, then deletes the original. If an attachment could not be
- * copied the original is kept (`moved` false).
- */
-export async function moveThread(
-  source: Side,
-  blipId: string,
-  dest: Side,
-  place: Place,
-  options: CopyOptions = {},
-): Promise<CopyResult & { readonly moved: boolean }> {
-  const refusal = moveRefusal(source, blipId, dest, place);
-  if (refusal !== null) {
-    throw new CopyError(refusal);
-  }
-  const result = await copyThread(source, blipId, dest, place, options);
-  if (result.attachmentsLeft > 0) {
-    return { ...result, moved: false };
-  }
-  await dest.wave.whenSaved();
-  if (source.wave.conversation(source.target)?.blip(blipId) != null) {
-    source.wave.deleteBlip(blipId, source.target);
-  }
-  return { ...result, moved: true };
 }

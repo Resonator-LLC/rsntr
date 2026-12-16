@@ -760,3 +760,90 @@ mod tests {
         }
     }
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Side {
+    wave: String,
+    wavelet: String,
+}
+
+impl Side {
+    fn name(&self) -> Option<WaveletName> {
+        Some(WaveletName::of(
+            WaveId::deserialise(&self.wave).ok()?,
+            resonator_model::id::DualIdSerialiser::MODERN
+                .deserialise_wavelet_id(&self.wavelet)
+                .ok()?,
+        ))
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MoveBody {
+    source: Side,
+    destination: Side,
+    blip: String,
+    action: String,
+    parent: Option<String>,
+}
+
+pub(super) async fn move_message(
+    State(state): State<AppState>,
+    context: Context,
+    axum::Json(body): axum::Json<MoveBody>,
+) -> Response {
+    use crate::waveserver::movement::{MoveError, MoveRequest};
+    use resonator_model::conversation::movement::Placement;
+    let Some(identity) = context
+        .identity
+        .as_ref()
+        .filter(|i| i.can_read() && i.can_write())
+    else {
+        return failure(StatusCode::FORBIDDEN, "Sign in with write access.");
+    };
+    let (Some(source), Some(dest)) = (body.source.name(), body.destination.name()) else {
+        return failure(StatusCode::BAD_REQUEST, "Invalid conversation.");
+    };
+    let place = match (body.action.as_str(), body.parent) {
+        ("up", None) if source == dest => Placement::Up,
+        ("down", None) if source == dest => Placement::Down,
+        ("atEnd", None) => Placement::End,
+        ("replyTo", Some(id)) => Placement::Reply(id),
+        _ => return failure(StatusCode::BAD_REQUEST, "Invalid move."),
+    };
+    let req = MoveRequest {
+        source,
+        dest,
+        id: body.blip,
+        place,
+    };
+    let actor = identity.participant.clone();
+    match tokio::spawn(async move {
+        state
+            .server
+            .move_message(actor, req, &state.attachments)
+            .await
+    })
+    .await
+    {
+        Ok(Ok(result)) => json(
+            StatusCode::OK,
+            json!({"wave":body.destination.wave,"wavelet":body.destination.wavelet,"blipId":result.id,"blips":result.count,"version":result.version}),
+        ),
+        Ok(Err(MoveError::Missing)) => failure(
+            StatusCode::NOT_FOUND,
+            "The conversation or message is no longer there.",
+        ),
+        Ok(Err(MoveError::Forbidden)) => failure(
+            StatusCode::FORBIDDEN,
+            "You need write access to both conversations.",
+        ),
+        Ok(Err(MoveError::Conflict(reason))) => failure(StatusCode::CONFLICT, reason),
+        _ => failure(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not save the move.",
+        ),
+    }
+}

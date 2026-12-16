@@ -3,7 +3,7 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { createUser, signIn, watchProblems } from "./support/app";
+import { createUser, signIn, signedInPage, watchProblems } from "./support/app";
 import { TestServers } from "./support/servers";
 
 let servers: TestServers;
@@ -159,4 +159,45 @@ test("a moved message takes its file along: uploaded again as a file of the othe
   expect(await thumb.getAttribute("src")).not.toBe(before);
   await saved(page);
   expect(problems).toEqual([]);
+});
+
+test("moving another person's message preserves both bylines live and after reload", async ({ browser }) => {
+  const author = await createUser(servers, "original");
+  const mover = await createUser(servers, "relocate");
+  const a = await signedInPage(browser, servers, author);
+  const b = await signedInPage(browser, servers, mover);
+  const target = await newWave(b.page, "Destination");
+  const source = await newWave(a.page, "Original conversation");
+  await a.page.locator(".reply-box").click();
+  await write(a.page, "Initial message");
+  await a.page.locator(".wave-add-participant").click();
+  await a.page.locator("#wave-add-participant-input").fill(mover.address);
+  await a.page.locator("#wave-add-participant-input").press("Enter");
+  await expect(a.page.locator(`.wave-participant[data-participant="${mover.address}"]`)).toBeVisible();
+  await a.page.keyboard.press("Escape");
+  await saved(a.page);
+  await b.page.locator(`.digest[data-wave-id="${source}"] .digest-link`).click();
+  await menu(b.page, "Initial message", "reply");
+  await write(b.page, "Following reply");
+  await saved(b.page);
+  const header = (text: string) => blip(b.page, text).locator(":scope > .blip-main .blip-meta");
+  const original = await header("Initial message").locator(".blip-names").innerText();
+  const reply = await header("Following reply").locator(".blip-names").innerText();
+  expect(reply).not.toEqual(original);
+  const time = await header("Initial message").locator("time").getAttribute("datetime");
+  await menu(b.page, "Initial message", "move");
+  await b.page.locator(`.digest[data-wave-id="${target}"] .digest-link`).click();
+  await expect(b.page.locator(".wave-title")).toHaveText("Destination");
+  await held(b.page).locator("[data-action=paste-end]").click();
+  await expect(content(a.page, "Initial message")).toHaveCount(0);
+  for (const reload of [false, true]) {
+    if (reload) await b.page.reload();
+    await expect(header("Initial message").locator(".blip-names")).toHaveText(original);
+    await expect(header("Initial message").locator("time")).toHaveAttribute("datetime", time!);
+    await expect(header("Following reply").locator(".blip-names")).toHaveText(reply);
+  }
+  expect(a.problems).toEqual([]);
+  expect(b.problems).toEqual([]);
+  await a.context.close();
+  await b.context.close();
 });

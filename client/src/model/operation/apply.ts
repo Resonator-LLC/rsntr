@@ -5,6 +5,7 @@
 
 import { type BlipData, DataError, type WaveletData } from "../data";
 import { DocInitialization, DocOp, OperationError, invert } from "../docop";
+import { ParticipantId } from "../id";
 import { WaveletOperationContext } from "./context";
 import { WaveletOperationError } from "./error";
 import { BlipOperation, type UpdateContributorMethod, WaveletOperation } from "./waveOp";
@@ -81,22 +82,36 @@ function targetBlip(
   target: WaveletData,
   blipId: string,
   newVersion: number,
-): BlipData {
+): { blip: BlipData; moved: boolean } {
   const existing = target.document(blipId);
   if (existing !== null) {
-    return existing;
+    return { blip: existing, moved: false };
   }
-  const creator = op.context.creator;
-  return wrapping(() =>
-    target.createDocument(
-      blipId,
-      creator,
-      [creator],
-      DocInitialization.fromOp(DocOp.EMPTY),
-      op.context.timestamp,
-      newVersion,
-    ),
-  );
+  // The host writes this protected document before a moved blip.
+  const marker = target.document("moved+" + blipId);
+  let author = op.context.creator;
+  let contributors = [author];
+  let time = op.context.timestamp;
+  let moved = false;
+  if (marker !== null) {
+    const elements = marker.content.asOperation().asOp().components.filter(c => c.type === "elementStart");
+    const origin = elements[0];
+    const address = origin?.attributes.get("author");
+    const timestamp = origin?.attributes.get("time");
+    if (origin?.tag === "origin" && address && timestamp && Number.isSafeInteger(Number(timestamp))) {
+      author = ParticipantId.newUnchecked(address);
+      time = Number(timestamp);
+      contributors = elements.slice(1).flatMap((c) => {
+        const who = c.attributes.get("address");
+        return who === null ? [] : [ParticipantId.newUnchecked(who)];
+      });
+      moved = true;
+    }
+  }
+  const blip = wrapping(() => target.createDocument(
+    blipId, author, contributors, DocInitialization.fromOp(DocOp.EMPTY), time, newVersion,
+  ));
+  return { blip, moved };
 }
 
 /**
@@ -151,11 +166,11 @@ export function applyOperation(op: WaveletOperation, target: WaveletData): void 
       }
       break;
     case "blip": {
-      const blip = targetBlip(op, target, kind.blipId, newVersion);
+      const { blip, moved } = targetBlip(op, target, kind.blipId, newVersion);
       const blipKind = kind.op.kind;
       if (blipKind.type === "content") {
         wrapping(() => blip.content.consume(blipKind.op));
-        updateBlip(blip, kind.op, blipKind.method, context, newVersion);
+        if (!moved) updateBlip(blip, kind.op, blipKind.method, context, newVersion);
       }
       break;
     }
@@ -207,7 +222,7 @@ export function applyOperationAndReturnReverse(
       return [reverse];
     }
     case "blip": {
-      const blip = targetBlip(op, target, kind.blipId, newVersion);
+      const { blip, moved } = targetBlip(op, target, kind.blipId, newVersion);
       // No hashed version in the reverse context of a blip op.
       const context2 = new WaveletOperationContext(
         context.creator,
@@ -218,7 +233,7 @@ export function applyOperationAndReturnReverse(
       let reverseOp: BlipOperation;
       if (blipKind.type === "content") {
         // Metadata first, then content.
-        const reverseMethod = updateBlip(blip, kind.op, blipKind.method, context, newVersion);
+        const reverseMethod = moved ? "none" : updateBlip(blip, kind.op, blipKind.method, context, newVersion);
         reverseOp = wrapping(() => {
           blip.content.consume(blipKind.op);
           return BlipOperation.content(invert(blipKind.op), reverseMethod);

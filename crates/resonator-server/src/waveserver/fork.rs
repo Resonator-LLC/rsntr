@@ -75,7 +75,9 @@ impl WaveServer {
             .with_wavelet(&source_name, |data| {
                 let documents: Vec<(String, DocInitialization)> = data
                     .documents()
-                    .filter(|document| document.id() != CONTINUED_FROM_DOC)
+                    .filter(|document| {
+                        document.id() != CONTINUED_FROM_DOC && !document.id().starts_with("moved+")
+                    })
                     .map(|document| (document.id().to_owned(), document.content().as_operation()))
                     .collect();
                 (data.participants().to_vec(), documents, data.version())

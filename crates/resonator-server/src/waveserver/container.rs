@@ -432,6 +432,9 @@ impl LocalWaveletContainer {
             return Err(SubmitError::EmptyDelta(version));
         }
         let delta = deserialize_delta(&protocol_delta).map_err(invalid_delta)?;
+        if delta.ops().iter().any(|op| matches!(op.kind(), resonator_model::operation::WaveletOperationKind::Blip {blip_id, ..} if blip_id.starts_with("moved+"))) {
+            return Err(SubmitError::Refused("Only the host can set move attribution".into()));
+        }
         // A reactions wavelet: a person's reactions are theirs to change.
         crate::reactions::check_delta(&self.shared.name, &delta).map_err(SubmitError::Refused)?;
         let current = state.current_version().clone();
@@ -1282,3 +1285,4 @@ impl LocalWaveletContainer {
             }))
     }
 }
+pub(crate) mod movement;

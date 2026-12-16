@@ -40,7 +40,7 @@ import { MentionPopup } from "./MentionPopup";
 import { pendingThread } from "./pendingThread";
 import { PUBLIC_WAVELET, type PublicWavesUi, watchPublicPlaces } from "./publicWave";
 import { ReactionStore, waveReactionSource } from "./reactions";
-import { ConversationStore } from "./store";
+import { ConversationStore, type StoreOptions } from "./store";
 import { type BlipViewFactory, defaultBlipViewFactory } from "./viewFactory";
 import { waveRefOfUrl } from "./waveLinks";
 import { DEFAULT_MAX_DEPTH, flattensAtWidth, isFlatThread, maxDepthForWidth, viewRootFor } from "./zoom";
@@ -82,6 +82,7 @@ export interface WaveViewProps {
   readonly onWaveChanged: () => void;
   readonly onNavigate: (target: WaveTarget) => void;
   readonly linkFor: (target: WaveTarget) => string;
+  readonly moveMessage?: NonNullable<StoreOptions["moveMessage"]>;
   /**
    * Another wave of the user, open until released: where a message held
    * for Copy or Move is pasted from. Without it only this wave's are.
@@ -256,6 +257,7 @@ export function WaveView(props: WaveViewProps) {
       onChanged: notify,
       onRemoteBlipAdded: (blipId) => announcer.add(blipId),
       onWaveDeleted: () => propsRef.current.onClose(),
+      ...(props.moveMessage ? { moveMessage: props.moveMessage } : {}),
       ...(props.borrowWave !== undefined ? { borrowWave: props.borrowWave } : {}),
       // A pasted message's files: read from their wave, uploaded again as files of this one.
       ...(service !== null && attachments !== null

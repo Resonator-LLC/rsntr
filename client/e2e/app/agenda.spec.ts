@@ -123,6 +123,17 @@ test("an item: made in the Agenda, when, where, who, both sections, as a convers
   await expect(page.locator(".digest", { hasText: "Scheduled" })).toHaveCount(0);
   await inInbox("Notes").click();
   await expect(page.locator(".digest", { hasText: "Scheduled" })).toBeVisible();
+  // Excluding Events temporarily hides them without changing the inbox preference.
+  const events = picker.locator(".ens-picker-toggle", { hasText: "Events" });
+  await events.click();
+  await expect(page.locator(".digest", { hasText: "Scheduled" })).toHaveCount(0);
+  await events.click();
+  await expect(events).toHaveAttribute("data-state", "excluded");
+  await expect(page.locator(".digest", { hasText: "Scheduled" })).toBeVisible();
+  await expect(page.locator(".digest", { hasText: "Dinner with Bob" })).toHaveCount(0);
+  await expect(inInbox("Events")).toHaveAttribute("aria-pressed", "true");
+  await events.click();
+  await expect(page.locator(".digest", { hasText: "Dinner with Bob" })).toBeVisible();
   await picker.getByRole("button", { name: "Done" }).click();
   await expect(picker).toHaveCount(0);
   await expect(async () => {

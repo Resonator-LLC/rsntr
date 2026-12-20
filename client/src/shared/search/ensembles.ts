@@ -12,8 +12,7 @@
 // See docs/search.md.
 //
 // An ensemble is pinned (shown in the row of pills) unless its element has
-// `p="0"`. Three ensembles are built in: Notes, Events and Todos, the
-// planner's items by kind. They have no label and no element; what the user
+// `p="0"`. Notes, Events, Todos and Files are built in. They have no label and no element; what the user
 // chose for one is in a `<b i="10" p="1" s="1"/>` element: pinned, and shown
 // in the inbox. Without it a built-in is not pinned, and its waves are left
 // out of the inbox.
@@ -254,18 +253,30 @@ export function unionQuery(ensembles: readonly Ensemble[], box: Box): string {
   return [...new Set(ensembles.flatMap((ensemble) => ensembleGroups(ensemble, box)))].join(" OR ");
 }
 
-/**
- * The active ensembles after one is switched: on if it was off, off if it
- * was on. An SQL ensemble is active alone.
- */
-export function toggleActive(active: readonly Ensemble[], ensemble: Ensemble): Ensemble[] {
-  if (active.some((e) => e.id === ensemble.id)) {
-    return active.filter((e) => e.id !== ensemble.id);
-  }
-  if (isSqlQuery(ensemble.query)) {
-    return [ensemble];
-  }
+/** Exclusion is a local view choice, separate from the shared definition. */
+export type ActiveEnsemble = Ensemble & { readonly excluded?: boolean };
+
+/** Cycle in place so unpinned pills keep their position. SQL stays exclusive. */
+export function toggleActive(active: readonly ActiveEnsemble[], ensemble: Ensemble): ActiveEnsemble[] {
+  const current = active.find((e) => e.id === ensemble.id);
+  if (current?.excluded) return active.filter((e) => e.id !== ensemble.id);
+  if (current) return active.map((e) => (e === current ? { ...e, excluded: true } : e));
+  if (isSqlQuery(ensemble.query)) return [ensemble];
   return [...active.filter((e) => !isSqlQuery(e.query)), ensemble];
+}
+
+/** Positive ids include, negative ids exclude. Older saved lists contain only positive ids. */
+export function activeEnsembles(ids: readonly number[], all: readonly Ensemble[]): ActiveEnsemble[] {
+  const active: ActiveEnsemble[] = [];
+  for (const id of ids) {
+    const e = all.find((item) => item.id === Math.abs(id));
+    if (!e) continue;
+    const entry = id < 0 ? { ...e, excluded: true } : e;
+    // An ensemble may have been edited into an SQL query on another device.
+    if (isSqlQuery(e.query)) return [entry];
+    active.push(entry);
+  }
+  return active;
 }
 
 const INBOX = "in:inbox";

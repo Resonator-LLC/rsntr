@@ -71,6 +71,7 @@ interface Call {
   query: string;
   index: number;
   numResults: number;
+  exclude: string;
   resolve: (response: SearchResponse) => void;
   reject: (error: unknown) => void;
 }
@@ -81,9 +82,9 @@ class FakeSearch {
   /** The waves there are, for `answer`. */
   waves = 0;
 
-  search = (query: string, index: number, numResults: number): Promise<SearchResponse> =>
+  search = (query: string, index: number, numResults: number, exclude = ""): Promise<SearchResponse> =>
     new Promise((resolve, reject) => {
-      this.calls.push({ query, index, numResults, resolve, reject });
+      this.calls.push({ query, index, numResults, exclude, resolve, reject });
     });
 
   get last(): Call {
@@ -141,6 +142,23 @@ describe("SearchStore", () => {
     ]);
     expect(resultRange(store.result.value, store.status.value)).toBe("1-3 of 3");
     expect(hasMore(store.result.value)).toBe(false);
+  });
+
+  test("keeps exclusions during paging and drops stale answers when only exclusions change", async () => {
+    store.start();
+    service.waves = 50;
+    await service.answer();
+    store.setQuery("in:inbox", "label:100");
+    await service.answer();
+    store.showMore();
+    const pending = service.last;
+    expect(pending).toMatchObject({ exclude: "label:100", numResults: 40 });
+    store.setQuery("in:inbox", "label:101");
+    await service.fail();
+    await service.answer(pending);
+    expect(store.result.value).toBeNull();
+    store.setQuery("in:inbox");
+    expect(service.last.exclude).toBe("");
   });
 
   test("searches again every fifteen seconds", async () => {

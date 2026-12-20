@@ -11,7 +11,8 @@
 
 import { type ReadonlySignal, type Signal, batch, computed, signal } from "@preact/signals";
 
-import type { Digest, SearchResponse } from "../../wire/search";
+import type { SearchAnswer } from "../../net/http";
+import type { Digest } from "../../wire/search";
 import { type LiveDigests, NO_LIVE_DIGESTS } from "./liveDigest";
 
 /** `SearchPresenter.POLLING_INTERVAL_MS`. */
@@ -46,7 +47,7 @@ const DEFAULT_TIMERS: SearchTimers = {
 
 export interface SearchStoreOptions {
   /** `SearchService.search`. */
-  search: (query: string, index: number, numResults: number) => Promise<SearchResponse>;
+  search: (query: string, index: number, numResults: number, exclude?: string) => Promise<SearchAnswer>;
   live?: LiveDigests;
   timers?: SearchTimers;
   clock?: () => number;
@@ -55,7 +56,9 @@ export interface SearchStoreOptions {
 
 /** What the last search returned. */
 export interface SearchResult {
+  readonly generation?: string;
   readonly query: string;
+  readonly exclude: string;
   readonly digests: readonly Digest[];
   /** The number of waves matching, or {@link UNKNOWN_SIZE}. */
   readonly total: number;
@@ -88,6 +91,7 @@ export class SearchStore {
   private readonly clock: () => number;
   /** Number of results to query for (`querySize`). */
   private querySize = DEFAULT_PAGE_SIZE;
+  private exclude = "";
   /** Identifies the newest request: older answers are dropped. */
   private sequence = 0;
   private inFlight = 0;
@@ -154,7 +158,8 @@ export class SearchStore {
   // ---- gestures ----
 
   /** `onQueryEntered`: a new query, from its first page. */
-  setQuery(query: string): void {
+  setQuery(query: string, exclude = ""): void {
+    this.exclude = exclude;
     batch(() => {
       this.query.value = query;
       this.querySize = DEFAULT_PAGE_SIZE;
@@ -249,11 +254,12 @@ export class SearchStore {
     this.missed = false;
     const sequence = ++this.sequence;
     const query = this.query.value;
+    const exclude = this.exclude;
     const asked = this.querySize;
     this.live.sync();
     const mark = this.live.mark();
     this.inFlight++;
-    this.search(query, 0, asked).then(
+    this.search(query, 0, asked, exclude).then(
       (response) => {
         if (sequence !== this.sequence) {
           return;
@@ -264,6 +270,8 @@ export class SearchStore {
         batch(() => {
           this.result.value = {
             query,
+            exclude,
+            generation: response.generation,
             digests: response.digests,
             total: response.totalResults,
             asked,
@@ -282,11 +290,9 @@ export class SearchStore {
           this.failed.value = true;
           this.loadingMore.value = false;
           const result = this.result.value;
-          if (result !== null && result.query !== query) {
-            // The results of another query are not this query's.
+          if (result === null || result.query !== query || result.exclude !== exclude) {
             this.result.value = null;
-          }
-          if (result !== null && result.query === query) {
+          } else {
             // What is shown is still the last answer for this query.
             this.status.value = "ready";
             this.querySize = Math.max(DEFAULT_PAGE_SIZE, result.asked);

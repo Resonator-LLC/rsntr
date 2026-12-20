@@ -354,7 +354,7 @@
   background: var(--ens, var(--c-text-3));
 }
 
-/* The row: "Ensembles" (the picker) and "+", then the pills: the pinned
+/* The row: the pencil, then the pills: the pinned
    ensembles, always in the same order. On a phone the pills
    are one line that scrolls and fades out where there is more. With room
    they wrap, to two lines until "More" opens the row, so that nothing is
@@ -382,11 +382,13 @@
 .ens-pills::-webkit-scrollbar {
   display: none;
 }
-.ens-all {
-  color: var(--c-text);
+.ens-row .ens-all {
+  flex: none;
+  width: var(--ens-line, 1.75rem);
+  height: var(--ens-line, 1.75rem);
 }
-.ens-count {
-  color: var(--c-text-3);
+.ens-unread {
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
 /* A pill that is on is bold. Its name keeps the width of the bold text
@@ -400,9 +402,6 @@
   overflow: hidden;
   visibility: hidden;
   font-weight: 600;
-}
-.ens-pill.ens-new {
-  padding: 0 var(--sp-2);
 }
 .ens-pill.ens-clear,
 .ens-pill.ens-more {
@@ -449,7 +448,7 @@
   .ens-row.has-more {
     padding-inline-end: 5rem;
   }
-  /* The pills flow in the row itself, after the two buttons. */
+  /* The pills flow in the row itself, after the pencil. */
   .ens-pills {
     display: contents;
   }
@@ -465,6 +464,12 @@
    phone, a dialog with room. */
 .dialog.ens-picker {
   width: min(28rem, calc(100vw - 2 * var(--sp-4)));
+}
+.ens-picker .dialog-title {
+  overflow-wrap: anywhere;
+}
+.ens-picker [hidden] {
+  display: none;
 }
 .ens-picker-body {
   display: flex;
@@ -518,6 +523,10 @@
 .ens-picker-toggle[aria-pressed="true"] {
   background: var(--c-accent-soft);
   font-weight: 600;
+}
+[data-state="excluded"] :is(.ens-name, .ens-picker-name) {
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
 }
 .ens-picker-check {
   flex: none;
@@ -619,25 +628,6 @@
   outline-offset: -2px;
   background: var(--c-accent-soft);
 }
-.ens-new {
-  border-style: dashed;
-  color: var(--c-text-3);
-}
-.ens-new .icon {
-  width: 1rem;
-  height: 1rem;
-}
-/* As tall as a pill, so that it does not make its line taller. */
-.ens-row .ens-edit {
-  flex: none;
-  width: var(--ens-line, 1.75rem);
-  height: var(--ens-line, 1.75rem);
-}
-.ens-edit .icon {
-  width: 1.125rem;
-  height: 1.125rem;
-}
-
 /* The labels of a wave, on a line of their own under the digest. */
 .digest {
   flex-wrap: wrap;
@@ -685,10 +675,13 @@
 
 .ens-editor {
   display: grid;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-  border-bottom: 1px solid var(--c-border);
-  background: var(--c-surface-2);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4) var(--sp-4);
+}
+.ens-editor .ens-back {
+  justify-self: start;
+  padding-inline-start: 0;
 }
 .ens-field {
   display: grid;
@@ -703,6 +696,8 @@
 }
 .ens-colours {
   display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
   margin: 0;
@@ -753,6 +748,7 @@
 }
 .ens-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sp-2);
 }

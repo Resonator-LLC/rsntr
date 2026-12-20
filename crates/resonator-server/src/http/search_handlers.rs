@@ -153,9 +153,10 @@ async fn run(
     let generation = state.search.generation(&identity.participant);
     let result = state
         .search
-        .search_as(
+        .search_excluding(
             &identity.participant,
             &request.query,
+            params.get("exclude").map(String::as_str),
             request.index,
             request.num_results,
             identity.may_search_sql(),
@@ -214,6 +215,37 @@ pub(super) async fn search(
             &generation,
             &result,
         ),
+        Err(error) => internal_error(error),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct UnreadRequest {
+    queries: Vec<String>,
+}
+
+/// `POST /search/unread`: unread message counts across all pages.
+pub(super) async fn unread(
+    State(state): State<AppState>,
+    context: Context,
+    axum::Json(request): axum::Json<UnreadRequest>,
+) -> Response {
+    let Some(identity) = context.identity.as_ref().filter(|i| i.can_read()) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if request.queries.len() > 32 {
+        return failure(StatusCode::BAD_REQUEST, "At most 32 queries per batch");
+    }
+    match state
+        .search
+        .unread_counts(
+            &identity.participant,
+            &request.queries,
+            identity.may_search_sql(),
+        )
+        .await
+    {
+        Ok(counts) => json(StatusCode::OK, json!({ "counts": counts })),
         Err(error) => internal_error(error),
     }
 }

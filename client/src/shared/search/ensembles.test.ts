@@ -7,6 +7,7 @@ import {
   type Ensemble,
   EnsembleStore,
   FIRST_LABEL,
+  activeEnsembles,
   applyInbox,
   deleteEnsemble,
   ensembleQuery,
@@ -151,14 +152,26 @@ describe("pinned and built-in ensembles", () => {
     expect(unionQuery([relay], "mute")).toBe(ensembleQuery(relay, "mute"));
   });
 
+  it("cycle each filter in place and restore older selections as included", () => {
+    const active = activeEnsembles([relay.id, todos.id], [relay, todos]);
+    expect(active).toEqual([relay, todos]);
+    const excluded = toggleActive(active, relay);
+    expect(excluded).toEqual([{ ...relay, excluded: true }, todos]);
+    expect(activeEnsembles([-relay.id, todos.id, 999], [relay, todos])).toEqual(excluded);
+    expect(toggleActive(excluded, relay)).toEqual([todos]);
+    expect(toggleActive([todos], relay)).toEqual([todos, relay]);
+  });
+
   it("keep an SQL ensemble on alone", () => {
     const sql: Ensemble = { id: 102, name: "Sql", colour: 3, query: "SELECT wave_id FROM waves" };
     expect(toggleActive([], relay)).toEqual([relay]);
     expect(toggleActive([relay], todos)).toEqual([relay, todos]);
-    expect(toggleActive([relay, todos], relay)).toEqual([todos]);
     expect(toggleActive([relay, todos], sql)).toEqual([sql]);
     expect(toggleActive([sql], relay)).toEqual([relay]);
-    expect(toggleActive([sql], sql)).toEqual([]);
+    const excluded = toggleActive([sql], sql);
+    expect(excluded).toEqual([{ ...sql, excluded: true }]);
+    expect(toggleActive(excluded, sql)).toEqual([]);
+    expect(toggleActive(excluded, relay)).toEqual([relay]);
     expect(unionQuery([sql, relay], "inbox")).toBe(ensembleQuery(sql, "inbox"));
   });
 

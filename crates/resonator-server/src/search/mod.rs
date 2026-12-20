@@ -358,6 +358,7 @@ impl WaveBusSubscriber for BusAdapter {
 
 /// What a wavelet must be like to be part of a search result
 /// (`SimpleSearchProviderImpl.isWaveletMatchesCriteria`).
+#[derive(Eq, PartialEq, Hash)]
 struct Criteria {
     user: ParticipantId,
     shared: Option<ParticipantId>,
@@ -1056,6 +1057,12 @@ pub fn is_sql_query(query: &str) -> bool {
         .is_some_and(|start| start.eq_ignore_ascii_case("select "))
 }
 
+/// Candidate ids in search order, before pagination and the live access check.
+enum Matches {
+    Found(Arc<Criteria>, Vec<WaveId>),
+    Invalid(Option<String>),
+}
+
 impl SearchService {
     /// Like [`SearchProvider::search`]; with `allow_sql`, a query starting
     /// with `SELECT ` runs in SQL mode ([`sql`]) over the user's own data.
@@ -1069,16 +1076,90 @@ impl SearchService {
         num_results: usize,
         allow_sql: bool,
     ) -> Result<SearchResult, SearchError> {
-        let inner = &self.inner;
+        self.search_excluding(user, query, None, start_at, num_results, allow_sql)
+            .await
+    }
+
+    /// Subtract a second search for the same user before counting or paging.
+    pub(crate) async fn search_excluding(
+        &self,
+        user: &ParticipantId,
+        query: &str,
+        exclude: Option<&str>,
+        start_at: usize,
+        num_results: usize,
+        allow_sql: bool,
+    ) -> Result<SearchResult, SearchError> {
         let nothing = |error: Option<String>| SearchResult {
             query: query.to_owned(),
             digests: Vec::new(),
             total_results: 0,
             error,
         };
+        let (criteria, mut waves) = match self.matches(user, query, allow_sql).await? {
+            Matches::Found(criteria, waves) => (criteria, waves),
+            Matches::Invalid(error) => return Ok(nothing(error)),
+        };
+        if let Some(exclude) = exclude.filter(|q| !q.trim().is_empty()) {
+            match self.matches(user, exclude, allow_sql).await? {
+                Matches::Found(_, ids) => {
+                    let hidden: HashSet<_> = ids.into_iter().collect();
+                    waves.retain(|id| !hidden.contains(id));
+                }
+                Matches::Invalid(error) => return Ok(nothing(error)),
+            }
+        }
+        self.page(query, &criteria, waves, start_at, num_results)
+            .await
+    }
+
+    /// One unread message total per independent query. Share the live
+    /// access check and digest across overlapping results when the wavelet
+    /// criteria agree. An invalid query leaves only its own slot empty.
+    pub(crate) async fn unread_counts(
+        &self,
+        user: &ParticipantId,
+        queries: &[String],
+        allow_sql: bool,
+    ) -> Result<Vec<Option<usize>>, SearchError> {
+        let mut totals = vec![None; queries.len()];
+        let mut groups: HashMap<Arc<Criteria>, HashMap<WaveId, Vec<usize>>> = HashMap::new();
+        for (index, query) in queries.iter().enumerate() {
+            if let Matches::Found(criteria, waves) = self.matches(user, query, allow_sql).await? {
+                totals[index] = Some(0);
+                let members = groups.entry(criteria).or_default();
+                for id in waves {
+                    members.entry(id).or_default().push(index);
+                }
+            }
+        }
+        for (criteria, members) in groups {
+            // Bound the number of digests held at once, even for a whole folder.
+            let ids: Vec<_> = members.keys().cloned().collect();
+            for chunk in ids.chunks(64) {
+                let page = self
+                    .page("", &criteria, chunk.to_vec(), 0, chunk.len())
+                    .await?;
+                for digest in page.digests {
+                    for &index in &members[&digest.wave_id] {
+                        *totals[index].get_or_insert(0) += digest.unread_count;
+                    }
+                }
+            }
+        }
+        Ok(totals)
+    }
+
+    async fn matches(
+        &self,
+        user: &ParticipantId,
+        query: &str,
+        allow_sql: bool,
+    ) -> Result<Matches, SearchError> {
+        let inner = &self.inner;
         if allow_sql && is_sql_query(query) {
             if !inner.settings.sql_enabled {
-                return Ok(nothing(Some(
+                return Ok(Matches::Invalid(Some(
                     "SQL search is turned off on this server.".to_owned(),
                 )));
             }
@@ -1099,7 +1180,7 @@ impl SearchService {
                 Ok(waves) => waves,
                 Err(sql::SqlError::Query(message)) => {
                     tracing::debug!(%user, %message, "SQL search failed");
-                    return Ok(nothing(Some(message)));
+                    return Ok(Matches::Invalid(Some(message)));
                 }
                 Err(sql::SqlError::Storage(error)) => return Err(error.into()),
             };
@@ -1112,10 +1193,7 @@ impl SearchService {
                 with: Vec::new(),
                 creators: Vec::new(),
             });
-            let shared = inner.shared.as_ref().map(|s| s.address().to_owned());
-            return self
-                .page(query, &criteria, shared, waves, start_at, num_results)
-                .await;
+            return Ok(Matches::Found(criteria, waves));
         }
 
         let groups = match parse_queries(query) {
@@ -1123,7 +1201,7 @@ impl SearchService {
             Err(error) => {
                 // Invalid query: empty result, as in the original.
                 tracing::debug!(%user, %error, "invalid search query");
-                return Ok(nothing(None));
+                return Ok(Matches::Invalid(None));
             }
         };
         let local_domain = user.domain();
@@ -1149,14 +1227,14 @@ impl SearchService {
                 participants(TokenQueryType::Creator, true),
             ) else {
                 tracing::debug!(%user, query, "invalid participant in search query");
-                return Ok(nothing(None));
+                return Ok(Matches::Invalid(None));
             };
             let (Some(wave_ids), Some(not_wave_ids)) = (
                 parse_wave_ids(parsed.values(TokenQueryType::Id), local_domain),
                 parse_wave_ids(parsed.negated_values(TokenQueryType::Id), local_domain),
             ) else {
                 tracing::debug!(%user, query, "invalid wave id in search query");
-                return Ok(nothing(None));
+                return Ok(Matches::Invalid(None));
             };
             let text = index::fts_query_in(
                 &parsed.text,
@@ -1259,12 +1337,6 @@ impl SearchService {
                 creators: Vec::new(),
             },
         };
-        let shared = inner
-            .shared
-            .as_ref()
-            .filter(|_| criteria.is_all)
-            .map(|shared| shared.address().to_owned());
-
         self.wait_until_indexed().await;
         let mut found: HashMap<WaveId, query::SortKeys> = HashMap::new();
         for index_query in index_queries {
@@ -1275,15 +1347,7 @@ impl SearchService {
         let mut waves: Vec<query::SortKeys> = found.into_values().collect();
         waves.sort_by(|a, b| compare(&orderings, a, b));
         let waves = waves.into_iter().map(|keys| keys.wave_id).collect();
-        self.page(
-            query,
-            &Arc::new(criteria),
-            shared,
-            waves,
-            start_at,
-            num_results,
-        )
-        .await
+        Ok(Matches::Found(Arc::new(criteria), waves))
     }
 
     /// The digests of the page of `waves` from `start_at`. A wave the live
@@ -1292,13 +1356,17 @@ impl SearchService {
         &self,
         query: &str,
         criteria: &Arc<Criteria>,
-        shared: Option<String>,
         waves: Vec<WaveId>,
         start_at: usize,
         num_results: usize,
     ) -> Result<SearchResult, SearchError> {
         let inner = &self.inner;
         let user = &criteria.user;
+        let shared = criteria
+            .shared
+            .as_ref()
+            .filter(|_| criteria.is_all)
+            .map(|s| s.address().to_owned());
         let total_results = waves.len();
         let mut digests = Vec::new();
         let mut position = start_at;

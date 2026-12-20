@@ -2,6 +2,8 @@
 
 `GET /search/?query=...&index=...&numResults=...` returns the digests of
 the waves matching a query, newest first unless the query says otherwise.
+The optional `exclude` parameter takes another query with the same permissions.
+The server removes its matches before counting and paging the results.
 The same query language is used by the web client, `/notification/`, the
 robot API and the agents.
 
@@ -10,6 +12,12 @@ poll beside it: it answers when the caller's results may have changed
 (`"changed": true`), or after the timeout, with the next `generation`. The
 answers also list the caller's notifications under `finished`; see
 [notifications.md](notifications.md).
+
+`POST /search/unread` accepts a JSON object with up to 32 searches in
+`queries`. The response has a `counts` array in the same order. Each
+entry is the sum of unread messages across all pages of that search,
+or `null` for an invalid query. The same access checks apply as for
+`GET /search/`.
 
 ## Token queries
 
@@ -79,18 +87,28 @@ wavelet `user+<you>` of the wave `settings+<you>`, so they follow you
 between devices. A wave is in an ensemble if you gave it the ensemble's
 label (by dragging the ensemble onto the wave) or if it matches the ensemble's query.
 
-Several ensembles can be on at once; the list is then the waves of any of
-them. Which ones are on is kept on the device.
+Click or tap an ensemble in the row or picker to include it. Tap again
+to exclude it (its name is struck through), then again to clear it.
+The list shows waves in any included ensemble, or the usual folder if
+none are included. A wave in any excluded ensemble stays hidden even
+when it also belongs to an included one. Clear resets all filters.
+SQL ensembles still work alone. Filter choices stay on this device.
 
 The row over the list shows the pinned ensembles, always in the same order,
 and before them any that is on without being pinned. With many it folds to
 two lines ("More" tells how many under the fold are on), or scrolls on a
 phone.
-"Ensembles" opens the picker, which lists all of them, finds one by name,
-and pins or unpins it. A new ensemble is pinned.
+The pencil opens Manage ensembles. Find an ensemble by name, pin or
+unpin it, edit it, or choose New ensemble. Saving or cancelling returns
+to the same list. A new ensemble is pinned.
 
-Three ensembles are built in: Notes, Events and Todos, the planner's items
-by kind (`kind:note`, `kind:event`, `kind:todo`). They are not pinned at
+Each badge counts unread messages in that ensemble in the current
+folder, independently of other filters. A wave matching both the label
+and the query counts once. Excluding an ensemble strikes through its
+name and keeps its count visible. Zero counts are hidden.
+
+The built-in ensembles are Notes, Events, Todos and Files
+(`kind:note`, `kind:event`, `kind:todo`, `kind:folder`). They are not pinned at
 first. The planner's items are left out of the inbox; "In inbox" on a
 built-in ensemble in the picker lists the waves of that kind there again.
 An item that was made from a conversation ("View as" in the wave's

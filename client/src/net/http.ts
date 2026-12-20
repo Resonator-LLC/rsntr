@@ -401,45 +401,64 @@ function stringField(
  * A search response with why the query found nothing, if the server said
  * (SQL mode errors such as `no such column: x`).
  */
-export type SearchAnswer = SearchResponse & { readonly error?: string };
+export type SearchAnswer = SearchResponse & { readonly error?: string; readonly generation?: string };
 
 /** The header carrying a search error, percent-encoded UTF-8. */
 export const SEARCH_ERROR_HEADER = "x-resonator-search-error";
 
 /** Searches the signed-in user's waves. */
 export interface SearchService {
+  /** All pages, one total per query. Invalid queries give null. */
+  unreadCounts(queries: readonly string[]): Promise<readonly (number | null)[]>;
   /**
    * The digests `index .. index + numResults` of the waves matching
    * `query` (such as `in:inbox`).
    */
-  search(query: string, index: number, numResults: number): Promise<SearchAnswer>;
+  search(query: string, index: number, numResults: number, exclude?: string): Promise<SearchAnswer>;
 }
 
 /**
  * {@link SearchService} over `GET /search/?query=&index=&numResults=`, the
  * endpoint of the original `SearchServlet`.
- *
- * UNTESTED AGAINST A SERVER: resonator does not serve search yet.
+ * The optional exclude query removes its matches before paging.
  */
 export class HttpSearchService implements SearchService {
   constructor(private readonly transport: HttpTransport) {}
 
-  /** The path and query of a search request. */
-  static path(query: string, index: number, numResults: number): string {
-    return `/search/?query=${encodeURIComponent(query)}&index=${index}&numResults=${numResults}`;
+  async unreadCounts(queries: readonly string[]): Promise<readonly (number | null)[]> {
+    const totals: (number | null)[] = [];
+    for (let i = 0; i < queries.length; i += 32) {
+      const batch = queries.slice(i, i + 32);
+      const response = await this.transport.expectOk("/search/unread", { method: "POST", json: { queries: batch } });
+      const { counts } = jsonObject(response);
+      if (!Array.isArray(counts) || counts.length !== batch.length ||
+          counts.some((n) => n !== null && (!Number.isSafeInteger(n) || n < 0))) {
+        throw new InvalidResponseError(response.url, response.text, new TypeError("invalid unread counts"));
+      }
+      totals.push(...counts);
+    }
+    return totals;
   }
 
-  async search(query: string, index: number, numResults: number): Promise<SearchAnswer> {
-    const response = await this.transport.expectOk(HttpSearchService.path(query, index, numResults));
+  /** The path and query of a search request. */
+  static path(query: string, index: number, numResults: number, exclude?: string): string {
+    const path = `/search/?query=${encodeURIComponent(query)}&index=${index}&numResults=${numResults}`;
+    return exclude ? `${path}&exclude=${encodeURIComponent(exclude)}` : path;
+  }
+
+  async search(query: string, index: number, numResults: number, exclude?: string): Promise<SearchAnswer> {
+    const response = await this.transport.expectOk(HttpSearchService.path(query, index, numResults, exclude));
     let message: SearchResponse;
     try {
       message = SearchResponse.decode(parseJson(response.text));
     } catch (error) {
       throw new InvalidResponseError(response.url, response.text, error);
     }
+    const generation = response.headers.get("x-resonator-search-generation");
+    const answer = generation === null ? message : { ...message, generation };
     const header = response.headers.get(SEARCH_ERROR_HEADER);
     if (header === null) {
-      return message;
+      return answer;
     }
     let error = header;
     try {
@@ -447,7 +466,7 @@ export class HttpSearchService implements SearchService {
     } catch {
       // Shown as it came.
     }
-    return { ...message, error };
+    return { ...answer, error };
   }
 }
 

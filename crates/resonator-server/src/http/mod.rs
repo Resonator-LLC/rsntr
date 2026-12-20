@@ -823,6 +823,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         )
         .route("/search", get(search::search))
         .route("/search/", get(search::search))
+        .route("/search/unread", post(search::unread))
         .route("/search/changes", get(search::changes))
         .route("/notification", get(search::notification))
         .route("/notification/", get(search::notification))

@@ -491,8 +491,8 @@ export class WaveClient {
     return this.api.search;
   }
 
-  search(query: string, index = 0, numResults = 20): Promise<SearchAnswer> {
-    return this.api.search.search(query, index, numResults);
+  search(query: string, index = 0, numResults = 20, exclude?: string): Promise<SearchAnswer> {
+    return this.api.search.search(query, index, numResults, exclude);
   }
 
   /**

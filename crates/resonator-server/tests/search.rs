@@ -648,6 +648,51 @@ async fn java_limit_index_and_orderings() {
 }
 
 #[tokio::test]
+async fn unread_batches_count_messages_once_per_query_across_pages() {
+    let server = TestServer::start().await;
+    let cookie = server.user("bob").await;
+    let (alice, bob) = (user("alice"), user("bob"));
+    let waves = server.app().server();
+    // Cross both the client page size and the server digest batch size.
+    for i in 0..65 {
+        create_wave(waves, &alice, &format!("w+{i}"), &[&bob], "Project").await;
+    }
+    create_wave(waves, &alice, "w+private", &[], "Project").await;
+    let first = wave_id("w+0");
+    append_blip(waves, &alice, &first, "Reply").await;
+    add_label(waves, &bob, &first, 100).await;
+    let body = serde_json::json!({"queries": [
+        "in:inbox label:100 OR in:inbox project",
+        "in:inbox label:100",
+        "in:archive project",
+        "SELECT nope FROM waves",
+        "SELECT wave_id FROM waves WHERE box = 'inbox'",
+    ]});
+    let post = || server.http.post(server.url("/search/unread")).json(&body);
+    assert_eq!(post().send().await.unwrap().status(), 403);
+    let too_many = server
+        .http
+        .post(server.url("/search/unread"))
+        .header("Cookie", &cookie)
+        .json(&serde_json::json!({"queries": vec!["in:inbox"; 33]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(too_many.status(), 400);
+    let counts = || async {
+        server.app().state().search.flush().await;
+        let response = post().header("Cookie", &cookie).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        response.json::<Value>().await.unwrap()["counts"].clone()
+    };
+    assert_eq!(counts().await, serde_json::json!([66, 2, 0, null, 66]));
+    archive(waves, &bob, &first).await;
+    assert_eq!(counts().await, serde_json::json!([64, 0, 2, null, 64]));
+    mark_read(waves, &bob, &first).await;
+    assert_eq!(counts().await, serde_json::json!([64, 0, 0, null, 64]));
+}
+
+#[tokio::test]
 async fn pages_cover_the_result_once_and_report_totals() {
     let server = TestServer::start().await;
     let cookie = server.user("alice").await;
@@ -677,6 +722,32 @@ async fn pages_cover_the_result_once_and_report_totals() {
     }
     let expected: Vec<String> = (0..25).rev().map(|i| format!("w+{i:02}")).collect();
     assert_eq!(all, expected);
+    // Exclusions change the total and close the gaps before applying the offset.
+    let mut visible = Vec::new();
+    for index in ["0", "10", "20"] {
+        let response = server
+            .http
+            .get(server.url("/search/"))
+            .header("Cookie", &cookie)
+            .query(&[
+                ("query", "in:inbox"),
+                ("exclude", "id:w+24 OR id:w+12 OR id:w+04"),
+                ("index", index),
+                ("numResults", "10"),
+            ])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.headers()["x-resonator-search-total"], "22");
+        let page: SearchResponse = from_json(&response.text().await.unwrap()).unwrap();
+        visible.extend(found(&page));
+    }
+    let remaining: Vec<_> = expected
+        .iter()
+        .filter(|id| !matches!(id.as_str(), "w+24" | "w+12" | "w+04"))
+        .cloned()
+        .collect();
+    assert_eq!(visible, remaining);
     // The client's way of paging: a growing page from the start.
     assert_eq!(
         found(&search_page(&server, &cookie, "in:inbox", 0, 20).await),

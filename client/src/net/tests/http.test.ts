@@ -600,9 +600,29 @@ describe("search and attachments (no server yet)", () => {
       "http://wave.test:9898/search/?query=in%3Ainbox%20with%3Ab%40example.com&index=10&numResults=20",
     );
     expect(HttpSearchService.path("a b", 0, 5)).toBe("/search/?query=a%20b&index=0&numResults=5");
+    expect(HttpSearchService.path("in:inbox", 5, 5, "a & b")).toBe(
+      "/search/?query=in%3Ainbox&index=5&numResults=5&exclude=a%20%26%20b",
+    );
     expect(await rejection(api({ status: 404 }).api.search.search("q", 0, 1))).toBeInstanceOf(
       HttpError,
     );
+  });
+
+  test("unread batches keep query order and reject malformed counts", async () => {
+    const queries = Array.from({ length: 34 }, (_, i) => `in:archive label:${100 + i}`);
+    const first = Array.from({ length: 32 }, (_, i) => i);
+    const { api: http, calls } = api(
+      { body: JSON.stringify({ counts: first }) },
+      { body: JSON.stringify({ counts: [null, 3] }) },
+    );
+    expect(await http.search.unreadCounts(queries)).toEqual([...first, null, 3]);
+    expect(calls[0]!.url).toMatch(/\/search\/unread$/);
+    expect(calls[0]!.method).toBe("POST");
+    expect(JSON.parse(String(calls[1]!.body))).toEqual({ queries: queries.slice(32) });
+    for (const counts of [[], [-1], ["1"]]) {
+      const bad = api({ body: JSON.stringify({ counts }) });
+      await expect(bad.api.search.unreadCounts(["in:inbox"])).rejects.toBeInstanceOf(InvalidResponseError);
+    }
   });
 
   test("attachment addresses and metadata", async () => {

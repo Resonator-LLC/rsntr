@@ -1,5 +1,5 @@
 // The ensembles at phone width (the phone projects: Chromium and WebKit):
-// the pills are one line that scrolls beside "Ensembles", the
+// the pills are one line that scrolls beside the pencil, the
 // picker is a sheet at the bottom, and everything is big enough to tap.
 
 import { type Page, expect, test } from "@playwright/test";
@@ -33,14 +33,17 @@ test("ensembles on a phone: a row that scrolls, a sheet to pick from", async ({ 
   await signIn(page, user);
   const all = page.locator(".ens-all");
   await expect(all).toBeVisible({ timeout: 15_000 });
+  await all.click();
   for (let i = 1; i <= 8; i++) {
-    await page.locator(".ens-new").click();
+    await page.locator(".ens-picker-new").click();
     await page.locator(".ens-editor").getByLabel("Name").fill(`Subject ${i}`);
     await page.locator(".ens-editor").getByRole("button", { name: "Create" }).click();
     await expect(page.locator(".ens-row .ens-pill", { hasText: `Subject ${i}` })).toBeVisible();
   }
 
-  // One line; the page itself does not scroll sideways, and "Ensembles"
+  await page.locator(".ens-picker [data-action=done]").click();
+  await tall(page, ".ens-all");
+  // One line; the page itself does not scroll sideways, and the pencil
   // stays at the start however far the row is scrolled.
   const view = page.viewportSize()!;
   await noSidewaysScroll(page);
@@ -70,10 +73,20 @@ test("ensembles on a phone: a row that scrolls, a sheet to pick from", async ({ 
   await expect(picker).toBeVisible();
   await expect(picker.locator(".ens-picker-toggle")).toHaveCount(1);
   await shoot(page, `ensembles-phone-picker-${testInfo.project.name}`);
+  await picker.locator(".ens-picker-edit").click();
+  await expect(picker.locator(".ens-editor")).toBeVisible();
+  await shoot(page, `ensembles-phone-editor-${testInfo.project.name}`);
+  expect(await picker.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await picker.getByRole("button", { name: "Back" }).click();
+  await expect(picker.getByRole("searchbox")).toHaveValue("subject 5");
   await picker.locator(".ens-picker-toggle").click();
-  await expect(picker.locator(".ens-picker-toggle")).toHaveAttribute("aria-pressed", "false");
+  await expect(picker.locator(".ens-picker-toggle")).toHaveAttribute("data-state", "excluded");
+  await expect(picker.locator(".ens-picker-name")).toHaveCSS("text-decoration-line", "line-through");
   await picker.getByRole("button", { name: "Done" }).click();
   await expect(picker).toHaveCount(0);
+  const excluded = row.locator('[data-state="excluded"]');
+  await expect(excluded.locator(".ens-name")).toHaveCSS("text-decoration-line", "line-through");
+  await excluded.tap();
   await expect(page.locator('.ens-row .ens-pill[aria-pressed="true"]')).toHaveCount(7);
   await noSidewaysScroll(page);
   expect(realProblems(problems)).toEqual([]);

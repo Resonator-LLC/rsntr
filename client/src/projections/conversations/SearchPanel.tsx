@@ -13,10 +13,11 @@
 // Ensembles (not in the original, see `ensembles.ts`): a row of coloured
 // pills under Inbox / Archive / Muted. A pill shows its ensemble's waves in
 // the chosen box, and several can be on at once: the list is then the waves
-// of any of them. A pill dragged onto a wave (or the wave added from its
+// of any included ensemble minus those of any excluded ensemble.
+// A pill dragged onto a wave (or the wave added from its
 // menu, on a touch screen) gives that wave the ensemble's label.
 //
-// The row holds the pinned ensembles and the ones that are on; "Ensembles"
+// The row holds the pinned ensembles and the ones that are on; the pencil
 // at its start opens the picker with all of them (`EnsemblePicker.tsx`).
 // The built-in Notes, Events and Todos list the planner's items; such
 // waves are left out of the inbox unless the picker says to list them.
@@ -29,9 +30,10 @@ import type { Digest } from "../../wire/search";
 import { TRASH_FOLDER } from "../../model/supplement";
 import { ArchiveIcon, InboxIcon, MuteIcon, PlusIcon, RestoreIcon, SearchIcon, TrashIcon } from "../../shared/icons";
 import { ConfirmDialog } from "../../shared/wave/Dialog";
-import { EnsemblePicker } from "./EnsemblePicker";
+import { EnsembleBadge, EnsemblePicker, filterButton } from "./EnsemblePicker";
+import { useEnsembleCounts } from "./useEnsembleCounts";
 import { browserStorage } from "./splitter";
-import { CheckAllIcon, CloseIcon, EditIcon } from "../../shared/wave/icons";
+import { BackIcon, CheckAllIcon, CloseIcon, EditIcon } from "../../shared/wave/icons";
 import { Avatar } from "../../shared/profiles/Avatar";
 import type { ProfileStore } from "../../shared/profiles/profileStore";
 import { MoreIcon } from "../../shared/wave/icons";
@@ -40,9 +42,11 @@ import { sharedWaves } from "../../shared/wave/sharedWaves";
 import { formatFullDateTime, formatPastDate } from "../../shared/search/dates";
 import { OpenWaveDigests } from "../../shared/search/liveDigest";
 import {
+  type ActiveEnsemble,
   type Box,
   COLOURS,
   type Ensemble,
+  activeEnsembles,
   applyInbox,
   ensembleQuery,
   isPinned,
@@ -343,7 +347,7 @@ export function SearchPanel({
   const store = useMemo(
     () =>
       new SearchStore({
-        search: (q, i, n) => client.search(applyInbox(q, shownKinds(ensembleStore.builtins.peek())), i, n),
+        search: (q, i, n, exclude) => client.search(applyInbox(q, shownKinds(ensembleStore.builtins.peek())), i, n, exclude),
         live,
       }),
     [client, live, ensembleStore],
@@ -417,18 +421,37 @@ export function SearchPanel({
   const byId = useMemo(() => new Map(ensembles.map((e) => [e.id, e])), [ensembles]);
   const all = useMemo(() => [...ensembles, ...builtins], [ensembles, builtins]);
   // An id that names no ensemble (deleted elsewhere, not loaded yet) is not on.
-  const activeList = activeIds.flatMap((id) => all.find((e) => e.id === id) ?? []);
+  const activeList = activeEnsembles(activeIds, all);
+  const included = activeList.filter((e) => !e.excluded);
+  const excluded = activeList.filter((e) => e.excluded);
+  const isOn = (e: Ensemble) => activeList.some((item) => item.id === e.id);
+  const isExcluded = (e: Ensemble) => excluded.some((item) => item.id === e.id);
   const anyActive = activeList.length > 0;
-  /** The one ensemble that is on, if it is the user's own: it can be edited. */
-  const active = activeList.length === 1 && activeList[0]!.kind === undefined ? activeList[0]! : null;
+  const result = store.result.value;
+  const counts = useEnsembleCounts(client, all, box, result, picking || anyActive || all.some(isPinned));
   const folder = anyActive ? `in:${box}` : folderOf(query);
-  // The query of what is on follows edits, also those from another device.
-  const activeQuery = anyActive ? unionQuery(activeList, box) : null;
-  const setActive = (list: readonly Ensemble[]): void => {
-    const ids = list.map((e) => e.id);
+  // Exclusion alone starts with the normal folder, including its inbox preferences.
+  const activeQuery = included.length ? unionQuery(included, box) : anyActive ? `in:${box}` : null;
+  const excludeQuery = unionQuery(excluded, box);
+  const setActive = (list: readonly ActiveEnsemble[]): void => {
+    const ids = list.map((e) => (e.excluded ? -e.id : e.id));
     setActiveIds(ids);
     saveActive(address, ids);
   };
+  // Once settings have loaded, drop filters deleted on another device. A
+  // stale exclusion must not keep hiding waves after its chip disappears.
+  const ready = ensembleStore.ready.value;
+  useEffect(() => {
+    if (ready && activeList.length !== activeIds.length) {
+      setActive(activeList);
+      if (!anyActive) {
+        const q = `in:${box}`;
+        setDraft(q);
+        store.setQuery(q);
+      }
+    }
+  }, [ready, activeList.length, activeIds, box, store]);
+
   // The row: the pinned ensembles in their order, which never changes when
   // one is switched, so that no pill moves under the pointer. One that is
   // on without being pinned stands before them. With room the row wraps,
@@ -460,8 +483,8 @@ export function SearchPanel({
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [all, activeIds, rowOpen]);
-  /** Switches from the row. A pill that leaves it hands the focus to "Ensembles". */
+  }, [all, activeIds, rowOpen, counts]);
+  /** Switches from the row. A pill that leaves it hands the focus to the pencil. */
   const goFromRow = (ensemble: Ensemble): void => {
     goEnsemble(ensemble);
     requestAnimationFrame(() => {
@@ -477,8 +500,7 @@ export function SearchPanel({
       key={ensemble.id}
       class={`ens-pill ens-c${ensemble.colour}`}
       data-ensemble={ensemble.id}
-      aria-pressed={activeIds.includes(ensemble.id)}
-      title={ensemble.kind !== undefined || ensemble.query === "" ? ensemble.name : `${ensemble.name}: ${ensemble.query}`}
+      {...filterButton(ensemble, isOn(ensemble), isExcluded(ensemble), counts.get(ensemble.id))}
       onClick={() => goFromRow(ensemble)}
       draggable={ensemble.kind === undefined}
       onDragStart={(event) => {
@@ -493,15 +515,15 @@ export function SearchPanel({
       <span class="ens-name" data-name={ensemble.name}>
         {ensemble.name}
       </span>
+      <EnsembleBadge count={counts.get(ensemble.id)} />
     </button>
   );
   useEffect(() => {
-    if (activeQuery !== null && store.query.peek() !== activeQuery) {
+    if (activeQuery !== null) {
       setDraft(activeQuery);
-      store.setQuery(activeQuery);
+      store.setQuery(activeQuery, excludeQuery);
     }
-  }, [activeQuery, store]);
-  const result = store.result.value;
+  }, [activeQuery, excludeQuery, store]);
   const status = store.status.value;
   const digests = store.digests.value;
 
@@ -542,6 +564,8 @@ export function SearchPanel({
     event.preventDefault();
     const q = draft.trim() === "" ? DEFAULT_SEARCH : draft.trim();
     setActive([]);
+    const folder = FOLDERS.find(([, value]) => value === q);
+    if (folder) setBox(folder[2]);
     setDraft(q);
     store.setQuery(q);
   };
@@ -683,7 +707,8 @@ export function SearchPanel({
     try {
       ensembleStore.save(ensemble);
       setEditing(null);
-      if (!activeList.some((e) => e.id === ensemble.id)) {
+      // Creating opens the new ensemble. Editing keeps its filter state.
+      if (!byId.has(ensemble.id)) {
         setActive(toggleActive(activeList, ensemble));
       }
     } catch (error) {
@@ -699,7 +724,7 @@ export function SearchPanel({
         setToast(null);
         saveEnsemble(ensemble);
       });
-      if (activeList.some((e) => e.id === ensemble.id)) {
+      if (isOn(ensemble)) {
         const rest = activeList.filter((e) => e.id !== ensemble.id);
         setActive(rest);
         if (rest.length === 0) {
@@ -756,6 +781,20 @@ export function SearchPanel({
     </div>
   );
 
+  const notice = (
+    <div class="search-toast-region" role="status">
+      {toast !== null ? (
+        <div class="toast">
+          <span>{toast.text}</span>
+          {toast.undo !== null ? (
+            <button type="button" class="btn btn-ghost toast-action" data-action="undo" onClick={toast.undo}>
+              Undo
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
   return (
     <section class="search" aria-labelledby="search-heading">
       <h2 class="visually-hidden" id="search-heading">Waves</h2>
@@ -790,42 +829,19 @@ export function SearchPanel({
       >
         <button
           type="button"
-          class="ens-pill ens-all"
+          class="icon-btn ens-all"
           aria-haspopup="dialog"
-          title="All ensembles: find, switch on, pin"
+          aria-label="Manage ensembles"
+          title="Manage ensembles"
           onClick={() => setPicking(true)}
         >
-          Ensembles
-          <span class="ens-count" aria-label={`${all.length} in all`}>
-            {all.length}
-          </span>
-        </button>
-        <button
-          type="button"
-          class="ens-pill ens-new"
-          aria-label="New ensemble"
-          title="New ensemble"
-          disabled={!ensembleStore.ready.value}
-          onClick={newEnsemble}
-        >
-          <PlusIcon />
+          <EditIcon />
         </button>
         <div class="ens-pills">
           {activeList.filter((e) => !isPinned(e)).map(pill)}
           {all.filter(isPinned).map(pill)}
-          {active !== null ? (
-            <button
-              type="button"
-              class="icon-btn ens-edit"
-              aria-label={`Edit ${active.name}`}
-              title={`Edit ${active.name}`}
-              onClick={() => setEditing(active)}
-            >
-              <EditIcon />
-            </button>
-          ) : null}
           {activeList.length > 1 ? (
-            <button type="button" class="ens-pill ens-clear" title="Switch them all off" onClick={clearActive}>
+            <button type="button" class="ens-pill ens-clear" title="Clear all ensemble filters" onClick={clearActive}>
               <CloseIcon />
               Clear
             </button>
@@ -857,26 +873,34 @@ export function SearchPanel({
       </nav>
       {picking ? (
         <EnsemblePicker
-          title="Ensembles"
+          title={editing === null ? "Manage ensembles" : byId.has(editing.id) ? `Edit ${editing.name}` : "New ensemble"}
+          counts={counts}
+          notice={notice}
+          editor={editing === null ? null : (
+            <EnsembleEditor
+              key={editing.id}
+              ensemble={editing}
+              isNew={!byId.has(editing.id)}
+              box={box}
+              search={countSearch}
+              onSave={saveEnsemble}
+              onDelete={deleteEnsemble}
+              onCancel={() => setEditing(null)}
+            />
+          )}
           ensembles={ensembles}
           builtins={builtins}
-          isOn={(ensemble) => activeIds.includes(ensemble.id)}
+          isOn={isOn}
+          isExcluded={isExcluded}
           onToggle={goEnsemble}
           onPin={(ensemble, pinned) => keep({ ...ensemble, pinned })}
           onInbox={(ensemble, inbox) => keep({ ...ensemble, inbox })}
-          onEdit={(ensemble) => {
+          onEdit={setEditing}
+          onNew={ready ? newEnsemble : undefined}
+          onClose={() => {
+            setEditing(null);
             setPicking(false);
-            setEditing(ensemble);
           }}
-          {...(ensembleStore.ready.value
-            ? {
-                onNew: () => {
-                  setPicking(false);
-                  newEnsemble();
-                },
-              }
-            : {})}
-          onClose={() => setPicking(false)}
         />
       ) : null}
       {labelling !== null ? (
@@ -894,18 +918,6 @@ export function SearchPanel({
             }
           }}
           onClose={() => setLabelling(null)}
-        />
-      ) : null}
-      {editing !== null ? (
-        <EnsembleEditor
-          key={editing.id}
-          ensemble={editing}
-          isNew={!byId.has(editing.id)}
-          box={box}
-          search={countSearch}
-          onSave={saveEnsemble}
-          onDelete={deleteEnsemble}
-          onCancel={() => setEditing(null)}
         />
       ) : null}
       {store.failed.value ? (
@@ -1005,18 +1017,7 @@ export function SearchPanel({
           onClose={() => setConfirmDelete(null)}
         />
       ) : null}
-      <div class="search-toast-region" role="status">
-        {toast !== null ? (
-          <div class="toast">
-            <span>{toast.text}</span>
-            {toast.undo !== null ? (
-              <button type="button" class="btn btn-ghost toast-action" data-action="undo" onClick={toast.undo}>
-                Undo
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
+      {picking ? null : notice}
     </section>
   );
 }
@@ -1145,6 +1146,8 @@ function EnsembleEditor({
   onDelete: (ensemble: Ensemble) => void;
   onCancel: () => void;
 }) {
+  const nameInput = useRef<HTMLInputElement>(null);
+  useEffect(() => nameInput.current?.focus(), []);
   const [name, setName] = useState(ensemble.name);
   const [colour, setColour] = useState(ensemble.colour);
   const [query, setQuery] = useState(ensemble.query);
@@ -1187,17 +1190,21 @@ function EnsembleEditor({
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
+          event.preventDefault();
           onCancel();
         }
       }}
     >
+      <button type="button" class="btn btn-ghost ens-back" onClick={onCancel}>
+        <BackIcon /> Back
+      </button>
       <label class="ens-field">
         <span>Name</span>
         <input
           class="input"
           value={name}
           maxLength={60}
-          autoFocus
+          ref={nameInput}
           required
           onInput={(e) => setName(e.currentTarget.value)}
         />

@@ -185,6 +185,8 @@ export interface RequestOptions {
   readonly method?: "GET" | "POST" | "PUT" | "HEAD" | "DELETE";
   readonly json?: unknown;
   readonly form?: FormData;
+  /** Whole percent of the request body sent. The response may still fail. */
+  readonly onUploadProgress?: (percent: number) => void;
   /** Sent as it is, with its own content type (an image). */
   readonly blob?: Blob;
 }
@@ -265,18 +267,48 @@ function failure(response: RawResponse, context: FailureContext): Error {
   return new HttpError(response.status, response.text, response.url);
 }
 
+// Browser fetch does not expose upload progress. Keep the same response
+// shape so HTTP errors, including attachment size limits, are handled once.
+function uploadForm(
+  url: string,
+  headers: Record<string, string>,
+  form: FormData,
+  report: (percent: number) => void,
+): Promise<RawResponse> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.withCredentials = true;
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+    xhr.upload.onprogress = ({ lengthComputable, loaded, total }) => {
+      if (lengthComputable && total > 0) report(Math.min(100, Math.floor((loaded / total) * 100)));
+    };
+    xhr.upload.onload = () => report(100);
+    xhr.onload = () => {
+      const headers = new Headers();
+      const retry = xhr.getResponseHeader("Retry-After");
+      if (retry !== null) headers.set("Retry-After", retry);
+      resolve({ status: xhr.status, headers, text: xhr.responseText, url });
+    };
+    xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(new Error("Upload interrupted"));
+    xhr.send(form);
+  });
+}
+
 /**
  * Requests against one server: adds the base URL, credentials and the
  * bearer token, and turns transport failures into {@link NetworkError}.
  */
 export class HttpTransport {
   readonly baseUrl: string;
+  private readonly useBrowserUpload: boolean;
   private readonly fetchFunction: typeof fetch;
   private readonly bearerToken: string | undefined;
 
   constructor(options: WaveHttpApiOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, "");
     const given = options.fetch;
+    this.useBrowserUpload = given === undefined && typeof XMLHttpRequest !== "undefined";
     if (given !== undefined) {
       this.fetchFunction = given;
     } else if (typeof globalThis.fetch === "function") {
@@ -306,13 +338,16 @@ export class HttpTransport {
       headers["Content-Type"] = "application/json";
       body = JSON.stringify(options.json);
     } else if (options.form !== undefined) {
-      // The multipart content type, with its boundary, is set by fetch.
+      // The multipart content type, with its boundary, is set by the browser.
       body = options.form;
     }
     if (this.bearerToken !== undefined) {
       headers["Authorization"] = `Bearer ${this.bearerToken}`;
     }
     try {
+      if (this.useBrowserUpload && options.method === "POST" && options.form && options.onUploadProgress) {
+        return await uploadForm(url, headers, options.form, options.onUploadProgress);
+      }
       const response = await this.fetchFunction(url, {
         method: options.method ?? "GET",
         credentials: "include",
@@ -491,7 +526,13 @@ export interface AttachmentService {
    * Uploads the content of a new attachment of the wavelet `waveRef`
    * refers to (the reference in its URI path form).
    */
-  upload(attachmentId: string, waveRef: string, file: Blob, fileName: string): Promise<void>;
+  upload(
+    attachmentId: string,
+    waveRef: string,
+    file: Blob,
+    fileName: string,
+    onUploadProgress?: (percent: number) => void,
+  ): Promise<void>;
 }
 
 function waveRefQuery(separator: "?" | "&", waveRef: string | undefined): string {
@@ -530,7 +571,13 @@ export class HttpAttachmentService implements AttachmentService {
     return response.status;
   }
 
-  async upload(attachmentId: string, waveRef: string, file: Blob, fileName: string): Promise<void> {
+  async upload(
+    attachmentId: string,
+    waveRef: string,
+    file: Blob,
+    fileName: string,
+    onUploadProgress?: (percent: number) => void,
+  ): Promise<void> {
     const form = new FormData();
     form.append("attachmentId", attachmentId);
     form.append("waveRef", waveRef);
@@ -538,6 +585,7 @@ export class HttpAttachmentService implements AttachmentService {
     await this.transport.expectOk(`/attachment/${encodeURIComponent(attachmentId)}`, {
       method: "POST",
       form,
+      ...(onUploadProgress && { onUploadProgress }),
     });
   }
 }

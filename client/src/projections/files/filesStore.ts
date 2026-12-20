@@ -15,7 +15,7 @@ import type { MutableDocument } from "../../model/doc";
 import type { WaveFile, WaveFiles } from "../../net/http";
 import { itemDoc, type Item } from "../../planner";
 import type { PlannerStore } from "../../planner/stores/plannerStore";
-import { AttachmentIdGenerator, baseFileName, overLimit, refusedAsTooLarge } from "../../shared/wave/attachments";
+import { AttachmentIdGenerator, Upload, baseFileName, overLimit, refusedAsTooLarge } from "../../shared/wave/attachments";
 import { type FileView, folderName, foldersUnder, freeName } from "./filesModel";
 
 /** Pages of an automatic folder read at once. */
@@ -27,14 +27,6 @@ export interface AutoState {
   /** There are more waves than were read. */
   readonly more: boolean;
   readonly failed: boolean;
-}
-
-/** A file on its way into a folder. */
-export interface Transfer {
-  readonly key: number;
-  readonly name: string;
-  /** The folder it goes to. */
-  readonly folder: string;
 }
 
 export interface FilesStoreOptions {
@@ -68,19 +60,18 @@ const clean = (name: string): string => name.replace(/[\r\n\u2028\u2029]/g, " ")
 export class FilesStore {
   private readonly knownSignal = signal<ReadonlyMap<string, WaveFile>>(new Map());
   private readonly autoSignal = signal<ReadonlyMap<string, AutoState>>(new Map());
-  private readonly transfersSignal = signal<readonly Transfer[]>([]);
+  private readonly transfersSignal = signal<readonly Upload[]>([]);
 
   /** What the server told of files, by attachment id. */
   readonly known: ReadonlySignal<ReadonlyMap<string, WaveFile>> = this.knownSignal;
   /** The waves of the automatic folders read so far, by `autoKey`. */
   readonly auto: ReadonlySignal<ReadonlyMap<string, AutoState>> = this.autoSignal;
   /** The files on their way into folders. */
-  readonly transfers: ReadonlySignal<readonly Transfer[]> = this.transfersSignal;
+  readonly transfers: ReadonlySignal<readonly Upload[]> = this.transfersSignal;
 
   private readonly asked = new Set<string>();
   private readonly autoRound = new Map<string, number>();
   private ids: AttachmentIdGenerator | null = null;
-  private count = 0;
   private disposed = false;
 
   constructor(private readonly options: FilesStoreOptions) {}
@@ -245,24 +236,19 @@ export class FilesStore {
 
   /** Puts blobs into a folder as files, one after the other. Returns how many went in. */
   private async put(folder: string, files: readonly { blob: Blob; name: string }[]): Promise<number> {
-    const transfers = files.map(({ name }) => ({ key: ++this.count, name, folder }));
-    this.transfersSignal.value = [...this.transfersSignal.peek(), ...transfers];
-    const done = (key: number): void => {
-      this.transfersSignal.value = this.transfersSignal.peek().filter((t) => t.key !== key);
-    };
     let added = 0;
     let open;
     try {
       open = await this.planner.open(folder);
     } catch {
-      transfers.forEach((t) => done(t.key));
       this.options.report("The folder could not be opened.");
       return 0;
     }
     try {
       const taken = this.namesIn(folder);
       for (const [i, file] of files.entries()) {
-        const transfer = transfers[i]!;
+        const transfer = new Upload(file.name, i + 1, files.length);
+        this.transfersSignal.value = [...this.transfersSignal.peek(), transfer];
         const shown = file.name || "The file";
         try {
           // The server says how large a file it takes.
@@ -276,7 +262,7 @@ export class FilesStore {
           if (ref === null || text === null) throw new Error("the folder is being opened again");
           const id = this.nextId();
           const name = freeFileName(taken, clean(baseFileName(file.name || "file")) || "file");
-          await this.options.client.api.attachments.upload(id, ref, file.blob, name);
+          await this.options.client.api.attachments.upload(id, ref, file.blob, name, transfer.report);
           text.edit((doc) => itemDoc.addFile(doc, { att: id, name }));
           open.typed();
           taken.push(name);
@@ -288,7 +274,7 @@ export class FilesStore {
               : `${shown} could not be uploaded.`,
           );
         } finally {
-          done(transfer.key);
+          this.transfersSignal.value = this.transfersSignal.peek().filter((t) => t !== transfer);
         }
       }
       await open.wave()?.whenSaved();

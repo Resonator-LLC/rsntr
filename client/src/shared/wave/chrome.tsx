@@ -12,7 +12,8 @@ import { useContext, useEffect, useRef, useState } from "preact/hooks";
 
 import type { DirectoryEntry, ProbeResult } from "../../net/http";
 import { Avatar } from "../profiles/Avatar";
-import { baseFileName } from "./attachments";
+import { baseFileName, Upload } from "./attachments";
+import { UploadStatus } from "./UploadStatus";
 import { type WaveUi, WaveUiContext } from "./context";
 import { AppLog } from "../waveapps/AppLog";
 import { ConfirmDialog, Dialog } from "./Dialog";
@@ -1219,7 +1220,7 @@ function LinkDialog({ blipId, onClose }: { blipId: string | null; onClose: () =>
  */
 function AttachmentDialog({ files, onClose }: { files: readonly File[]; onClose: () => void }) {
   const ui = useUi();
-  const [current, setCurrent] = useState(0);
+  const [upload, setUpload] = useState<Upload | null>(null);
   const [errors, setErrors] = useState<readonly string[] | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -1235,10 +1236,11 @@ function AttachmentDialog({ files, onClose }: { files: readonly File[]; onClose:
         if (cancelled) {
           return;
         }
-        setCurrent(index);
+        const current = new Upload(file.name, index + 1, files.length);
+        setUpload(current);
         const attachmentId = ui.newAttachmentId();
         try {
-          await attachments.upload(attachmentId, file, file.name);
+          await attachments.upload(attachmentId, file, file.name, current.report);
         } catch (failure) {
           if (failure instanceof Error && (failure as { status?: number }).status === 413) {
             failed.push(`"${file.name}" (${formatBytes(file.size)}) is too large to attach here.`);
@@ -1271,16 +1273,11 @@ function AttachmentDialog({ files, onClose }: { files: readonly File[]; onClose:
       cancelled = true;
     };
   }, []);
-  const file = files[current];
   return (
     <Dialog title="Upload attachment" onClose={onClose}>
       <div class="dialog-body">
         {errors === null ? (
-          <div class="wave-upload-status" role="status">
-            <span class="wave-spinner" aria-hidden="true" />
-            Uploading {files.length > 1 ? `${current + 1} of ${files.length}: ` : ""}
-            {file !== undefined ? baseFileName(file.name) : ""}...
-          </div>
+          upload && <UploadStatus upload={upload} />
         ) : (
           <div class="notice notice-error" role="alert">
             {errors.map((error) => (
@@ -1386,6 +1383,7 @@ function hex(bytes: Uint8Array): string {
  */
 function InsertAppDialog({ file, onClose }: { file: File; onClose: () => void }) {
   const ui = useUi();
+  const [upload] = useState(() => new Upload(file.name));
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const attachments = ui.attachments;
@@ -1400,7 +1398,7 @@ function InsertAppDialog({ file, onClose }: { file: File; onClose: () => void })
       try {
         // Hashed here, not with crypto.subtle, which plain-http pages lack.
         const app = `sha256:${hex(sha256(new Uint8Array(await file.arrayBuffer())))}`;
-        await attachments.upload(attachmentId, file, file.name);
+        await attachments.upload(attachmentId, file, file.name, upload.report);
         if (ui.store.editingView.peek() !== view) {
           setError("The app was uploaded, but the message is no longer being edited.");
           return;
@@ -1423,10 +1421,7 @@ function InsertAppDialog({ file, onClose }: { file: File; onClose: () => void })
     <Dialog title="Insert app" onClose={onClose}>
       <div class="dialog-body">
         {error === null ? (
-          <div class="wave-upload-status" role="status">
-            <span class="wave-spinner" aria-hidden="true" />
-            Uploading {baseFileName(file.name)}...
-          </div>
+          <UploadStatus upload={upload} />
         ) : (
           <div class="notice notice-error" role="alert">
             {error}

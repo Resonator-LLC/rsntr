@@ -523,3 +523,26 @@ test("notes are made next to folders: documents that hold notes and files", asyn
   expect(await names(page)).toEqual(["Milestones", "plan.txt"]);
   expect(realProblems(problems)).toEqual([]);
 });
+
+test("Files shows intermediate progress on a slow upload", async ({ page }) => {
+  await openFiles(page, await createUser(servers, "slow"));
+  await newFolder(page, "Photos");
+  await entry(page, "Photos").dblclick();
+  await expect(page.locator(".files-empty")).toBeVisible();
+
+  const network = await page.context().newCDPSession(page);
+  await network.send("Network.enable");
+  await network.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: 0,
+    downloadThroughput: -1,
+    uploadThroughput: 512 * 1024,
+  });
+  await upload(page, page.locator("[data-action=upload]:visible"), [
+    { name: "large.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(2 * 1024 * 1024) },
+  ]);
+  const status = page.locator(".files-status .wave-upload-status");
+  await expect(status).toContainText(/large\.bin[1-9]\d?%/);
+  await expect(entry(page, "large.bin")).toBeVisible({ timeout: 20_000 });
+  await expect(status).toHaveCount(0);
+});

@@ -596,6 +596,9 @@
 .pl-text .edit-toolbar {
   border-bottom: 1px solid var(--pl-line);
 }
+.pl-text .wave-upload-status {
+  padding: var(--sp-2) var(--sp-3);
+}
 .pl-text-page {
   position: relative;
   min-height: 9em;

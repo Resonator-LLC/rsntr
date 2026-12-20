@@ -446,7 +446,8 @@ a.files-crumb:hover {
 
 .files-status {
   display: flex;
-  gap: var(--sp-4);
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
   min-height: 1.75rem;
   padding: var(--sp-1) var(--sp-3);
   border-top: 1px solid var(--c-border);
@@ -454,9 +455,8 @@ a.files-crumb:hover {
   font-size: var(--fs-sm);
   color: var(--c-text-2);
 }
-.files-going {
-  margin-left: auto;
-  color: var(--c-accent);
+.files-status .wave-upload-status {
+  flex: 1 1 100%;
 }
 
 /* ---- menus and dialogs ---- */

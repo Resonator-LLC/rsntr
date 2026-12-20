@@ -8,10 +8,12 @@ import { type BlipView, EditToolbar, createBlipView } from "../../shared/editor"
 import {
   AttachmentIdGenerator,
   WaveAttachments,
+  Upload,
   baseFileName,
   overLimit,
   refusedAsTooLarge,
 } from "../../shared/wave/attachments";
+import { UploadStatus } from "../../shared/wave/UploadStatus";
 import type { OpenItem } from "../sync/planner";
 
 export interface ItemTextProps {
@@ -25,6 +27,7 @@ export interface ItemTextProps {
 
 export function ItemText({ open, client, blank, onProblem }: ItemTextProps) {
   const host = useRef<HTMLDivElement>(null);
+  const [uploads, setUploads] = useState<Upload[]>([]);
   const [view, setView] = useState<BlipView | null>(null);
   // counts the times the wave was opened again: the text is then a new one
   const [epoch, setEpoch] = useState(0);
@@ -89,7 +92,7 @@ export function ItemText({ open, client, blank, onProblem }: ItemTextProps) {
   }, [open, client, epoch]);
 
   const addFiles = async (files: readonly File[]): Promise<void> => {
-    for (const file of files) {
+    for (const [index, file] of files.entries()) {
       const attachments = attachmentsRef.current;
       if (attachments === null || view === null) {
         return;
@@ -101,8 +104,11 @@ export function ItemText({ open, client, blank, onProblem }: ItemTextProps) {
         continue;
       }
       const attachmentId = ids.next();
+      const upload = new Upload(file.name, index + 1, files.length);
+      setUploads((active) => [...active, upload]);
       try {
-        await attachments.upload(attachmentId, file, file.name || "file");
+        await attachments.upload(attachmentId, file, file.name || "file", upload.report);
+        if (attachmentsRef.current !== attachments) return;
         view.exec({ type: "insertAttachment", attachmentId, caption: baseFileName(file.name || "file") });
         open.typed();
       } catch (failure) {
@@ -112,6 +118,8 @@ export function ItemText({ open, client, blank, onProblem }: ItemTextProps) {
             ? `${shown} is too large for this server, or your space for files is used up.`
             : `${shown} could not be uploaded.`,
         );
+      } finally {
+        setUploads((active) => active.filter((item) => item !== upload));
       }
     }
   };
@@ -145,6 +153,7 @@ export function ItemText({ open, client, blank, onProblem }: ItemTextProps) {
   return (
     <div class="pl-text">
       {view !== null ? <EditToolbar view={view} onInsertAttachment={chooseFile} /> : null}
+      {uploads.map((upload) => <UploadStatus upload={upload} />)}
       <div
         class="pl-text-page"
         onPasteCapture={(event) => takeFiles(event, [...(event.clipboardData?.files ?? [])])}

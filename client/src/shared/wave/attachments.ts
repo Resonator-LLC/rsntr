@@ -10,9 +10,25 @@
 // which server to fetch the attachment from, and attachment requests name
 // the wave (`waveRef`) for the server to fetch it for.
 
+import { signal } from "@preact/signals";
+
 import { IdGeneratorImpl, WaveRef, type WaveId } from "../../model/id";
 import type { AttachmentService, SessionInfo } from "../../net/http";
 import type { AttachmentInfo, AttachmentSource } from "../editor/api";
+
+/** One file in a selection. Only the status row subscribes to progress. */
+export class Upload {
+  readonly percent = signal<number | null>(null);
+  readonly report = (percent: number): void => {
+    this.percent.value = percent;
+  };
+
+  constructor(
+    readonly name: string,
+    readonly position = 1,
+    readonly total = 1,
+  ) {}
+}
 
 /** A few random characters of the id alphabet. */
 function randomToken(): string {
@@ -250,12 +266,18 @@ export class WaveAttachments implements AttachmentSource {
    * Uploads a file as a new attachment of the wave. Rejects with the
    * error of the request if the server refuses.
    */
-  async upload(attachmentId: string, file: Blob, fileName: string): Promise<void> {
+  async upload(
+    attachmentId: string,
+    file: Blob,
+    fileName: string,
+    onProgress?: (percent: number) => void,
+  ): Promise<void> {
     await this.service.upload(
       attachmentId,
       WaveRef.of(this.waveId).encodeToUriPathSegment(),
       file,
       baseFileName(fileName),
+      onProgress,
     );
   }
 }

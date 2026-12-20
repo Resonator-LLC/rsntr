@@ -743,3 +743,36 @@ test("@mention by keyboard: participants first, Escape dismisses, Enter picks an
   expect(a.problems).toEqual([]);
   await a.context.close();
 });
+
+test("cancelling an attachment in flight stops the queue", async ({ browser }) => {
+  const { page, context } = await session(browser, await createUser(servers, "cancel"));
+  await page.locator("[data-action=new-wave]").click();
+  await expect(editing(page)).toBeFocused();
+  await page.keyboard.type("Cancelled attachments");
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.locator('.edit-toolbar [data-command="attach"]').click(),
+  ]);
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => { release = resolve; });
+  let sent = 0;
+  await page.route("**/attachment/**", async (route) => {
+    sent++;
+    await waiting;
+    await route.fulfill({ status: 201 });
+  });
+  await chooser.setFiles(["first.png", "next.png"].map((name) => ({ name, mimeType: "image/png", buffer: PNG })));
+  const dialog = page.getByRole("dialog", { name: "Upload attachment" });
+  await expect.poll(() => sent).toBe(1);
+  await expect(dialog).toContainText("Uploading 1 of 2");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  const finished = page.waitForEvent("requestfinished", (req) => req.url().includes("/attachment/"));
+  release();
+  await finished;
+  await page.keyboard.press("Shift+Enter");
+  await saved(page);
+  expect(sent).toBe(1);
+  await expect(page.locator(".doc-image-thumb")).toHaveCount(0);
+  await context.close();
+});

@@ -3,7 +3,7 @@
 
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { WaveId, WaveRef, WaveletId } from "../../model/id";
 import {
@@ -701,6 +701,48 @@ describe("search and attachments (no server yet)", () => {
     });
     expect(calls[0]!.url).toBe("http://wave.test:9898/federation/probe?address=bob%40b.example");
     expect(await rejection(api({ status: 429, body: "{}" }).api.probe("bob@b.example"))).toBeInstanceOf(Error);
+  });
+
+  test("sending the last byte still waits for the response and preserves upload errors", async () => {
+    class Request {
+      upload = { onload: () => {} };
+      open = vi.fn();
+      setRequestHeader = vi.fn();
+      getResponseHeader = () => null;
+      withCredentials = false;
+      status = 413;
+      responseText = "too large";
+      onload = () => {};
+      onerror = () => {};
+      send = vi.fn();
+    }
+    const xhr = new Request();
+    vi.stubGlobal("XMLHttpRequest", class { constructor() { return xhr; } });
+    try {
+      const http = new WaveHttpApi({ baseUrl: "https://wave.test", bearerToken: "test" });
+      const report = vi.fn();
+      const upload = () => http.attachments.upload("id", "ref", new Blob(["abc"]), "test.txt", report);
+      const pending = upload();
+      expect(xhr.open).toHaveBeenCalledWith("POST", "https://wave.test/attachment/id");
+      expect(xhr.withCredentials).toBe(true);
+      expect(xhr.setRequestHeader).toHaveBeenCalledWith("Authorization", "Bearer test");
+      expect(xhr.send).toHaveBeenCalledWith(expect.any(FormData));
+      xhr.upload.onload();
+      expect(report).toHaveBeenCalledWith(100);
+      xhr.onload();
+      await expect(pending).rejects.toMatchObject({ status: 413 });
+
+      const interrupted = upload();
+      xhr.onerror();
+      await expect(interrupted).rejects.toBeInstanceOf(NetworkError);
+
+      // A caller supplying fetch keeps its own transport.
+      const { api: custom, calls } = api({ status: 201 });
+      await custom.attachments.upload("id", "ref", new Blob(), "empty.txt", report);
+      expect(calls).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test("upload posts a multipart form", async () => {

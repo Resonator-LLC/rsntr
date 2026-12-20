@@ -1078,11 +1078,33 @@
 }
 
 .wave-upload-status {
+  min-width: 0;
+}
+.wave-upload-label {
   display: flex;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   align-items: center;
   gap: var(--sp-2);
   font-size: var(--fs-sm);
   color: var(--c-text-2);
+}
+.wave-upload-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wave-upload-label .wave-spinner {
+  width: 1em;
+  height: 1em;
+  border-width: 2px;
+}
+.wave-upload-status progress {
+  display: block;
+  width: 100%;
+  height: 0.5rem;
+  margin-top: var(--sp-1);
+  accent-color: var(--c-accent);
 }
 .wave-file-input {
   font-size: var(--fs-sm);

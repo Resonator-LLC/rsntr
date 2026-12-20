@@ -18,6 +18,7 @@ import { openLightbox } from "../../shared/editor/lightbox";
 import { PlusIcon } from "../../shared/icons";
 import { type Ensemble, sharedEnsembleStore } from "../../shared/search/ensembles";
 import { ConfirmDialog, Dialog } from "../../shared/wave/Dialog";
+import { UploadStatus } from "../../shared/wave/UploadStatus";
 import { FileIcon, FolderIcon } from "./FileIcon";
 import { formatSize, kindLabel } from "./fileKind";
 import {
@@ -1092,7 +1093,6 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
   ) : null;
 
   const paneDrop = place.kind === "folder" ? dropProps("pane", ownId) : place.kind === "root" ? dropProps("pane", undefined) : {};
-  const hereTransfers = transfers.filter((t) => t.folder === ownId);
 
   return (
     <main class="app-body files-body" id="main" data-projection="files">
@@ -1303,11 +1303,7 @@ export function Files({ services, route, topBarSlot }: ProjectionProps) {
         <div class="files-status">
           <span data-status="count">{hint === null ? summary(entries, formatSize) : ""}</span>
           {chosen.size > 1 ? <span>{chosen.size} chosen</span> : null}
-          {hereTransfers.length > 0 || transfers.length > 0 ? (
-            <span class="files-going" role="status">
-              {transfers.length === 1 ? `Uploading ${transfers[0]!.name}...` : `Uploading ${transfers.length} files...`}
-            </span>
-          ) : null}
+          {transfers.map((upload) => <UploadStatus upload={upload} />)}
         </div>
         <p class="visually-hidden" role="status">
           {said}
